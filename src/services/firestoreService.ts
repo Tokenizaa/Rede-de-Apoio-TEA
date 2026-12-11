@@ -883,6 +883,7 @@ export async function sendChatMessage(params: {
   senderUid: string;
   senderName: string;
   body: string;
+  agentId?: string;
   replyToId?: string;
   replyToPreview?: string;
   attachmentUrl?: string;
@@ -896,6 +897,7 @@ export async function sendChatMessage(params: {
         senderUid: params.senderUid,
         senderName: params.senderName,
         body: params.body.trim(),
+        agentId: params.agentId || undefined,
         replyToId: params.replyToId || undefined,
         replyToPreview: params.replyToPreview ? params.replyToPreview.slice(0, 160) : undefined,
         attachmentUrl: params.attachmentUrl || undefined,
