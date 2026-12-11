@@ -17,6 +17,7 @@ export interface AssistantReply {
   hasSufficientContext: boolean;
   specialistsUsed: string[];
   emergencyGuidance?: string;
+  respondingAgent: { id: string; name: string };
 }
 
 interface AgentContribution {
@@ -47,6 +48,7 @@ export class AIAssistantService {
     history?: Array<{ role: 'user' | 'assistant'; content: string }>;
     taskKind?: AITaskKind;
     extraPublicContext?: string;
+    requestedAgentId?: string;
   }): Promise<AssistantReply> {
     const startedAt = Date.now();
     const cleanQuestion = sanitizeText(params.userMessage);
@@ -77,7 +79,11 @@ export class AIAssistantService {
         content: minimizePromptForExternalAI(message.content).slice(0, 1500),
       }));
 
-    const agents = routeSpecialistAgents(cleanQuestion, 3);
+    const agents = routeSpecialistAgents(
+      cleanQuestion,
+      3,
+      params.requestedAgentId && params.requestedAgentId !== 'helena' ? params.requestedAgentId : undefined,
+    );
     const sharedContext = [
       `FONTES RECUPERADAS DA BIBLIOTECA CONFIÁVEL:\n${sourcesBlock}`,
       safeExtraContext ? `CONTEXTO PÚBLICO ADICIONAL:\n${safeExtraContext}` : '',
@@ -177,7 +183,7 @@ export class AIAssistantService {
         messages: [
           {
             role: 'system',
-            content: `${COORDINATOR_AGENT.systemPrompt}\n\nFONTES DA BIBLIOTECA:\n${sourcesBlock}\n\nCONTRIBUIÇÕES E CONVERSA ENTRE ESPECIALISTAS:\n${buildDialogueContext(dialogue)}\n\nConsolide as contribuições em uma única resposta didática. Resolva redundâncias, preserve divergências importantes, não acrescente fatos sem sustentação e não exponha a conversa interna.`,
+            content: `${COORDINATOR_AGENT.systemPrompt}\n\n${params.requestedAgentId && params.requestedAgentId !== 'helena' ? `A resposta final deve preservar a personalidade, a voz e o escopo de ${successful[0].agent.name}. Helena coordena internamente, mas não se apresenta como autora desta resposta.` : 'Você, Helena, assina a orientação final.'}\n\nFONTES DA BIBLIOTECA:\n${sourcesBlock}\n\nCONTRIBUIÇÕES E CONVERSA ENTRE ESPECIALISTAS:\n${buildDialogueContext(dialogue)}\n\nConsolide as contribuições em uma única resposta didática. Resolva redundâncias, preserve divergências importantes, não acrescente fatos sem sustentação e não exponha a conversa interna.`,
           },
           ...safeHistory,
           { role: 'user', content: minimizedQuestion },
@@ -193,6 +199,13 @@ export class AIAssistantService {
       // Fallback seguro: entrega a contribuição inicial mais relevante sem alegar síntese concluída.
     }
 
+    const safetyOverride = successful.some((item) => item.agent.id === 'seguranca-protecao');
+    const respondingAgent = safetyOverride
+      ? { id: 'seguranca-protecao', name: 'Daniel' }
+      : params.requestedAgentId && params.requestedAgentId !== 'helena'
+        ? { id: successful[0].agent.id, name: successful[0].agent.name }
+        : { id: 'helena', name: 'Helena' };
+
     return {
       answer,
       modelUsed,
@@ -201,6 +214,7 @@ export class AIAssistantService {
       citations: ragResult.citations,
       hasSufficientContext: ragResult.hasSufficientContext,
       specialistsUsed: successful.map((item) => `${item.agent.name} — ${item.agent.role}`),
+      respondingAgent,
       emergencyGuidance: screening.emergencyGuidance,
     };
   }
