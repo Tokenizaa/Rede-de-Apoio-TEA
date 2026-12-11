@@ -385,9 +385,9 @@ export default function App() {
   };
 
   return (
-    <div className={activeTab === 'chat' ? "h-[100dvh] overflow-hidden bg-[#F6F8F7] dark:bg-[#0D1311] text-[#14201C] dark:text-[#EDF2EF] flex" : "min-h-screen bg-[#F6F8F7] dark:bg-[#0D1311] text-[#14201C] dark:text-[#EDF2EF] flex"}>
+    <div className="h-[100dvh] overflow-hidden bg-[#F6F8F7] dark:bg-[#0D1311] text-[#14201C] dark:text-[#EDF2EF] flex flex-col">
       {/* Desktop Dark Forest-Emerald Icon Rail (matches reference layout) */}
-      <aside className={activeTab === 'chat' ? 'hidden' : 'hidden lg:flex lg:w-[72px] lg:flex-col lg:fixed lg:inset-y-0 bg-[#0B251F] text-[#B7D0C7] border-r border-[#163D34] z-30 items-center py-3 justify-between'}>
+      <aside className="hidden">
         <div className="flex flex-col items-center gap-3 w-full">
           <button
             type="button"
@@ -473,7 +473,7 @@ export default function App() {
       </aside>
 
       {/* Main Viewport */}
-      <div className={activeTab === 'chat' ? "flex-1 h-full min-h-0 overflow-hidden flex flex-col min-w-0 p-0" : "flex-1 lg:pl-[72px] flex flex-col min-w-0 pb-16 lg:pb-0"}>
+      <div className="flex-1 min-h-0 min-w-0 overflow-hidden flex flex-col">
         {/* Top Bar */}
         <header className={`sticky top-0 z-20 h-14 bg-white/95 dark:bg-[#141D1A]/95 backdrop-blur-md border-b border-[#DDE5E1] dark:border-[#24332D] px-3 sm:px-5 flex items-center justify-between gap-3 ${activeTab === 'chat' ? 'hidden' : ''}`}>
           <div className="flex items-center gap-2.5 min-w-0">
@@ -550,8 +550,8 @@ export default function App() {
         <main
           className={
             activeTab === 'chat'
-              ? 'flex-1 min-h-0 w-full mx-auto p-0 space-y-0 overflow-hidden'
-              : 'flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6'
+              ? 'h-[calc(100dvh-68px)] min-h-0 w-full mx-auto p-0 space-y-0 overflow-hidden flex-none'
+              : 'flex-1 min-h-0 max-w-6xl w-full mx-auto px-4 sm:px-6 lg:px-8 pt-6 pb-24 space-y-6 overflow-y-auto'
           }
         >
           {activeTab !== 'chat' && <PWAInstallBanner />}
@@ -636,48 +636,24 @@ export default function App() {
         </main>
       </div>
 
-      {/* Mobile Fixed Bottom Thumb Bar */}
-      <nav
-        aria-label="Navegação rápida"
-        className={`lg:hidden fixed bottom-0 left-0 right-0 z-30 h-16 bg-white/95 dark:bg-[#141D1A]/95 backdrop-blur-md border-t border-[#DDE5E1] dark:border-[#24332D] grid grid-cols-4 items-center ${activeTab === 'chat' ? 'hidden' : ''}`}
-      >
+      <nav aria-label="Navegação principal" className="fixed bottom-0 left-0 right-0 z-40 h-[68px] bg-white/95 dark:bg-[#141D1A]/95 backdrop-blur-md border-t border-[#DDE5E1] dark:border-[#24332D] grid grid-cols-4 items-center pb-[env(safe-area-inset-bottom)]">
         {[
-          { id: 'community' as ActiveTab, label: 'Feed', icon: <Compass className="w-5 h-5" /> },
-          { id: 'chat' as ActiveTab, label: 'Mensagens', icon: <MessageSquare className="w-5 h-5" /> },
-          { id: 'groups' as ActiveTab, label: 'Grupos', icon: <Users className="w-5 h-5" /> },
+          { id: 'chat' as ActiveTab, label: 'Chat', icon: <MessageSquare className="w-5 h-5" /> },
+          { id: 'library' as ActiveTab, label: 'Conteúdo', icon: <BookOpen className="w-5 h-5" /> },
+          { id: 'professionals' as ActiveTab, label: 'Profissionais', icon: <Stethoscope className="w-5 h-5" /> },
+          { id: 'profile' as ActiveTab, label: 'Configurações', icon: <User className="w-5 h-5" /> },
         ].map((item) => (
-          <button
-            key={item.id}
-            type="button"
-            onClick={() => {
-              setActiveTab(item.id);
-              setMobileMenuOpen(false);
-            }}
-            className={`min-h-[44px] flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium ${
-              activeTab === item.id
-                ? 'text-[#1E6B5C] dark:text-[#4DB69F]'
-                : 'text-[#6B7B74] dark:text-[#84968F]'
-            }`}
-          >
-            {item.icon}
-            <span>{item.label}</span>
+          <button key={item.id} type="button" onClick={() => { setActiveTab(item.id); setMobileMenuOpen(false); setNotifDrawerOpen(false); }} aria-current={activeTab === item.id ? 'page' : undefined} className={`h-full min-w-0 flex flex-col items-center justify-center gap-1 text-[10px] sm:text-[11px] font-medium transition-colors ${activeTab === item.id ? 'text-[#008069] dark:text-[#4DB69F]' : 'text-[#667781] dark:text-[#AEBAC1]'}`}>
+            <span className={`w-12 h-7 rounded-full flex items-center justify-center ${activeTab === item.id ? 'bg-[#D9FDD3] dark:bg-[#164D3B]' : ''}`}>{item.icon}</span>
+            <span className="truncate max-w-full px-1">{item.label}</span>
           </button>
         ))}
-
-        <button
-          type="button"
-          onClick={() => setMobileMenuOpen((v) => !v)}
-          className="min-h-[44px] flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium text-[#6B7B74] dark:text-[#84968F]"
-        >
-          {mobileMenuOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
-          <span>Mais</span>
-        </button>
       </nav>
 
       {/* Mobile Secondary Sheet */}
       {mobileMenuOpen && (
-        <div className="lg:hidden fixed inset-0 z-40 bg-black/50 backdrop-blur-xs flex items-end">
-          <div className="w-full bg-white dark:bg-[#141D1A] rounded-t-3xl p-5 pb-20 space-y-2 border-t border-[#DDE5E1] dark:border-[#24332D]">
+        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-end">
+          <div className="w-full bg-white dark:bg-[#141D1A] rounded-t-3xl p-5 pb-24 space-y-2 border-t border-[#DDE5E1] dark:border-[#24332D]">
             <div className="flex items-center justify-between pb-2">
               <span className="text-sm font-semibold">Outros módulos e aplicativo</span>
               <button type="button" onClick={() => setMobileMenuOpen(false)} aria-label="Fechar menu" className="p-2">
@@ -685,7 +661,7 @@ export default function App() {
               </button>
             </div>
             {navItems
-              .filter((n) => !['community', 'chat', 'groups'].includes(n.id))
+              .filter((n) => !['chat', 'library', 'professionals', 'profile'].includes(n.id))
               .map((item) => (
                 <button
                   key={item.id}
