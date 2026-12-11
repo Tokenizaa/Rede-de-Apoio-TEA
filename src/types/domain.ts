@@ -242,6 +242,5 @@ export type ActiveTab =
   | 'library'
   | 'professionals'
   | 'events'
-  | 'assistant'
   | 'profile'
   | 'admin';
