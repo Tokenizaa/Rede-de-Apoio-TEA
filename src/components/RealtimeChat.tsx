@@ -86,6 +86,7 @@ export const RealtimeChat: React.FC<RealtimeChatProps> = ({
   const [selectedAgentId, setSelectedAgentId] = useState('');
   const [callingAgent, setCallingAgent] = useState(false);
   const [historySearch, setHistorySearch] = useState('');
+  const [conversationSearch, setConversationSearch] = useState('');
   const [replyTo, setReplyTo] = useState<ChatMessage | null>(null);
   const [attachmentUrl, setAttachmentUrl] = useState('');
   const [attachmentName, setAttachmentName] = useState('');
@@ -134,6 +135,15 @@ export const RealtimeChat: React.FC<RealtimeChatProps> = ({
 
     return unsub;
   }, [activeConversationId, profile.uid]);
+
+  const filteredConversations = useMemo(() => {
+    const term = conversationSearch.trim().toLowerCase();
+    if (!term) return conversations;
+    return conversations.filter((conversation) =>
+      conversation.title.toLowerCase().includes(term) ||
+      conversation.lastMessagePreview.toLowerCase().includes(term),
+    );
+  }, [conversations, conversationSearch]);
 
   const filteredMessages = useMemo(() => {
     const q = historySearch.trim().toLowerCase();
@@ -334,8 +344,15 @@ export const RealtimeChat: React.FC<RealtimeChatProps> = ({
           </button>
         </div>
 
-        <div className="flex-1 overflow-y-auto divide-y divide-[#DDE5E1] dark:divide-[#24332D]">
-          {conversations.length === 0 ? (
+        <div className="px-3 py-2 border-b border-[#e9edef] dark:border-[#26343d]">
+          <div className="relative">
+            <Search className="w-4 h-4 text-[#667781] absolute left-3 top-1/2 -translate-y-1/2" />
+            <input value={conversationSearch} onChange={(e) => setConversationSearch(e.target.value)} placeholder="Pesquisar conversas" className="w-full h-9 pl-9 pr-3 rounded-lg bg-[#f0f2f5] dark:bg-[#202c33] text-sm text-[#3b4a54] dark:text-[#e9edef] placeholder:text-[#667781] outline-none" />
+          </div>
+        </div>
+
+        <div className="flex-1 overflow-y-auto">
+          {filteredConversations.length === 0 ? (
             <div className="p-6 text-center space-y-2">
               <p className="text-sm font-medium">Nenhuma conversa aberta</p>
               <p className="text-xs text-[#4A5A54] dark:text-[#A3B5AE]">
@@ -343,7 +360,7 @@ export const RealtimeChat: React.FC<RealtimeChatProps> = ({
               </p>
             </div>
           ) : (
-            conversations.map((conv) => {
+            filteredConversations.map((conv) => {
               const selected = conv.id === activeConversationId;
               const isOtherOnline =
                 conv.type === 'direct' &&
@@ -353,21 +370,25 @@ export const RealtimeChat: React.FC<RealtimeChatProps> = ({
                   key={conv.id}
                   type="button"
                   onClick={() => onSelectConversation(conv.id)}
-                  className={`w-full text-left p-4 transition-colors ${
+                  className={`w-full text-left px-3 py-3 transition-colors border-b border-[#f0f2f5] dark:border-[#202c33] ${
                     selected
-                      ? 'bg-[#EFF3F1] dark:bg-[#192420]'
-                      : 'hover:bg-[#F6F8F7] dark:hover:bg-[#0D1311]'
+                      ? 'bg-[#f0f2f5] dark:bg-[#2a3942]'
+                      : 'hover:bg-[#f5f6f6] dark:hover:bg-[#202c33]'
                   }`}
                 >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-sm font-semibold truncate">{conv.title}</span>
+                  <div className="flex items-center gap-3">
+                    <div className="w-12 h-12 shrink-0 rounded-full bg-[#dfe8e5] dark:bg-[#35464f] text-[#31594f] dark:text-[#d7e5df] flex items-center justify-center text-base font-semibold">{conv.title.trim().charAt(0).toUpperCase()}</div>
+                    <div className="min-w-0 flex-1">
+                    <div className="flex items-center justify-between gap-2">
+                    <span className="text-sm font-semibold truncate text-[#111b21] dark:text-[#e9edef]">{conv.title}</span>
                     <span className="text-[11px] text-[#6B7B74] dark:text-[#84968F] whitespace-nowrap">
                       {conv.type === 'group' ? 'Grupo' : isOtherOnline ? 'Online' : 'Privada'}
                     </span>
                   </div>
-                  <p className="text-xs text-[#4A5A54] dark:text-[#A3B5AE] truncate mt-1">
-                    {conv.lastMessagePreview}
-                  </p>
+                    </div>
+                    <p className="text-xs text-[#667781] dark:text-[#8696a0] truncate mt-1">{conv.lastMessagePreview || (conv.type === "group" ? "Grupo de apoio" : "Inicie uma conversa")}</p>
+                    </div>
+                  </div>
                 </button>
               );
             })
