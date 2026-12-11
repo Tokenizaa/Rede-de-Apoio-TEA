@@ -26,7 +26,7 @@ export default async function handler(req: Request, res: Response) {
     const segments = rawPath.split('/').filter(Boolean);
     if (
       segments.length === 0 ||
-      segments.some((segment) => segment === '.' || segment === '..' || segment.includes('\\\\'))
+      segments.some((segment) => segment === '.' || segment === '..' || segment.includes('\\'))
     ) {
       res.status(400).json({ error: 'Caminho da API inválido.' });
       return;
