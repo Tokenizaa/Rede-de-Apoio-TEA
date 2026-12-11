@@ -120,7 +120,7 @@ export class AIAssistantService {
     let answer = successful[0].completion.content;
     let modelUsed = successful[0].completion.modelUsed;
     let fallbackUsed = successful.some((item) => item.completion.fallbackUsed);
-    const specialistsUsed = successful.map((item) => item.agent.label);
+    let specialistsUsed = successful.map((item) => item.agent.label);
 
     // Only invoke the coordinator synthesis when more than one specialist contributed.
     if (successful.length > 1) {
@@ -146,7 +146,8 @@ export class AIAssistantService {
         modelUsed = coordinated.modelUsed;
         fallbackUsed = fallbackUsed || coordinated.fallbackUsed;
       } catch {
-        // A resposta especializada já concluída continua disponível se a síntese falhar.
+        // Preserve uma resposta completa já gerada sem atribuir ao usuário uma síntese que falhou.
+        specialistsUsed = [successful[0].agent.label];
       }
     }
 
