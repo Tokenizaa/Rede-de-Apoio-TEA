@@ -30,6 +30,20 @@ interface AIAssistantViewProps {
   onNavigate: (tab: ActiveTab) => void;
 }
 
+const SPECIALIST_AGENTS = [
+  { id: 'helena', name: 'Helena', specialty: 'Orientadora geral' },
+  { id: 'direitos-legislacao', name: 'Marina', specialty: 'Direitos e legislação' },
+  { id: 'educacao-inclusiva', name: 'Rafael', specialty: 'Educação inclusiva' },
+  { id: 'comunicacao-caa', name: 'Clara', specialty: 'Comunicação e CAA' },
+  { id: 'desenvolvimento-aprendizagem', name: 'Miguel', specialty: 'Desenvolvimento' },
+  { id: 'saude-terapias', name: 'Beatriz', specialty: 'Saúde e terapias' },
+  { id: 'assistencia-social', name: 'Joana', specialty: 'Assistência social' },
+  { id: 'acolhimento-familiar', name: 'Lívia', specialty: 'Acolhimento familiar' },
+  { id: 'conhecimento-cientifico', name: 'André', specialty: 'Evidências científicas' },
+  { id: 'rede-servicos', name: 'Camila', specialty: 'Rede de apoio e serviços' },
+  { id: 'seguranca-protecao', name: 'Daniel', specialty: 'Segurança e proteção' },
+];
+
 const SUGGESTED_PROMPTS = [
   'Quais são os direitos escolares garantidos pela Lei Berenice Piana e LBI?',
   'Como funciona a emissão gratuita da CIPTEA e para que ela serve?',
@@ -44,6 +58,7 @@ export const AIAssistantView: React.FC<AIAssistantViewProps> = ({ profile, onNav
   const [lastCitations, setLastCitations] = useState<RagCitationItem[]>([]);
   const [prompt, setPrompt] = useState('');
   const [deepAnalysis, setDeepAnalysis] = useState(false);
+  const [selectedAgentId, setSelectedAgentId] = useState('');
   const [sending, setSending] = useState(false);
   const [serviceNotice, setServiceNotice] = useState<string | null>(null);
   const [emergencyBanner, setEmergencyBanner] = useState<string | null>(null);
@@ -143,14 +158,19 @@ export const AIAssistantView: React.FC<AIAssistantViewProps> = ({ profile, onNav
             method: 'POST',
             body: JSON.stringify(customEndpoint),
           })
-        : await authFetch('/api/ai/chat', {
-            method: 'POST',
-            body: JSON.stringify({
-              message: clean,
-              history: historyPayload,
-              taskKind: deepAnalysis ? 'complex_analysis' : 'general',
-            }),
-          });
+        : selectedAgentId
+          ? await authFetch('/api/ai/group-chat', {
+              method: 'POST',
+              body: JSON.stringify({ message: clean, agentId: selectedAgentId }),
+            })
+          : await authFetch('/api/ai/chat', {
+              method: 'POST',
+              body: JSON.stringify({
+                message: clean,
+                history: historyPayload,
+                taskKind: deepAnalysis ? 'complex_analysis' : 'general',
+              }),
+            });
 
       const data = await res.json();
       if (!res.ok) {
@@ -392,6 +412,21 @@ export const AIAssistantView: React.FC<AIAssistantViewProps> = ({ profile, onNav
           }}
           className="p-4 border-t border-[#DDE5E1] dark:border-[#24332D] space-y-2"
         >
+          <label className="flex flex-wrap items-center gap-2 text-xs text-[#4A5A54] dark:text-[#A3B5AE]">
+            <Sparkles className="w-4 h-4 text-[#7562C7]" />
+            Agente especialista
+            <select
+              value={selectedAgentId}
+              onChange={(e) => setSelectedAgentId(e.target.value)}
+              disabled={sending}
+              className="min-h-[36px] max-w-full px-3 rounded-lg bg-[#F6F8F7] dark:bg-[#0D1311] border border-[#DDE5E1] dark:border-[#393052] text-xs"
+            >
+              <option value="">Assistente geral · Nemotron</option>
+              {SPECIALIST_AGENTS.map((agent) => (
+                <option key={agent.id} value={agent.id}>{agent.name} — {agent.specialty}</option>
+              ))}
+            </select>
+          </label>
           <label className="flex items-center gap-2 text-xs text-[#4A5A54] dark:text-[#A3B5AE] cursor-pointer">
             <input
               type="checkbox"
