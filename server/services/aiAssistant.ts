@@ -4,7 +4,6 @@ import type { AITaskKind, ChatMessageInput, CompletionResponse } from './nvidia/
 import { ragEngine, type RagCitation, type RagEngine } from './rag/RagEngine.ts';
 import {
   COORDINATOR_AGENT,
-  getGeneralOrientationAgent,
   routeSpecialistAgents,
   type SpecialistAgent,
 } from './agents/specialistAgents.ts';
