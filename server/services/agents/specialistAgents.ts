@@ -208,7 +208,7 @@ function normalizeForRouting(value: string): string {
     .trim();
 }
 
-export function routeSpecialistAgents(question: string, maxAgents = 3): SpecialistAgent[] {
+export function routeSpecialistAgents(question: string, maxAgents = 3, requestedAgentId?: string): SpecialistAgent[] {
   const normalized = normalizeForRouting(question);
   const scored = SPECIALIST_AGENTS.map((agent) => {
     const score = agent.keywords.reduce((total, keyword) => {
@@ -223,6 +223,11 @@ export function routeSpecialistAgents(question: string, maxAgents = 3): Speciali
 
   const safetyAgent = scored.find((item) => item.agent.id === 'seguranca-protecao');
   if (safetyAgent) return [safetyAgent.agent];
+
+  if (requestedAgentId) {
+    const requestedAgent = SPECIALIST_AGENTS.find((agent) => agent.id === requestedAgentId);
+    if (requestedAgent) return [requestedAgent];
+  }
 
   return scored.slice(0, Math.max(1, Math.min(maxAgents, 3))).map((item) => item.agent);
 }
