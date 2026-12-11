@@ -19,6 +19,7 @@ import {
   onSnapshot,
   orderBy,
   query,
+  where,
   doc,
   updateDoc,
 } from 'firebase/firestore';
@@ -31,8 +32,9 @@ import {
   createReport,
   sendChatMessage,
   toggleMessageReaction,
+  createAIConversation,
 } from '../services/firestoreService';
-import type { ActiveTab, ChatMessage, Conversation, PublicProfile } from '../types/domain';
+import type { ActiveTab, AIConversation, ChatMessage, Conversation, PublicProfile } from '../types/domain';
 import type { TypingUser } from '../hooks/useRealtimeSocket';
 
 interface RealtimeChatProps {
@@ -87,6 +89,8 @@ export const RealtimeChat: React.FC<RealtimeChatProps> = ({
   onEmitMessage,
 }) => {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [aiThreads, setAiThreads] = useState<AIConversation[]>([]);
+  const [activeAIThreadId, setActiveAIThreadId] = useState<string | null>(null);
   const [draft, setDraft] = useState('');
   const [selectedAgentId, setSelectedAgentId] = useState('');
   const [callingAgent, setCallingAgent] = useState(false);
@@ -112,6 +116,28 @@ export const RealtimeChat: React.FC<RealtimeChatProps> = ({
     () => directoryUsers.filter((u) => u.uid !== profile.uid && !blockedUids.has(u.uid)),
     [directoryUsers, profile.uid, blockedUids],
   );
+
+  // AI threads are listed alongside human and group conversations in this same inbox.
+  useEffect(() => {
+    const aiQuery = query(
+      collection(db, 'ai_conversations'),
+      where('ownerUid', '==', profile.uid),
+      limit(30),
+    );
+    return onSnapshot(
+      aiQuery,
+      (snap) => {
+        const toMs = (ts: unknown): number =>
+          ts && typeof ts === 'object' && 'toMillis' in ts && typeof (ts as { toMillis: () => number }).toMillis === 'function'
+            ? (ts as { toMillis: () => number }).toMillis()
+            : 0;
+        setAiThreads(snap.docs
+          .map((d) => ({ id: d.id, ...(d.data() as Omit<AIConversation, 'id'>) }))
+          .sort((a, b) => toMs(b.updatedAt) - toMs(a.updatedAt)));
+      },
+      (err) => handleFirestoreError(err, OperationType.LIST, 'ai_conversations'),
+    );
+  }, [profile.uid]);
 
   // Live Firestore subscription for selected conversation messages
   useEffect(() => {
@@ -150,12 +176,16 @@ export const RealtimeChat: React.FC<RealtimeChatProps> = ({
 
   const filteredConversations = useMemo(() => {
     const term = conversationSearch.trim().toLowerCase();
-    if (!term) return conversations;
-    return conversations.filter((conversation) =>
-      conversation.title.toLowerCase().includes(term) ||
-      conversation.lastMessagePreview.toLowerCase().includes(term),
+    const items = [
+      ...conversations.map((conversation) => ({ kind: 'conversation' as const, item: conversation })),
+      ...aiThreads.map((thread) => ({ kind: 'ai' as const, item: thread })),
+    ];
+    if (!term) return items;
+    return items.filter(({ kind, item }) =>
+      item.title.toLowerCase().includes(term)
+      || (kind === 'conversation' && item.lastMessagePreview.toLowerCase().includes(term)),
     );
-  }, [conversations, conversationSearch]);
+  }, [conversations, aiThreads, conversationSearch]);
 
   const filteredMessages = useMemo(() => {
     const q = historySearch.trim().toLowerCase();
