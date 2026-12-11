@@ -10,7 +10,10 @@
     "preview": "vite preview",
     "clean": "rm -rf dist server.js",
     "lint": "tsc --noEmit",
-    "test": "NODE_ENV=test tsx --test tests/platform.test.ts"
+    "test": "NODE_ENV=test tsx --test tests/platform.test.ts",
+    "emulator:start": "firebase emulators:start --only auth,firestore,ui",
+    "emulator:seed": "tsx scripts/seed-test-users.ts",
+    "emulator:reset": "firebase emulators:exec --only auth,firestore \"tsx scripts/seed-test-users.ts\""
   },
   "dependencies": {
     "@firebase/eslint-plugin-security-rules": "^0.0.2",
@@ -37,6 +40,7 @@
     "@types/react-dom": "^19.3.0",
     "autoprefixer": "^10.4.21",
     "esbuild": "^0.28.2",
+    "firebase-tools": "^15.39.0",
     "tailwindcss": "^4.3.3",
     "tsx": "^4.21.0",
     "typescript": "^5.9.3",

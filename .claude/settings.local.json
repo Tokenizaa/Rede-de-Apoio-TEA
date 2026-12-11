@@ -1,0 +1,14 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(git pull:*)",
+      "Bash(npm run:*)",
+      "Bash(bun run:*)",
+      "Bash(npx vite:*)",
+      "Bash(npm install:*)",
+      "Bash(set NODE_ENV=test:*)",
+      "Bash(git:*)",
+      "Bash(npm test:*)"
+    ]
+  }
+}
