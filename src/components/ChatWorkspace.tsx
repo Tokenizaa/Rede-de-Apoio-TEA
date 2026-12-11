@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowLeft, Bot, MessageCircle, Plus, Search, Send, Users, X } from 'lucide-react';
+import { ArrowLeft, Bot, MessageCircle, Plus, Search, Send, Users, X, Phone, CircleDot, Settings, Sun, Moon } from 'lucide-react';
 import { collection, limit, onSnapshot, orderBy, query, where } from 'firebase/firestore';
 import { buildSpecialistThreadTitle, findSpecialistAgent, inferSpecialistIdFromTitle, SPECIALIST_AGENT_CATALOG } from '../constants/agents';
 import { db, handleFirestoreError, OperationType, authFetch, readApiResponse } from '../lib/firebase';
@@ -41,6 +41,8 @@ export const ChatWorkspace: React.FC<Props> = ({ profile, onNavigate, conversati
   const [threads, setThreads] = useState<AIConversation[]>([]);
   const [active, setActive] = useState<ActiveChat>(null);
   const [search, setSearch] = useState('');
+  const [filter, setFilter] = useState('all');
+  const [dark, setDark] = useState(document.documentElement.classList.contains('dark'));
   const [draft, setDraft] = useState('');
   const [sending, setSending] = useState(false);
   const [notice, setNotice] = useState('');
@@ -136,23 +138,36 @@ export const ChatWorkspace: React.FC<Props> = ({ profile, onNavigate, conversati
   const selected = (id:string, kind:'ai'|'human') => active?.id===id && active.type===kind;
 
   return (
-    <div className="h-[calc(100dvh-8rem)] min-h-[480px] lg:h-[calc(100dvh-5.5rem)] flex overflow-hidden rounded-xl border border-[#DDE5E1] dark:border-[#24332D] bg-white dark:bg-[#141D1A]">
-      <aside className={`w-full lg:w-[340px] shrink-0 flex-col border-r border-[#DDE5E1] dark:border-[#24332D] ${active ? 'hidden lg:flex' : 'flex'}`}>
-        <div className="h-[72px] px-4 flex items-center justify-between border-b border-[#DDE5E1] dark:border-[#24332D]">
-          <div><h2 className="text-lg font-semibold">Conversas</h2><p className="text-xs text-[#6B7B74]">{syncActive?'Online':'Conexão instável'}</p></div>
+    <div className="h-[100dvh] min-h-[420px] w-full flex overflow-hidden rounded-none border-0 bg-[#EFEAE2] dark:bg-[#0B141A] font-[Arial,Helvetica,sans-serif]">
+
+      <nav aria-label="Navegação do chat" className="hidden md:flex w-[60px] shrink-0 flex-col items-center justify-between bg-[#F0F2F5] dark:bg-[#202C33] border-r border-[#DDE3E7] dark:border-[#34434B] py-3">
+        <div className="flex flex-col items-center gap-3">
+          <button title="Conversas" aria-label="Conversas" className="w-10 h-10 rounded-full bg-[#D9FDD3] text-[#008069] flex items-center justify-center"><MessageCircle size={20}/></button>
+          <button title="Ligações" aria-label="Ligações" onClick={()=>onNavigate('community')} className="w-10 h-10 rounded-full text-[#54656D] hover:bg-black/5 flex items-center justify-center"><Phone size={19}/></button>
+          <button title="Status" aria-label="Status" onClick={()=>onNavigate('events')} className="w-10 h-10 rounded-full text-[#54656D] hover:bg-black/5 flex items-center justify-center"><CircleDot size={19}/></button>
+          <button title="Comunidades" aria-label="Comunidades" onClick={()=>onNavigate('groups')} className="w-10 h-10 rounded-full text-[#54656D] hover:bg-black/5 flex items-center justify-center"><Users size={19}/></button>
+        </div>
+        <div className="flex flex-col items-center gap-3">
+          <button title="Alternar tema" aria-label="Alternar tema" onClick={()=>{document.documentElement.classList.toggle('dark');setDark(v=>!v);}} className="w-10 h-10 rounded-full text-[#54656D] flex items-center justify-center">{dark?<Sun size={19}/>:<Moon size={19}/>}</button>
+          <button title="Configurações" aria-label="Configurações" onClick={()=>onNavigate('profile')} className="w-10 h-10 rounded-full text-[#54656D] flex items-center justify-center"><Settings size={19}/></button>
+        </div>
+      </nav>
+      <aside className={`w-full sm:w-[360px] xl:w-[400px] shrink-0 flex-col border-r border-[#DDE5E1] dark:border-[#24332D] ${active ? 'hidden lg:flex' : 'flex'}`}>
+        <div className="h-[60px] px-4 flex items-center justify-between border-b border-[#DDE5E1] dark:border-[#24332D]">
+          <div><h2 className="text-[20px] font-bold tracking-[-.4px]">Conversas</h2></div>
           <button onClick={()=>{setNewMode('agents');setNewOpen(true);setNewSearch('');}} className="w-10 h-10 rounded-full bg-[#1E6B5C] text-white flex items-center justify-center" aria-label="Nova conversa"><Plus size={20}/></button>
         </div>
-        <div className="p-3 border-b border-[#DDE5E1] dark:border-[#24332D]"><div className="relative"><Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-[#6B7B74]"/><input value={search} onChange={e=>setSearch(e.target.value)} placeholder="Pesquisar" className="w-full h-10 rounded-lg bg-[#F1F5F3] dark:bg-[#0D1311] pl-9 pr-3 text-sm outline-none"/></div></div>
-        <div className="flex-1 overflow-y-auto">
-          {visibleConversations.map(c=><button key={c.id} onClick={()=>setActive(c.kind==='ai'?{type:'ai',id:c.id,agentId:inferSpecialistIdFromTitle(c.title)}:{type:c.item.type==='group'?'group':'human',id:c.id})} className={`w-full flex items-center gap-3 p-3 text-left hover:bg-[#F2F6F4] dark:hover:bg-[#1B2923] border-b border-[#EFF3F1] dark:border-[#24332D] ${selected(c.id,c.kind)?'bg-[#E8F3EF] dark:bg-[#193029]':''}`}>
+        <div className="px-3 pt-2 pb-2 border-b border-[#E9EDEF] dark:border-[#263238]"><div className="relative"><Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-[#6B7B74]"/><input value={search} onChange={e=>setSearch(e.target.value)} placeholder="Pesquisar" className="w-full h-9 rounded-lg bg-[#F0F2F5] dark:bg-[#202C33] pl-9 pr-3 text-[13px] outline-none placeholder:text-[#667781]"/></div></div>
+        <div className="px-3 py-2 flex items-center gap-2 border-b border-[#E9EDEF] dark:border-[#263238] overflow-x-auto">{['Tudo','Não lidas','Favoritas','Grupos'].map((v,i)=><button key={v} onClick={()=>setFilter(['all','unread','favorites','groups'][i])} className={'shrink-0 rounded-full px-3 py-1.5 text-[12px] font-medium border '+(filter===['all','unread','favorites','groups'][i]?'bg-[#D9FDD3] text-[#176B42] border-transparent dark:bg-[#164D3B] dark:text-[#D9FDD3]':'border-[#D8E0E4] text-[#54656D] dark:border-[#34434B] dark:text-[#B4C0C6]')}>{v}</button>)}</div><div className="flex-1 overflow-y-auto">
+          {visibleConversations.map(c=><button key={c.id} onClick={()=>setActive(c.kind==='ai'?{type:'ai',id:c.id,agentId:inferSpecialistIdFromTitle(c.title)}:{type:c.item.type==='group'?'group':'human',id:c.id})} className={`w-full flex items-center gap-3 px-3 py-3 text-left hover:bg-[#F5F6F6] dark:hover:bg-[#1B2923] border-b border-[#EFF3F1] dark:border-[#24332D] ${selected(c.id,c.kind)?'bg-[#E8F3EF] dark:bg-[#193029]':''}`}>
             <div className={`w-12 h-12 shrink-0 rounded-full flex items-center justify-center font-semibold ${c.kind==='ai'?'bg-[#E5F1ED] text-[#1E6B5C]':'bg-[#E9EFEA] text-[#28473E]'}`}>{c.kind==='ai'?<Bot size={21}/>:c.item.type==='group'?<Users size={21}/>:c.title.slice(0,1).toUpperCase()}</div>
-            <div className="min-w-0 flex-1"><div className="flex justify-between gap-2"><span className="font-medium text-sm truncate">{c.title}</span><span className="text-[11px] text-[#6B7B74]">{timeLabel(c.updated)}</span></div><p className="text-xs text-[#6B7B74] truncate mt-1">{c.preview || 'Toque para conversar'}</p></div>
+            <div className="min-w-0 flex-1"><div className="flex justify-between gap-2"><span className="font-medium text-[14px] truncate">{c.title}</span><span className="text-[11px] text-[#6B7B74]">{timeLabel(c.updated)}</span></div><p className="text-[13px] text-[#667781] truncate mt-1">{c.preview || 'Toque para conversar'}</p></div>
           </button>)}
           {!visibleConversations.length && <div className="p-8 text-center text-sm text-[#6B7B74]">Nenhuma conversa ainda.<br/>Toque em + para começar.</div>}
         </div>
       </aside>
 
-      <section className={`flex-1 min-w-0 flex-col bg-[#F0F2EF] dark:bg-[#0D1311] ${active?'flex':'hidden lg:flex'}`}>
+      <section className={`flex-1 min-w-0 flex-col bg-[#EFEAE2] dark:bg-[#0B141A] ${active?'flex':'hidden lg:flex'}`}>
         {active?.type==='ai' ? <AIAssistantView profile={profile} onNavigate={onNavigate} embedded activeThreadId={active.id} activeThreadTitle={activeThread?.title} initialAgentId={agentId} onActiveThreadChange={id=>{if(!id)setActive(null);else setActive(prev=>prev?.type==='ai'?{...prev,id}:prev);}} onBackToList={()=>setActive(null)}/> :
         activeHuman ? <HumanThread key={activeHuman.id} conversation={activeHuman} profile={profile} draft={draft} setDraft={setDraft} sending={sending} onSend={send} notice={notice} messagesRef={listRef} endRef={endRef} onBack={()=>setActive(null)}/> :
         <div className="flex-1 flex flex-col items-center justify-center text-center p-8"><div className="w-16 h-16 rounded-full bg-[#E2EFE9] text-[#1E6B5C] flex items-center justify-center mb-4"><MessageCircle size={30}/></div><h3 className="font-semibold text-lg">Rede de Apoio</h3><p className="text-sm text-[#6B7B74] mt-1">Selecione uma conversa ou comece uma nova.</p><button onClick={()=>setNewOpen(true)} className="mt-4 px-4 py-2 rounded-lg bg-[#1E6B5C] text-white text-sm">Nova conversa</button></div>}
@@ -186,13 +201,13 @@ function HumanThread({conversation,profile,draft,setDraft,sending,onSend,notice,
   },[conversation.id]);
   useEffect(()=>{endRef.current?.scrollIntoView({behavior:'smooth'});},[messages.length,endRef]);
   return <div className="flex-1 min-h-0 flex flex-col">
-    <header className="h-[72px] px-3 sm:px-5 bg-white dark:bg-[#141D1A] border-b border-[#DDE5E1] dark:border-[#24332D] flex items-center gap-3"><button onClick={onBack} className="lg:hidden" aria-label="Voltar"><ArrowLeft size={20}/></button><div className="w-10 h-10 rounded-full bg-[#E3EEE8] text-[#1E6B5C] flex items-center justify-center">{conversation.type==='group'?<Users size={19}/>:conversation.title.slice(0,1).toUpperCase()}</div><div className="min-w-0"><p className="font-semibold text-sm truncate">{conversation.title}</p><p className="text-xs text-[#6B7B74]">{conversation.type==='group'?'Grupo':'Conversa privada'}</p></div></header>
-    <div ref={messagesRef} className="flex-1 overflow-y-auto p-3 sm:p-5 space-y-2.5">
+    <header className="h-[60px] px-3 sm:px-5 bg-[#F7F8FA] dark:bg-[#202C33] border-b border-[#E9EDEF] dark:border-[#263238] flex items-center gap-3"><button onClick={onBack} className="lg:hidden" aria-label="Voltar"><ArrowLeft size={20}/></button><div className="w-10 h-10 rounded-full bg-[#E3EEE8] text-[#1E6B5C] flex items-center justify-center">{conversation.type==='group'?<Users size={19}/>:conversation.title.slice(0,1).toUpperCase()}</div><div className="min-w-0"><p className="font-semibold text-sm truncate">{conversation.title}</p><p className="text-xs text-[#6B7B74]">{conversation.type==='group'?'Grupo':'Conversa privada'}</p></div></header>
+    <div ref={messagesRef} className="flex-1 overflow-y-auto p-3 sm:p-6 space-y-2.5">
       {!messages.length && <p className="text-center text-xs text-[#6B7B74] mt-8">Esta conversa está vazia. Envie a primeira mensagem.</p>}
-      {messages.map(m=>{const mine=m.senderUid===profile.uid && !m.agentId;return <div key={m.id} className={`flex ${mine?'justify-end':'justify-start'}`}><div className={`max-w-[85%] sm:max-w-[75%] rounded-xl px-3 py-2 shadow-sm ${mine?'bg-[#D8F2DF] text-[#173D2A]':'bg-white dark:bg-[#1B2923]'}`}>{!mine&&<p className="text-[11px] font-semibold text-[#1E6B5C] mb-1">{m.agentId?findSpecialistAgent(m.agentId)?.name || 'Agente':m.senderName}</p>}<p className="text-sm whitespace-pre-wrap break-words">{m.body}</p><p className="text-[10px] text-right text-[#6B7B74] mt-1">{timeLabel(m.createdAt)}</p></div></div>})}
+      {messages.map(m=>{const mine=m.senderUid===profile.uid && !m.agentId;return <div key={m.id} className={`flex ${mine?'justify-end':'justify-start'}`}><div className={`max-w-[85%] sm:max-w-[75%] rounded-xl px-3 py-2 shadow-sm ${mine?'bg-[#D9FDD3] text-[#111B21]':'bg-white dark:bg-[#202C33]'}`}>{!mine&&<p className="text-[11px] font-semibold text-[#1E6B5C] mb-1">{m.agentId?findSpecialistAgent(m.agentId)?.name || 'Agente':m.senderName}</p>}<p className="text-[14px] leading-[1.45] whitespace-pre-wrap break-words">{m.body}</p><p className="text-[10px] text-right text-[#6B7B74] mt-1">{timeLabel(m.createdAt)}</p></div></div>})}
       <div ref={endRef}/>
     </div>
     {notice && <p className="px-4 py-2 text-xs text-amber-700 bg-amber-50 dark:bg-amber-950/30">{notice}</p>}
-    <form onSubmit={onSend} className="p-3 bg-white dark:bg-[#141D1A] border-t border-[#DDE5E1] dark:border-[#24332D] flex items-end gap-2"><textarea value={draft} onChange={e=>setDraft(e.target.value)} onKeyDown={e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();(e.currentTarget.form as HTMLFormElement)?.requestSubmit();}}} rows={1} placeholder="Digite uma mensagem" className="flex-1 resize-none max-h-28 min-h-11 rounded-2xl bg-[#F1F5F3] dark:bg-[#0D1311] px-4 py-3 text-sm outline-none"/><button disabled={sending||!draft.trim()} className="w-11 h-11 rounded-full bg-[#1E6B5C] text-white disabled:opacity-40 flex items-center justify-center" aria-label="Enviar"><Send size={18}/></button></form>
+    <form onSubmit={onSend} className="px-4 py-3 bg-[#F7F8FA] dark:bg-[#202C33] border-t border-[#E9EDEF] dark:border-[#263238] flex items-end gap-2"><textarea value={draft} onChange={e=>setDraft(e.target.value)} onKeyDown={e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();(e.currentTarget.form as HTMLFormElement)?.requestSubmit();}}} rows={1} placeholder="Digite uma mensagem" className="flex-1 resize-none max-h-28 min-h-11 rounded-2xl bg-[#F1F5F3] dark:bg-[#0D1311] px-4 py-3 text-sm outline-none"/><button disabled={sending||!draft.trim()} className="w-11 h-11 rounded-full bg-[#00A884] text-white disabled:opacity-40 flex items-center justify-center" aria-label="Enviar"><Send size={18}/></button></form>
   </div>;
 }
