@@ -29,7 +29,7 @@ import {
 } from './components/PWAInstallNotice';
 import { ProfessionalsDirectory } from './components/ProfessionalsDirectory';
 import { ProfileAndLgpdView } from './components/ProfileAndLgpdView';
-import { RealtimeChat } from './components/RealtimeChat';
+import { ChatWorkspace } from './components/ChatWorkspace';
 import { SupportGroups } from './components/SupportGroups';
 import { useRealtimeSync } from './hooks/useRealtimeSync';
 import {
@@ -574,7 +574,7 @@ export default function App() {
           )}
 
           {activeTab === 'chat' && (
-            <RealtimeChat
+            <ChatWorkspace
               profile={publicProfile}
               onNavigate={setActiveTab}
               conversations={conversations}
