@@ -341,30 +341,6 @@ export const RealtimeChat: React.FC<RealtimeChatProps> = ({
     return Boolean(otherUid && onlineUids.includes(otherUid));
   }, [activeConversation, onlineUids, profile.uid]);
 
-  if (showAssistant) {
-    return (
-      <div className="space-y-4">
-        <div className="flex items-center justify-between gap-3">
-          <button
-            type="button"
-            onClick={() => setShowAssistant(false)}
-            className="min-h-[40px] px-4 rounded-xl border border-[#DDE5E1] dark:border-[#24332D] text-sm font-medium"
-          >
-            Voltar para Mensagens
-          </button>
-          <span className="text-xs text-[#6B7B74] dark:text-[#84968F]">Conversas privadas com IA · histórico salvo</span>
-        </div>
-        <AIAssistantView
-          profile={profile}
-          onNavigate={(tab) => {
-            if (tab === 'chat') setShowAssistant(false);
-            else onNavigate(tab);
-          }}
-        />
-      </div>
-    );
-  }
-
   return (
     <div className="bg-[#f0f2f5] dark:bg-[#111b21] border border-[#d8dde1] dark:border-[#26343d] rounded-xl overflow-hidden grid grid-cols-1 lg:grid-cols-[340px_minmax(0,1fr)] h-[min(78vh,860px)] min-h-[620px] shadow-sm">
       {/* Left Conversations List */}
@@ -447,7 +423,28 @@ export const RealtimeChat: React.FC<RealtimeChatProps> = ({
           activeConversationId ? 'flex' : 'hidden lg:flex'
         }`}
       >
-        {!activeConversation ? (
+        {showAssistant ? (
+          <div className="flex-1 min-h-0 overflow-y-auto p-3 sm:p-4 space-y-3">
+            <div className="flex items-center justify-between gap-3">
+              <button
+                type="button"
+                onClick={() => setShowAssistant(false)}
+                className="min-h-[40px] px-4 rounded-xl border border-[#DDE5E1] dark:border-[#24332D] text-sm font-medium"
+              >
+                Voltar para conversas
+              </button>
+              <span className="text-xs text-[#6B7B74] dark:text-[#84968F]">Chat privado com IA · histórico preservado</span>
+            </div>
+            <AIAssistantView
+              profile={profile}
+              initialAgentId={selectedAgentId}
+              onNavigate={(tab) => {
+                if (tab === 'chat') setShowAssistant(false);
+                else onNavigate(tab);
+              }}
+            />
+          </div>
+        ) : !activeConversation ? (
           <div className="flex-1 flex flex-col items-center justify-center p-8 text-center space-y-3">
             <Users className="w-8 h-8 text-[#1E6B5C] dark:text-[#4DB69F]" />
             <h3 className="text-lg font-semibold">Selecione uma conversa</h3>
@@ -697,13 +694,14 @@ export const RealtimeChat: React.FC<RealtimeChatProps> = ({
               <button
                 type="button"
                 onClick={() => {
+                  setSelectedAgentId('');
                   setShowNewDmModal(false);
                   setShowAssistant(true);
                 }}
                 className="min-h-[44px] px-3 rounded-xl bg-[#1E6B5C] hover:bg-[#175549] text-white text-sm font-medium inline-flex items-center justify-center gap-2"
               >
                 <Sparkles className="w-4 h-4" />
-                Conversar com IA
+                Assistente geral
               </button>
               <button
                 type="button"
@@ -717,7 +715,28 @@ export const RealtimeChat: React.FC<RealtimeChatProps> = ({
                 Grupos de apoio
               </button>
             </div>
-            <p className="text-xs font-semibold text-[#4A5A54] dark:text-[#A3B5AE]">Ou escolha uma pessoa da comunidade</p>
+            <div className="space-y-2">
+              <p className="text-xs font-semibold text-[#4A5A54] dark:text-[#A3B5AE]">Chamar um agente especialista</p>
+              <div className="max-h-52 overflow-y-auto grid grid-cols-1 sm:grid-cols-2 gap-2">
+                {CHAT_AGENTS.map((agent) => (
+                  <button
+                    key={agent.id}
+                    type="button"
+                    onClick={() => {
+                      setSelectedAgentId(agent.id);
+                      setShowNewDmModal(false);
+                      setShowAssistant(true);
+                    }}
+                    className="text-left p-3 rounded-xl border border-[#DDE5E1] dark:border-[#24332D] hover:border-[#7562C7] hover:bg-[#F6F8F7] dark:hover:bg-[#192420] transition-colors"
+                  >
+                    <span className="block text-sm font-semibold">{agent.name}</span>
+                    <span className="block text-xs text-[#6B7B74] dark:text-[#84968F] mt-0.5">{agent.specialty}</span>
+                    <span className="block text-[11px] text-[#7562C7] dark:text-[#B9AAFF] mt-2">Chamar agente →</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+            <p className="text-xs font-semibold text-[#4A5A54] dark:text-[#A3B5AE]">Convidar uma pessoa da comunidade</p>
             {newDmError && (
               <div role="alert" className="rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-800 dark:border-red-900 dark:bg-red-950/40 dark:text-red-300">
                 {newDmError}
