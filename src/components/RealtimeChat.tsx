@@ -1,10 +1,11 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
   Ban,
   BookOpen,
   Bot,
   CheckCircle2,
+  Copy,
   ClipboardList,
   Flag,
   Inbox,
@@ -25,6 +26,7 @@ import {
 } from 'lucide-react';
 import {
   collection,
+  deleteDoc,
   doc,
   limit,
   onSnapshot,
@@ -122,6 +124,9 @@ export const RealtimeChat: React.FC<RealtimeChatProps> = ({
   onSelectConversation,
 }) => {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const messageListRef = useRef<HTMLDivElement | null>(null);
+  const messagesEndRef = useRef<HTMLDivElement | null>(null);
+  const [confirmDeleteMessageId, setConfirmDeleteMessageId] = useState<string | null>(null);
   const [aiThreads, setAiThreads] = useState<AIConversation[]>([]);
 
   // Unified conversation state - single source of truth
@@ -276,6 +281,27 @@ export const RealtimeChat: React.FC<RealtimeChatProps> = ({
 
     return unsub;
   }, [activeHumanConversation, profile.uid]);
+
+  // Keep the latest messages visible without pulling users away when they are reading history.
+  useEffect(() => {
+    const container = messageListRef.current;
+    if (!container) return;
+    const distanceFromBottom = container.scrollHeight - container.scrollTop - container.clientHeight;
+    if (distanceFromBottom < 220) {
+      messagesEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
+    }
+  }, [messages.length]);
+
+  const handleDeleteMessage = async (messageId: string) => {
+    if (!activeHumanConversation) return;
+    try {
+      await deleteDoc(doc(db, 'conversations', activeHumanConversation.id, 'messages', messageId));
+      setConfirmDeleteMessageId(null);
+      setStatusFeedback('Mensagem excluída.');
+    } catch (error) {
+      setStatusFeedback(error instanceof Error ? error.message : 'Não foi possível excluir a mensagem.');
+    }
+  };
 
   // Unified list combining human DMs, support groups, general AI, and 11 specialist threads
   const unifiedInboxItems = useMemo(() => {
@@ -1080,7 +1106,7 @@ export const RealtimeChat: React.FC<RealtimeChatProps> = ({
             )}
 
             {/* Message Stream */}
-            <div className="flex-1 min-h-0 overflow-y-auto px-4 sm:px-6 py-4 space-y-3">
+            <div ref={messageListRef} className="flex-1 min-h-0 overflow-y-auto px-4 sm:px-6 py-4 space-y-3">
               {filteredMessages.length === 0 ? (
                 <div className="py-12 text-center text-xs text-[#6B7B74] dark:text-[#84968F]">
                   Nenhuma mensagem ainda nesta sala. Envie a primeira mensagem abaixo.
@@ -1141,12 +1167,48 @@ export const RealtimeChat: React.FC<RealtimeChatProps> = ({
                                 {emoji}
                               </button>
                             ))}
+                            {isMine && (
+                              <>
+                                <button
+                                  type="button"
+                                  onClick={() => setConfirmDeleteMessageId(msg.id)}
+                                  aria-label="Excluir minha mensagem"
+                                  title="Excluir mensagem"
+                                  className="hover:text-red-500 transition-colors"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    void navigator.clipboard.writeText(msg.body).then(
+                                      () => setStatusFeedback('Mensagem copiada.'),
+                                      () => setStatusFeedback('Não foi possível copiar a mensagem neste navegador.'),
+                                    );
+                                  }}
+                                  aria-label="Copiar mensagem"
+                                  title="Copiar mensagem"
+                                  className="hover:opacity-100 opacity-75"
+                                >
+                                  <Copy className="w-3.5 h-3.5" />
+                                </button>
+                              </>
+                            )}
                           </div>
                         </div>
 
                         {msg.replyToPreview && (
                           <div className="text-xs px-2.5 py-1 rounded-lg bg-black/10 dark:bg-white/10 opacity-90 truncate">
                             Em resposta a: {msg.replyToPreview}
+                          </div>
+                        )}
+                        {confirmDeleteMessageId === msg.id && (
+                          <div className="flex items-center justify-between gap-3 rounded-lg bg-red-50 dark:bg-red-950/40 px-2.5 py-2 text-xs text-red-800 dark:text-red-200">
+                            <span>Excluir esta mensagem?</span>
+                            <span className="flex items-center gap-2 shrink-0">
+                              <button type="button" onClick={() => setConfirmDeleteMessageId(null)} className="underline">Cancelar</button>
+                              <button type="button" onClick={() => void handleDeleteMessage(msg.id)} className="font-semibold">Excluir</button>
+                            </span>
                           </div>
                         )}
 
@@ -1183,6 +1245,7 @@ export const RealtimeChat: React.FC<RealtimeChatProps> = ({
                   );
                 })
               )}
+              <div ref={messagesEndRef} />
             </div>
 
             {/* Composer */}
