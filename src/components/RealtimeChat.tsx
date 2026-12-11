@@ -515,7 +515,17 @@ export const RealtimeChat: React.FC<RealtimeChatProps> = ({
       method: 'POST',
       body: JSON.stringify({ text: bodyText }),
     });
-    let screen: { allowed?: boolean; reasons?: string[]; emergencyGuidance?: string };\n    try {\n      screen = await readApiResponse(screenRes);\n    } catch (error) {\n      setStatusFeedback(error instanceof Error ? error.message : 'Não foi possível verificar a mensagem no servidor.');\n      return;\n    }\n    if (!screenRes.ok) {\n      setStatusFeedback('Não foi possível verificar a mensagem. Tente novamente.');\n      return;\n    }
+    let screen: { allowed?: boolean; reasons?: string[]; emergencyGuidance?: string };
+    try {
+      screen = await readApiResponse(screenRes);
+    } catch (error) {
+      setStatusFeedback(error instanceof Error ? error.message : 'Não foi possível verificar a mensagem no servidor.');
+      return;
+    }
+    if (!screenRes.ok) {
+      setStatusFeedback('Não foi possível verificar a mensagem. Tente novamente.');
+      return;
+    }
     if (!screen.allowed) {
       setStatusFeedback(screen.reasons?.[0] || 'Mensagem bloqueada pelas regras da plataforma.');
       return;
@@ -560,7 +570,11 @@ export const RealtimeChat: React.FC<RealtimeChatProps> = ({
             ).filter(Boolean)
           : [];
         const messageBody = sourceLines.length > 0
-          ? `${answerBody}\n\nFontes consultadas:\n${sourceLines.join('\n')}`
+          ? `${answerBody}
+
+Fontes consultadas:
+${sourceLines.join('
+')}`
           : answerBody;
         await sendChatMessage({
           conversationId: activeHumanConversation?.id ?? '',
