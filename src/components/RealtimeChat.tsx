@@ -241,11 +241,20 @@ export const RealtimeChat: React.FC<RealtimeChatProps> = ({
         }
 
         const respondingAgentId = data.respondingAgent?.id || selectedAgentId;
+        const answerBody = String(data.answer || 'Não foi possível gerar uma resposta completa.');
+        const sourceLines = Array.isArray(data.citations)
+          ? data.citations.slice(0, 4).map((citation: { title?: string; sourceName?: string }) =>
+              citation.title ? `• ${citation.title}${citation.sourceName ? ` — ${citation.sourceName}` : ''}` : '',
+            ).filter(Boolean)
+          : [];
+        const messageBody = sourceLines.length > 0
+          ? `${answerBody}\n\nFontes consultadas:\n${sourceLines.join('\n')}`
+          : answerBody;
         await sendChatMessage({
           conversationId: activeConversationId,
           senderUid: profile.uid,
           senderName: profile.displayName,
-          body: String(data.answer || 'Não foi possível gerar uma resposta completa.'),
+          body: messageBody,
           agentId: respondingAgentId,
         });
         if (data.emergencyGuidance) setStatusFeedback(data.emergencyGuidance);
