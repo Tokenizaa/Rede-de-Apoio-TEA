@@ -4,10 +4,9 @@ import { collection, limit, onSnapshot, orderBy, query } from 'firebase/firestor
 import { findSpecialistAgent } from '../constants/agents';
 import { authFetch, db, handleFirestoreError, OperationType, readApiResponse } from '../lib/firebase';
 import { appendAIMessage } from '../services/firestoreService';
-import type { AIMessage, PublicProfile, RagCitationItem } from '../types/domain';
+import type { AIMessage, RagCitationItem } from '../types/domain';
 
 interface Props {
-  profile: PublicProfile;
   threadId: string;
   threadTitle?: string;
   agentId?: string;
@@ -19,7 +18,7 @@ function timestamp(value: unknown): string {
   return (value as {toDate:()=>Date}).toDate().toLocaleTimeString('pt-BR', {hour:'2-digit',minute:'2-digit'});
 }
 
-export const WhatsAppAIThread: React.FC<Props> = ({profile,threadId,threadTitle,agentId,onBack}) => {
+export const WhatsAppAIThread: React.FC<Props> = ({threadId,threadTitle,agentId,onBack}) => {
   const [messages,setMessages]=useState<AIMessage[]>([]);
   const [draft,setDraft]=useState('');
   const [sending,setSending]=useState(false);
