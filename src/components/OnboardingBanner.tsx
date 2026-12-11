@@ -112,11 +112,11 @@ export const OnboardingBanner: React.FC<OnboardingBannerProps> = ({
           </button>
           <button
             type="button"
-            onClick={() => onNavigate('assistant')}
+            onClick={() => onNavigate('chat')}
             className="min-h-[40px] px-3.5 py-2 rounded-xl border border-[#DDE5E1] dark:border-[#24332D] text-xs font-medium inline-flex items-center gap-1.5 hover:bg-[#EFF3F1] dark:hover:bg-[#192420]"
           >
             <Sparkles className="w-4 h-4 text-[#1E6B5C] dark:text-[#4DB69F]" />
-            Conhecer o Assistente IA
+            Conhecer IA e agentes em Mensagens
           </button>
           <button
             type="button"
