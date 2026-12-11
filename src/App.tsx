@@ -536,6 +536,7 @@ export default function App() {
               profile={publicProfile}
               onNavigate={setActiveTab}
               conversations={conversations}
+              groups={groups}
               directoryUsers={directoryUsers}
               directoryUsersError={directoryUsersError}
               blockedUids={blockedUids}
