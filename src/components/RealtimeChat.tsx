@@ -310,10 +310,10 @@ export const RealtimeChat: React.FC<RealtimeChatProps> = ({
   }, [activeConversation, onlineUids, profile.uid]);
 
   return (
-    <div className="bg-white dark:bg-[#141D1A] border border-[#DDE5E1] dark:border-[#24332D] rounded-2xl overflow-hidden grid grid-cols-1 lg:grid-cols-12 min-h-[620px]">
+    <div className="bg-[#f0f2f5] dark:bg-[#111b21] border border-[#d8dde1] dark:border-[#26343d] rounded-xl overflow-hidden grid grid-cols-1 lg:grid-cols-[340px_minmax(0,1fr)] h-[min(78vh,860px)] min-h-[620px] shadow-sm">
       {/* Left Conversations List */}
       <aside
-        className={`lg:col-span-4 border-b lg:border-b-0 lg:border-r border-[#DDE5E1] dark:border-[#24332D] flex flex-col ${
+        className={`border-b lg:border-b-0 lg:border-r border-[#d8dde1] dark:border-[#26343d] bg-white dark:bg-[#111b21] flex flex-col min-h-0 ${
           activeConversationId ? 'hidden lg:flex' : 'flex'
         }`}
       >
@@ -377,7 +377,7 @@ export const RealtimeChat: React.FC<RealtimeChatProps> = ({
 
       {/* Right Active Thread */}
       <section
-        className={`lg:col-span-8 flex flex-col ${
+        className={`flex flex-col min-h-0 bg-[#efeae2] dark:bg-[#0b141a] ${
           activeConversationId ? 'flex' : 'hidden lg:flex'
         }`}
       >
@@ -453,7 +453,7 @@ export const RealtimeChat: React.FC<RealtimeChatProps> = ({
             )}
 
             {/* Messages List */}
-            <div className="flex-1 overflow-y-auto p-4 space-y-3 max-h-[420px]">
+            <div className="flex-1 min-h-0 overflow-y-auto px-5 py-5 space-y-3 bg-[#efeae2] dark:bg-[#0b141a]">
               {filteredMessages.map((msg) => {
                 const isAgentReply = Boolean(msg.agentId);
                 const agent = CHAT_AGENTS.find((item) => item.id === msg.agentId);
@@ -535,7 +535,7 @@ export const RealtimeChat: React.FC<RealtimeChatProps> = ({
             {/* Composer */}
             <form
               onSubmit={handleSend}
-              className="p-4 border-t border-[#DDE5E1] dark:border-[#24332D] space-y-2"
+              className="px-4 py-3 border-t border-[#e9edef] dark:border-[#26343d] bg-[#f0f2f5] dark:bg-[#202c33] space-y-2"
             >
               {replyTo && (
                 <div className="flex items-center justify-between px-3 py-1.5 rounded-lg bg-[#EFF3F1] dark:bg-[#192420] text-xs">
@@ -606,12 +606,12 @@ export const RealtimeChat: React.FC<RealtimeChatProps> = ({
                   value={draft}
                   onChange={(e) => handleDraftChange(e.target.value)}
                   placeholder="Digite sua mensagem..."
-                  className="flex-1 min-h-[44px] px-3.5 py-2 rounded-xl bg-[#F6F8F7] dark:bg-[#0D1311] border border-[#DDE5E1] dark:border-[#24332D] text-sm"
+                  className="flex-1 min-h-[44px] px-5 py-2 rounded-full bg-white dark:bg-[#2a3942] border border-transparent text-sm text-[#111b21] dark:text-[#e9edef] placeholder:text-[#667781]"
                 />
                 <button
                   type="submit"
                   disabled={callingAgent}
-                  className="min-h-[44px] px-4 py-2 rounded-xl bg-[#1E6B5C] hover:bg-[#175549] disabled:opacity-50 text-white text-sm font-medium inline-flex items-center gap-1.5"
+                  className="min-h-[44px] min-w-[44px] px-4 py-2 rounded-full bg-[#00a884] hover:bg-[#008f70] disabled:opacity-50 text-white text-sm font-medium inline-flex items-center justify-center gap-1.5"
                 >
                   <Send className="w-4 h-4" />
                   <span className="hidden sm:inline">Enviar</span>
