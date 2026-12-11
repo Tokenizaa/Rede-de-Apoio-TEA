@@ -106,9 +106,9 @@ export class AIAssistantService {
       }),
     );
 
-    const successful = agentResults
-      .filter((result): result is PromiseFulfilledResult<Awaited<(typeof agentResults)[number] extends PromiseSettledResult<infer T> ? T : never>> => result.status === 'fulfilled')
-      .map((result) => result.value);
+    const successful = agentResults.flatMap((result) =>
+      result.status === 'fulfilled' ? [result.value] : [],
+    );
 
     if (successful.length === 0) {
       const firstFailure = agentResults.find((result) => result.status === 'rejected');
