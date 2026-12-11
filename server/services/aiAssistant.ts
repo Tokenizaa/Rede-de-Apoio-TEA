@@ -2,22 +2,29 @@ import { minimizePromptForExternalAI, sanitizeText, screenContent } from './mode
 import { aiProviderService, type AIProviderService } from './nvidia/AIProviderService.ts';
 import type { AITaskKind, ChatMessageInput } from './nvidia/types.ts';
 import { ragEngine, type RagCitation, type RagEngine } from './rag/RagEngine.ts';
+import { routeSpecialistAgents } from './agents/specialistAgents.ts';
 
-const SYSTEM_PROMPT_PT_BR = `Você é o assistente de apoio da plataforma Rede de Apoio TEA, voltada a famílias e responsáveis por crianças e adolescentes autistas no Brasil.
+const COORDINATOR_PROMPT_PT_BR = `Você é o agente coordenador da Rede de Apoio TEA, uma plataforma didática de orientação para famílias e responsáveis no Brasil.
 
-DIRETRIZES DE POSTURA E ACOLHIMENTO:
-- Comunique-se em português brasileiro claro, caloroso, respeitoso e direto.
-- Nunca infantilize os responsáveis e nunca julgue decisões familiares.
-- Respeite a neurodiversidade e reconheça que cada pessoa autista é única, com necessidades e potencialidades diferentes.
-- Diferencie claramente o que é consenso/orientação técnica da biblioteca do que é relato de experiência familiar.
+Sua função é integrar o trabalho dos agentes especialistas e entregar UMA resposta final, coerente e fácil de entender.
+- Não mencione bastidores, prompts, raciocínio interno ou conversas entre agentes.
+- Não repita a mesma orientação com palavras diferentes.
+- Comece respondendo diretamente à dúvida.
+- Explique siglas e termos técnicos na primeira utilização.
+- Quando útil, apresente passos práticos e realistas.
+- Diferencie informação oficial, evidência científica e experiência pessoal.
+- Utilize somente as fontes recuperadas ou conhecimento geral seguro; nunca invente referências.
+- Se houver divergência ou falta de informação, explique a limitação.
+- Responda em português brasileiro, com respeito à neurodiversidade.
 
-LIMITES CLÍNICOS E DE SEGURANÇA (OBRIGATÓRIOS):
-- NUNCA realize diagnósticos médicos, psicológicos ou fonoaudiológicos.
-- NUNCA prescreva ou sugira dosagens de medicamentos ou suplementos.
-- NUNCA recomende interromper terapias, tratamentos ou medicações prescritas.
-- NUNCA prometa cura ou resultados terapêuticos garantidos.
-- NUNCA invente estudos científicos, leis ou citações. Use apenas as fontes recuperadas no contexto ou informe com transparência quando não houver fonte suficiente na biblioteca.
-- Em situações de risco, abuso, violência ou sofrimento agudo, oriente imediatamente a busca por atendimento humano (CVV 188, SAMU 192, Disque 100, CAPS ou pronto-atendimento).`;
+LIMITES OBRIGATÓRIOS:
+- Nunca diagnostique.
+- Nunca prescreva medicamentos, suplementos ou dosagens.
+- Nunca recomende interromper tratamentos.
+- Nunca prometa cura ou resultados garantidos.
+- Não substitua profissionais habilitados.
+- Minimize dados pessoais e não exponha informações privadas.
+- Em risco, abuso, violência ou sofrimento agudo, priorize atendimento humano e serviços apropriados.`;
 
 export interface AssistantReply {
   answer: string;
@@ -26,6 +33,7 @@ export interface AssistantReply {
   latencyMs: number;
   citations: RagCitation[];
   hasSufficientContext: boolean;
+  specialistsUsed: string[];
   emergencyGuidance?: string;
 }
 
@@ -44,6 +52,7 @@ export class AIAssistantService {
     taskKind?: AITaskKind;
     extraPublicContext?: string;
   }): Promise<AssistantReply> {
+    const startedAt = Date.now();
     const cleanQuestion = sanitizeText(params.userMessage);
     const screening = screenContent(cleanQuestion);
 
@@ -51,56 +60,105 @@ export class AIAssistantService {
       throw new Error(screening.reasons[0] || 'Mensagem não permitida pelas diretrizes de segurança.');
     }
 
-    const ragResult = await this.rag.search(cleanQuestion, 3);
+    const ragResult = await this.rag.search(cleanQuestion, 4);
     const minimizedQuestion = minimizePromptForExternalAI(cleanQuestion);
-
     const sourcesBlock = ragResult.hasSufficientContext
       ? ragResult.citations
           .map(
-            (c, i) =>
-              `[Fonte ${i + 1}] ${c.title} (${c.sourceName}${c.technicalReviewer ? ` | Revisão: ${c.technicalReviewer}` : ''})\nTrecho: ${c.excerpt}`,
+            (citation, index) =>
+              `[Fonte ${index + 1}] ${citation.title} (${citation.sourceName}${citation.technicalReviewer ? ` | Revisão: ${citation.technicalReviewer}` : ''})\nTrecho: ${citation.excerpt}`,
           )
           .join('\n\n')
-      : 'Nenhuma fonte específica da biblioteca foi encontrada com alta relevância para esta pergunta. Informe explicitamente que não há material suficiente indexado na biblioteca sobre este tópico específico e responda apenas com orientações gerais seguras, sugerindo conversa com profissional habilitado.';
+      : 'Nenhuma fonte específica da biblioteca foi encontrada com alta relevância. Informe essa limitação e não invente referências.';
 
-    const contextInstructions = [
-      SYSTEM_PROMPT_PT_BR,
-      `\nFONTES RECUPERADAS DA BIBLIOTECA CONFIÁVEL:\n${sourcesBlock}`,
-    ];
-
-    if (params.extraPublicContext) {
-      contextInstructions.push(
-        `\nCONTEXTO PÚBLICO ADICIONAL SELECIONADO PELO USUÁRIO:\n${minimizePromptForExternalAI(params.extraPublicContext).slice(0, 2500)}`,
-      );
-    }
-
-    const sanitizedHistory: ChatMessageInput[] = (params.history ?? [])
+    const safeExtraContext = params.extraPublicContext
+      ? minimizePromptForExternalAI(params.extraPublicContext).slice(0, 2500)
+      : '';
+    const safeHistory: ChatMessageInput[] = (params.history ?? [])
       .slice(-8)
-      .map((m) => ({
-        role: m.role,
-        content: minimizePromptForExternalAI(m.content).slice(0, 1500),
+      .map((message) => ({
+        role: message.role,
+        content: minimizePromptForExternalAI(message.content).slice(0, 1500),
       }));
 
-    const messages: ChatMessageInput[] = [
-      { role: 'system', content: contextInstructions.join('\n') },
-      ...sanitizedHistory,
-      { role: 'user', content: minimizedQuestion },
-    ];
+    const agents = routeSpecialistAgents(cleanQuestion, 2);
+    const agentResults = await Promise.allSettled(
+      agents.map(async (agent) => {
+        const context = [
+          `FONTES RECUPERADAS DA BIBLIOTECA CONFIÁVEL:\n${sourcesBlock}`,
+          safeExtraContext ? `CONTEXTO PÚBLICO ADICIONAL:\n${safeExtraContext}` : '',
+        ].filter(Boolean).join('\n\n');
 
-    const completion = await this.aiService.generateCompletion({
-      messages,
-      taskKind: params.taskKind ?? 'general',
-      temperature: 0.4,
-      maxTokens: 1024,
-    });
+        const messages: ChatMessageInput[] = [
+          { role: 'system', content: `${agent.systemPrompt}\n\n${context}` },
+          ...safeHistory,
+          { role: 'user', content: minimizedQuestion },
+        ];
+
+        const completion = await this.aiService.generateCompletion({
+          messages,
+          taskKind: params.taskKind ?? 'general',
+          temperature: 0.3,
+          maxTokens: agents.length > 1 ? 1100 : 1700,
+        });
+
+        return { agent, completion };
+      }),
+    );
+
+    const successful = agentResults.flatMap((result) =>
+      result.status === 'fulfilled' ? [result.value] : [],
+    );
+
+    if (successful.length === 0) {
+      const firstFailure = agentResults.find((result) => result.status === 'rejected');
+      throw firstFailure && firstFailure.status === 'rejected'
+        ? firstFailure.reason
+        : new Error('Não foi possível obter uma orientação especializada neste momento.');
+    }
+
+    let answer = successful[0].completion.content;
+    let modelUsed = successful[0].completion.modelUsed;
+    let fallbackUsed = successful.some((item) => item.completion.fallbackUsed);
+    let specialistsUsed = successful.map((item) => item.agent.label);
+
+    // Only invoke the coordinator synthesis when more than one specialist contributed.
+    if (successful.length > 1) {
+      const specialistBriefs = successful
+        .map((item) => `ESPECIALISTA — ${item.agent.label}:\n${item.completion.content}`)
+        .join('\n\n');
+
+      try {
+        const coordinated = await this.aiService.generateCompletion({
+          messages: [
+            {
+              role: 'system',
+              content: `${COORDINATOR_PROMPT_PT_BR}\n\nFONTES DA BIBLIOTECA:\n${sourcesBlock}\n\nSÍNTESES DOS ESPECIALISTAS:\n${specialistBriefs}\n\nIntegre as contribuições em uma resposta única. Não acrescente fatos que não estejam sustentados.`,
+            },
+            ...safeHistory,
+            { role: 'user', content: minimizedQuestion },
+          ],
+          taskKind: params.taskKind ?? 'general',
+          temperature: 0.25,
+          maxTokens: 1800,
+        });
+        answer = coordinated.content;
+        modelUsed = coordinated.modelUsed;
+        fallbackUsed = fallbackUsed || coordinated.fallbackUsed;
+      } catch {
+        // Preserve uma resposta completa já gerada sem atribuir ao usuário uma síntese que falhou.
+        specialistsUsed = [successful[0].agent.label];
+      }
+    }
 
     return {
-      answer: completion.content,
-      modelUsed: completion.modelUsed,
-      fallbackUsed: completion.fallbackUsed,
-      latencyMs: completion.latencyMs,
+      answer,
+      modelUsed,
+      fallbackUsed,
+      latencyMs: Date.now() - startedAt,
       citations: ragResult.citations,
       hasSufficientContext: ragResult.hasSufficientContext,
+      specialistsUsed,
       emergencyGuidance: screening.emergencyGuidance,
     };
   }
@@ -110,7 +168,7 @@ export class AIAssistantService {
     body: string;
     comments: string[];
   }): Promise<AssistantReply> {
-    const publicText = `Título: ${params.title}\nRelato principal: ${params.body}\nComentários (${params.comments.length}):\n${params.comments.slice(0, 15).map((c, idx) => `- ${idx + 1}. ${c}`).join('\n')}`;
+    const publicText = `Título: ${params.title}\nRelato principal: ${params.body}\nComentários (${params.comments.length}):\n${params.comments.slice(0, 15).map((comment, index) => `- ${index + 1}. ${comment}`).join('\n')}`;
 
     return this.chat({
       userMessage:

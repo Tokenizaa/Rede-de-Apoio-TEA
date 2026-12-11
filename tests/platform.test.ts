@@ -19,6 +19,7 @@ import {
   saveValidatedBase64Upload,
 } from '../server/services/uploads.ts';
 import { ModelRouter } from '../server/services/nvidia/ModelRouter.ts';
+import { SPECIALIST_AGENTS, routeSpecialistAgents } from '../server/services/agents/specialistAgents.ts';
 
 function makeJsonResponse(status: number, body: unknown): Response {
   return new Response(JSON.stringify(body), {
@@ -384,3 +385,29 @@ test('RAG Engine: ingestDocument indexa novos artigos em PT-BR e torna o conteú
   assert.ok(search.citations.some((c) => c.docId === 'lib-transporte-interestadual-passe-livre'));
 });
 
+
+
+test('Agentes especializados: roteia uma ou mais áreas e prioriza segurança', () => {
+  assert.equal(SPECIALIST_AGENTS.length, 10);
+
+  const schoolAndRights = routeSpecialistAgents(
+    'A escola não oferece adaptação e quero entender meus direitos pela LBI.',
+  );
+  assert.ok(schoolAndRights.some((agent) => agent.id === 'educacao-inclusiva'));
+  assert.ok(schoolAndRights.some((agent) => agent.id === 'direitos-legislacao'));
+  assert.ok(schoolAndRights.length <= 2);
+
+  const communication = routeSpecialistAgents(
+    'Como posso usar comunicação aumentativa e uma prancha de CAA?',
+  );
+  assert.equal(communication[0].id, 'comunicacao-caa');
+
+  const safety = routeSpecialistAgents(
+    'Estou relatando uma situação de violência e preciso de proteção urgente.',
+  );
+  assert.equal(safety.length, 1);
+  assert.equal(safety[0].id, 'seguranca-protecao');
+
+  const general = routeSpecialistAgents('Quero entender melhor como funciona a comunidade.');
+  assert.equal(general[0].id, 'orientacao-geral');
+});

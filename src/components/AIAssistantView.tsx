@@ -178,6 +178,7 @@ export const AIAssistantView: React.FC<AIAssistantViewProps> = ({ profile, onNav
         modelUsed: data.modelUsed,
         fallbackUsed: Boolean(data.fallbackUsed),
         citations: citations.map((c) => `${c.title} (${c.sourceName})`),
+        specialistsUsed: Array.isArray(data.specialistsUsed) ? data.specialistsUsed.slice(0, 3) : [],
       });
 
       setPrompt('');
@@ -326,6 +327,11 @@ export const AIAssistantView: React.FC<AIAssistantViewProps> = ({ profile, onNav
                 }`}
               >
                 <p className="text-sm leading-relaxed whitespace-pre-line">{m.content}</p>
+                {m.role === 'assistant' && m.specialistsUsed && m.specialistsUsed.length > 0 && (
+                  <p className="text-[11px] text-[#6B7B74] dark:text-[#84968F]">
+                    Áreas consultadas: {m.specialistsUsed.join(' · ')}
+                  </p>
+                )}
                 {m.role === 'assistant' && m.modelUsed && (
                   <p className="text-[11px] text-[#6B7B74] dark:text-[#84968F]">
                     Modelo: {m.modelUsed}
