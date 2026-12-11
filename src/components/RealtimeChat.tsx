@@ -342,6 +342,26 @@ export const RealtimeChat: React.FC<RealtimeChatProps> = ({
     }
   };
 
+  const handleStartAIConversation = async (agentId = '') => {
+    const agent = CHAT_AGENTS.find((item) => item.id === agentId);
+    try {
+      const threadId = await createAIConversation(
+        profile.uid,
+        agent ? `${agent.name} — ${agent.specialty}` : 'Assistente geral',
+      );
+      setActiveAIThreadId(threadId);
+      setSelectedAgentId(agentId);
+      setShowAssistant(true);
+      setShowNewDmModal(false);
+      setNewDmError(null);
+      onSelectConversation(null);
+    } catch (error) {
+      setNewDmError(error instanceof Error
+        ? `Não foi possível iniciar a conversa com IA: ${error.message}`
+        : 'Não foi possível iniciar a conversa com IA.');
+    }
+  };
+
   const handleBlockOther = async () => {
     if (!activeConversation || activeConversation.type !== 'direct') return;
     const otherUid = activeConversation.participantUids.find((id) => id !== profile.uid);
@@ -742,11 +762,7 @@ export const RealtimeChat: React.FC<RealtimeChatProps> = ({
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
               <button
                 type="button"
-                onClick={() => {
-                  setSelectedAgentId('');
-                  setShowNewDmModal(false);
-                  setShowAssistant(true);
-                }}
+                onClick={() => void handleStartAIConversation('')}
                 className="min-h-[44px] px-3 rounded-xl bg-[#1E6B5C] hover:bg-[#175549] text-white text-sm font-medium inline-flex items-center justify-center gap-2"
               >
                 <Sparkles className="w-4 h-4" />
@@ -771,11 +787,7 @@ export const RealtimeChat: React.FC<RealtimeChatProps> = ({
                   <button
                     key={agent.id}
                     type="button"
-                    onClick={() => {
-                      setSelectedAgentId(agent.id);
-                      setShowNewDmModal(false);
-                      setShowAssistant(true);
-                    }}
+                    onClick={() => void handleStartAIConversation(agent.id)}
                     className="text-left p-3 rounded-xl border border-[#DDE5E1] dark:border-[#24332D] hover:border-[#7562C7] hover:bg-[#F6F8F7] dark:hover:bg-[#192420] transition-colors"
                   >
                     <span className="block text-sm font-semibold">{agent.name}</span>
