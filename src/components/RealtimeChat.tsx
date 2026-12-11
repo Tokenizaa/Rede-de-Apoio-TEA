@@ -872,7 +872,7 @@ export const RealtimeChat: React.FC<RealtimeChatProps> = ({
                       )}
                     </div>
                     <span className="text-xs text-[#1E6B5C] dark:text-[#4DB69F] font-medium">
-                      Conversar
+                      Convidar
                     </span>
                   </button>
                 ))}
