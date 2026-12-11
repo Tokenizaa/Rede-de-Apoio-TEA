@@ -385,7 +385,7 @@ export default function App() {
   };
 
   return (
-    <div className="min-h-screen bg-[#F6F8F7] dark:bg-[#0D1311] text-[#14201C] dark:text-[#EDF2EF] flex">
+    <div className={activeTab === 'chat' ? "h-[100dvh] overflow-hidden bg-[#F6F8F7] dark:bg-[#0D1311] text-[#14201C] dark:text-[#EDF2EF] flex" : "min-h-screen bg-[#F6F8F7] dark:bg-[#0D1311] text-[#14201C] dark:text-[#EDF2EF] flex"}>
       {/* Desktop Dark Forest-Emerald Icon Rail (matches reference layout) */}
       <aside className={activeTab === 'chat' ? 'hidden' : 'hidden lg:flex lg:w-[72px] lg:flex-col lg:fixed lg:inset-y-0 bg-[#0B251F] text-[#B7D0C7] border-r border-[#163D34] z-30 items-center py-3 justify-between'}>
         <div className="flex flex-col items-center gap-3 w-full">
@@ -473,7 +473,7 @@ export default function App() {
       </aside>
 
       {/* Main Viewport */}
-      <div className={activeTab === 'chat' ? "flex-1 flex flex-col min-w-0 p-0" : "flex-1 lg:pl-[72px] flex flex-col min-w-0 pb-16 lg:pb-0"}>
+      <div className={activeTab === 'chat' ? "flex-1 h-full min-h-0 overflow-hidden flex flex-col min-w-0 p-0" : "flex-1 lg:pl-[72px] flex flex-col min-w-0 pb-16 lg:pb-0"}>
         {/* Top Bar */}
         <header className={`sticky top-0 z-20 h-14 bg-white/95 dark:bg-[#141D1A]/95 backdrop-blur-md border-b border-[#DDE5E1] dark:border-[#24332D] px-3 sm:px-5 flex items-center justify-between gap-3 ${activeTab === 'chat' ? 'hidden' : ''}`}>
           <div className="flex items-center gap-2.5 min-w-0">
@@ -550,7 +550,7 @@ export default function App() {
         <main
           className={
             activeTab === 'chat'
-              ? 'flex-1 w-full mx-auto p-0 space-y-0'
+              ? 'flex-1 min-h-0 w-full mx-auto p-0 space-y-0 overflow-hidden'
               : 'flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6'
           }
         >
