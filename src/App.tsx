@@ -63,7 +63,6 @@ const TAB_TITLES: Record<ActiveTab, string> = {
   library: 'Biblioteca confiável',
   professionals: 'Diretório de profissionais',
   events: 'Eventos e encontros',
-  assistant: 'Assistente IA Nemotron',
   profile: 'Perfil e LGPD',
   admin: 'Administração',
 };
