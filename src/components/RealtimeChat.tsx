@@ -200,7 +200,7 @@ export const RealtimeChat: React.FC<RealtimeChatProps> = ({
       return;
     }
 
-    const shouldCallAgent = activeConversation?.type === 'group' && Boolean(selectedAgentId);
+    const shouldCallAgent = activeConversation?.type === 'group' && Boolean(selectedAgentId) && Boolean(draft.trim());
     const msgId = await sendChatMessage({
       conversationId: activeConversationId,
       senderUid: profile.uid,
@@ -601,7 +601,8 @@ export const RealtimeChat: React.FC<RealtimeChatProps> = ({
                 />
                 <button
                   type="submit"
-                  className="min-h-[44px] px-4 py-2 rounded-xl bg-[#1E6B5C] hover:bg-[#175549] text-white text-sm font-medium inline-flex items-center gap-1.5"
+                  disabled={callingAgent}
+                  className="min-h-[44px] px-4 py-2 rounded-xl bg-[#1E6B5C] hover:bg-[#175549] disabled:opacity-50 text-white text-sm font-medium inline-flex items-center gap-1.5"
                 >
                   <Send className="w-4 h-4" />
                   <span className="hidden sm:inline">Enviar</span>
