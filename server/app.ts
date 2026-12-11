@@ -120,9 +120,16 @@ export function createApp() {
 
   // NVIDIA Nemotron Assistant endpoints
   app.post('/api/ai/chat', requireAuth, aiLimiter, async (req: AuthRequest, res) => {
-    const { message, history, taskKind } = req.body ?? {};
+    const { message, history, taskKind, agentId } = req.body ?? {};
     if (typeof message !== 'string' || !message.trim()) {
       res.status(400).json({ error: 'Digite uma pergunta para o assistente.' });
+      return;
+    }
+
+    const requestedAgentId = typeof agentId === 'string' && agentId.trim() ? agentId.trim() : undefined;
+    if (requestedAgentId && requestedAgentId !== 'helena'
+      && !SPECIALIST_AGENTS.some((agent) => agent.id === requestedAgentId)) {
+      res.status(400).json({ error: 'Agente especialista não reconhecido.' });
       return;
     }
 
@@ -135,6 +142,7 @@ export function createApp() {
       const reply = await aiAssistantService.chat({
         userMessage: message,
         history: safeHistory,
+        requestedAgentId,
         taskKind: taskKind === 'complex_analysis' ? 'complex_analysis' : 'general',
       });
       res.json(reply);
