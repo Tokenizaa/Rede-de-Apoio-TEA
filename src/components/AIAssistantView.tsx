@@ -215,6 +215,9 @@ export const AIAssistantView: React.FC<AIAssistantViewProps> = ({
         role: 'user',
         content: displayUserMsg,
       });
+      // The user message is now safely persisted in Firestore; clear the composer
+      // before calling the AI API so a server failure does not leave a sent draft.
+      if (!customEndpoint) setPrompt('');
 
       const historyPayload = messages.slice(-6).map((m) => ({
         role: m.role,
