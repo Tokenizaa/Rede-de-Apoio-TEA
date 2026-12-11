@@ -4,7 +4,6 @@ import {
   BookOpen,
   Calendar,
   Compass,
-  Menu,
   MessageSquare,
   Moon,
   Shield,
@@ -12,7 +11,6 @@ import {
   Sun,
   User,
   Users,
-  X,
 } from 'lucide-react';
 import { onAuthStateChanged, type User as FirebaseUser } from 'firebase/auth';
 import { collection, limit, onSnapshot, query, where } from 'firebase/firestore';
@@ -85,7 +83,6 @@ export default function App() {
   const [bootstrapping, setBootstrapping] = useState(false);
 
   const [activeTab, setActiveTab] = useState<ActiveTab>('chat');
-  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [notifDrawerOpen, setNotifDrawerOpen] = useState(false);
 
   // Domain live collections
@@ -331,8 +328,6 @@ export default function App() {
     [notifications],
   );
 
-  const isModOrAdmin = role === 'superadmin' || role === 'admin' || role === 'moderator';
-
   if (!authReady || (firebaseUser && isVerifiedUser && bootstrapping && !publicProfile)) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-[#F6F8F7] dark:bg-[#0D1311]">
@@ -366,19 +361,6 @@ export default function App() {
     return null;
   }
 
-  const navItems: Array<{ id: ActiveTab; label: string; icon: React.ReactNode }> = [
-    { id: 'community', label: 'Comunidade', icon: <Compass className="w-5 h-5" /> },
-    { id: 'chat', label: 'Mensagens', icon: <MessageSquare className="w-5 h-5" /> },
-    { id: 'groups', label: 'Grupos de apoio', icon: <Users className="w-5 h-5" /> },
-    { id: 'library', label: 'Biblioteca', icon: <BookOpen className="w-5 h-5" /> },
-    { id: 'professionals', label: 'Profissionais', icon: <Stethoscope className="w-5 h-5" /> },
-    { id: 'events', label: 'Eventos', icon: <Calendar className="w-5 h-5" /> },
-    { id: 'profile', label: 'Perfil e LGPD', icon: <User className="w-5 h-5" /> },
-    ...(isModOrAdmin
-      ? [{ id: 'admin' as ActiveTab, label: 'Administração', icon: <Shield className="w-5 h-5" /> }]
-      : []),
-  ];
-
   const handleOpenGroupChat = (conversationId: string) => {
     setActiveConversationId(conversationId);
     setActiveTab('chat');
@@ -386,92 +368,6 @@ export default function App() {
 
   return (
     <div className="h-[100dvh] overflow-hidden bg-[#F6F8F7] dark:bg-[#0D1311] text-[#14201C] dark:text-[#EDF2EF] flex flex-col">
-      {/* Desktop Dark Forest-Emerald Icon Rail (matches reference layout) */}
-      <aside className="hidden">
-        <div className="flex flex-col items-center gap-3 w-full">
-          <button
-            type="button"
-            onClick={() => setActiveTab('chat')}
-            title="Rede de Apoio TEA"
-            aria-label="Rede de Apoio TEA — Ir para Comunidade"
-            className="w-10 h-10 rounded-xl bg-white text-[#0B251F] flex items-center justify-center font-display font-bold text-sm shadow-xs"
-          >
-            TEA
-          </button>
-
-          <nav aria-label="Navegação principal" className="flex flex-col items-center gap-1.5 w-full px-2 pt-2">
-            {navItems.map((item) => {
-              const active = activeTab === item.id;
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={() => setActiveTab(item.id)}
-                  title={item.label}
-                  aria-label={item.label}
-                  aria-current={active ? 'page' : undefined}
-                  className={`relative group w-11 h-11 rounded-xl flex items-center justify-center transition-colors ${
-                    active
-                      ? 'bg-[#1E6B5C] text-white shadow-xs'
-                      : 'text-[#9AC0B4] hover:bg-white/10 hover:text-white'
-                  }`}
-                >
-                  {item.icon}
-                  <span className="pointer-events-none opacity-0 group-hover:opacity-100 transition-opacity fixed left-[78px] px-2.5 py-1 rounded-lg bg-[#0B251F] text-white text-xs font-medium whitespace-nowrap shadow-lg border border-[#1E4B40] z-50">
-                    {item.label}
-                  </span>
-                </button>
-              );
-            })}
-          </nav>
-        </div>
-
-        <div className="flex flex-col items-center gap-2 w-full px-2">
-          <button
-            type="button"
-            onClick={() => setDarkMode((d) => !d)}
-            title={darkMode ? 'Ativar modo claro' : 'Ativar modo escuro'}
-            aria-label={darkMode ? 'Ativar modo claro' : 'Ativar modo escuro'}
-            className="w-11 h-11 rounded-xl flex items-center justify-center text-[#9AC0B4] hover:bg-white/10 hover:text-white transition-colors"
-          >
-            {darkMode ? <Sun className="w-5 h-5" /> : <Moon className="w-5 h-5" />}
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setNotifDrawerOpen((v) => !v)}
-            title="Notificações"
-            aria-label="Notificações"
-            className="relative w-11 h-11 rounded-xl flex items-center justify-center text-[#9AC0B4] hover:bg-white/10 hover:text-white transition-colors"
-          >
-            <Bell className="w-5 h-5" />
-            {unreadNotifCount > 0 && (
-              <span className="absolute top-2 right-2 min-w-[16px] h-4 px-1 rounded-full bg-[#3DD5B0] text-[#0B251F] text-[10px] font-bold flex items-center justify-center tabular-nums">
-                {unreadNotifCount}
-              </span>
-            )}
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setActiveTab('profile')}
-            title={`${publicProfile.displayName} — Perfil e LGPD`}
-            aria-label="Abrir Perfil e LGPD"
-            className="w-10 h-10 rounded-full overflow-hidden ring-2 ring-[#1E6B5C]/70 hover:ring-[#3DD5B0] transition-all mt-1"
-          >
-            <img
-              src={publicProfile.avatarUrl || '/src/assets/images/avatar_community_host_1796960603004.jpg'}
-              alt={publicProfile.displayName}
-              referrerPolicy="no-referrer"
-              onError={(e) => {
-                e.currentTarget.src = '/src/assets/images/avatar_community_host_1796960603004.jpg';
-              }}
-              className="w-full h-full object-cover"
-            />
-          </button>
-        </div>
-      </aside>
-
       {/* Main Viewport */}
       <div className="flex-1 min-h-0 min-w-0 overflow-hidden flex flex-col">
         {/* Top Bar */}
@@ -668,8 +564,7 @@ export default function App() {
                   type="button"
                   onClick={() => {
                     setActiveTab(item.id);
-                    setMobileMenuOpen(false);
-                  }}
+                        }}
                   className="w-full min-h-[48px] px-4 rounded-xl flex items-center gap-3 text-sm font-medium hover:bg-[#EFF3F1] dark:hover:bg-[#192420]"
                 >
                   {item.icon}
