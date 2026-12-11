@@ -217,6 +217,7 @@ export interface AIMessage {
   modelUsed?: string;
   fallbackUsed?: boolean;
   citations?: string[];
+  specialistsUsed?: string[];
   createdAt?: unknown;
 }
 
