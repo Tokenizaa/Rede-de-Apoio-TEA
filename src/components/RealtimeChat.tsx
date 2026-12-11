@@ -1,12 +1,14 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Ban,
+  Bot,
   Flag,
   Paperclip,
   Plus,
   Reply,
   Search,
   Send,
+  Sparkles,
   ShieldAlert,
   Smile,
   Users,
@@ -52,6 +54,20 @@ interface RealtimeChatProps {
   }) => void;
 }
 
+const CHAT_AGENTS = [
+  { id: 'helena', name: 'Helena', specialty: 'Orientadora geral' },
+  { id: 'direitos-legislacao', name: 'Marina', specialty: 'Direitos e legislação' },
+  { id: 'educacao-inclusiva', name: 'Rafael', specialty: 'Educação inclusiva' },
+  { id: 'comunicacao-caa', name: 'Clara', specialty: 'Comunicação e CAA' },
+  { id: 'desenvolvimento-aprendizagem', name: 'Miguel', specialty: 'Desenvolvimento' },
+  { id: 'saude-terapias', name: 'Beatriz', specialty: 'Saúde e terapias' },
+  { id: 'assistencia-social', name: 'Joana', specialty: 'Assistência social' },
+  { id: 'acolhimento-familiar', name: 'Lívia', specialty: 'Acolhimento familiar' },
+  { id: 'conhecimento-cientifico', name: 'André', specialty: 'Evidências científicas' },
+  { id: 'rede-servicos', name: 'Camila', specialty: 'Rede de apoio e serviços' },
+  { id: 'seguranca-protecao', name: 'Daniel', specialty: 'Segurança e proteção' },
+] as const;
+
 export const RealtimeChat: React.FC<RealtimeChatProps> = ({
   profile,
   conversations,
@@ -67,6 +83,8 @@ export const RealtimeChat: React.FC<RealtimeChatProps> = ({
 }) => {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [draft, setDraft] = useState('');
+  const [selectedAgentId, setSelectedAgentId] = useState('');
+  const [callingAgent, setCallingAgent] = useState(false);
   const [historySearch, setHistorySearch] = useState('');
   const [replyTo, setReplyTo] = useState<ChatMessage | null>(null);
   const [attachmentUrl, setAttachmentUrl] = useState('');
@@ -182,6 +200,7 @@ export const RealtimeChat: React.FC<RealtimeChatProps> = ({
       return;
     }
 
+    const shouldCallAgent = activeConversation?.type === 'group' && Boolean(selectedAgentId);
     const msgId = await sendChatMessage({
       conversationId: activeConversationId,
       senderUid: profile.uid,
@@ -207,6 +226,38 @@ export const RealtimeChat: React.FC<RealtimeChatProps> = ({
     setAttachmentUrl('');
     setAttachmentName('');
     setStatusFeedback(screen.emergencyGuidance ?? null);
+
+    if (shouldCallAgent) {
+      setCallingAgent(true);
+      try {
+        const agentResponse = await authFetch('/api/ai/group-chat', {
+          method: 'POST',
+          body: JSON.stringify({ message: bodyText, agentId: selectedAgentId }),
+        });
+        const data = await agentResponse.json();
+        if (!agentResponse.ok) {
+          setStatusFeedback(data.error || 'O agente não conseguiu responder agora. Sua mensagem já foi enviada ao grupo.');
+          return;
+        }
+
+        const respondingAgentId = data.respondingAgent?.id || selectedAgentId;
+        await sendChatMessage({
+          conversationId: activeConversationId,
+          senderUid: profile.uid,
+          senderName: profile.displayName,
+          body: String(data.answer || 'Não foi possível gerar uma resposta completa.'),
+          agentId: respondingAgentId,
+        });
+        if (data.emergencyGuidance) setStatusFeedback(data.emergencyGuidance);
+        else if (data.fallbackUsed) setStatusFeedback('O agente respondeu usando o modelo de contingência.');
+      } catch (error) {
+        setStatusFeedback(error instanceof Error
+          ? `Sua mensagem foi enviada, mas o agente não respondeu: ${error.message}`
+          : 'Sua mensagem foi enviada, mas o agente não respondeu.');
+      } finally {
+        setCallingAgent(false);
+      }
+    }
   };
 
   const handleStartDirect = async (target: PublicProfile) => {
@@ -395,18 +446,22 @@ export const RealtimeChat: React.FC<RealtimeChatProps> = ({
             {/* Messages List */}
             <div className="flex-1 overflow-y-auto p-4 space-y-3 max-h-[420px]">
               {filteredMessages.map((msg) => {
-                const isMine = msg.senderUid === profile.uid;
+                const isAgentReply = Boolean(msg.agentId);
+                const agent = CHAT_AGENTS.find((item) => item.id === msg.agentId);
+                const isMine = msg.senderUid === profile.uid && !isAgentReply;
                 return (
                   <div key={msg.id} className={`flex flex-col ${isMine ? 'items-end' : 'items-start'}`}>
                     <div
                       className={`max-w-[85%] sm:max-w-[75%] rounded-2xl px-4 py-2.5 space-y-1.5 ${
                         isMine
                           ? 'bg-[#1E6B5C] text-white'
-                          : 'bg-[#EFF3F1] dark:bg-[#192420] text-[#14201C] dark:text-[#EDF2EF]'
+                          : isAgentReply
+                            ? 'bg-[#F0EDFF] dark:bg-[#211D35] text-[#282044] dark:text-[#E9E3FF] border border-[#D9D0FF] dark:border-[#393052]'
+                            : 'bg-[#EFF3F1] dark:bg-[#192420] text-[#14201C] dark:text-[#EDF2EF]'
                       }`}
                     >
                       <div className="flex items-center justify-between gap-4 text-[11px] opacity-80">
-                        <span className="font-semibold">{msg.senderName}</span>
+                        <span className="font-semibold">{isAgentReply ? <><Bot className="w-3.5 h-3.5 inline mr-1" />{agent?.name || 'Agente IA'} <span className="font-normal">· IA solicitada por {msg.senderName}</span></> : msg.senderName}</span>
                         <div className="flex items-center gap-1.5">
                           <button
                             type="button"
@@ -480,6 +535,35 @@ export const RealtimeChat: React.FC<RealtimeChatProps> = ({
                     Cancelar
                   </button>
                 </div>
+              )}
+              {activeConversation.type === 'group' && (
+                <div className="flex flex-wrap items-center gap-2">
+                  <label className="inline-flex items-center gap-2 text-xs font-medium text-[#4A5A54] dark:text-[#A3B5AE]">
+                    <Sparkles className="w-4 h-4 text-[#7562C7]" />
+                    Responder com agente
+                    <select
+                      value={selectedAgentId}
+                      onChange={(e) => setSelectedAgentId(e.target.value)}
+                      disabled={callingAgent}
+                      className="min-h-[36px] max-w-[220px] px-2.5 rounded-lg bg-[#F6F8F7] dark:bg-[#0D1311] border border-[#DDE5E1] dark:border-[#393052] text-xs"
+                    >
+                      <option value="">Somente pessoas</option>
+                      {CHAT_AGENTS.map((agent) => (
+                        <option key={agent.id} value={agent.id}>{agent.name} — {agent.specialty}</option>
+                      ))}
+                    </select>
+                  </label>
+                  {selectedAgentId && (
+                    <span className="text-[11px] text-[#7562C7] dark:text-[#B9AAFF]">
+                      A resposta será publicada neste grupo. Só a mensagem enviada será compartilhada com a IA; o histórico anterior não é enviado.
+                    </span>
+                  )}
+                </div>
+              )}
+              {callingAgent && (
+                <p className="text-xs text-[#7562C7] dark:text-[#B9AAFF] flex items-center gap-1.5">
+                  <Sparkles className="w-3.5 h-3.5 animate-pulse" /> O agente está preparando uma resposta para o grupo...
+                </p>
               )}
               {attachmentName && (
                 <div className="flex items-center justify-between px-3 py-1.5 rounded-lg bg-[#EFF3F1] dark:bg-[#192420] text-xs">
