@@ -392,7 +392,7 @@ test('Agentes especializados: roteia uma ou mais áreas e prioriza segurança', 
   assert.equal(SPECIALIST_AGENTS.length, 10);
 
   const schoolAndRights = routeSpecialistAgents(
-    'A escola não oferece adaptação e quero entender meus direitos pela LBI.',
+    'A escola não aceita a prancha de CAA e quero entender meus direitos pela LBI.',
   );
   assert.ok(schoolAndRights.some((agent) => agent.id === 'educacao-inclusiva'));
   assert.ok(schoolAndRights.some((agent) => agent.id === 'direitos-legislacao'));
@@ -469,7 +469,8 @@ test('Orquestração: especialistas leem contribuições dos colegas, conversam 
   assert.ok(reply.answer.length > 0);
   assert.ok(reply.specialistsUsed.some((name) => name.startsWith('Marina')));
   assert.ok(reply.specialistsUsed.some((name) => name.startsWith('Rafael')));
-  assert.equal(observedMessages.length, 5, 'duas análises, uma rodada de resposta, direito de resposta e síntese');
+  assert.ok(reply.specialistsUsed.some((name) => name.startsWith('Clara')));
+  assert.equal(observedMessages.length, 7, 'três análises, duas respostas em sequência, direito de resposta e síntese');
   assert.ok(observedMessages.some((messages) => messages.some((message) => message.content.includes('CONVERSA ENTRE COLEGAS'))));
   assert.ok(observedMessages.some((messages) => messages.some((message) => message.content.includes('CONVERSA COMPLETA ENTRE ESPECIALISTAS'))));
   assert.ok(observedMessages.some((messages) => messages.some((message) => message.content.includes('Você é Helena'))));
