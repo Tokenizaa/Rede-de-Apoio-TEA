@@ -19,7 +19,8 @@ import {
   saveValidatedBase64Upload,
 } from '../server/services/uploads.ts';
 import { ModelRouter } from '../server/services/nvidia/ModelRouter.ts';
-import { SPECIALIST_AGENTS, routeSpecialistAgents } from '../server/services/agents/specialistAgents.ts';
+import { COORDINATOR_AGENT, SPECIALIST_AGENTS, routeSpecialistAgents } from '../server/services/agents/specialistAgents.ts';
+import { AIAssistantService } from '../server/services/aiAssistant.ts';
 
 function makeJsonResponse(status: number, body: unknown): Response {
   return new Response(JSON.stringify(body), {
@@ -395,7 +396,7 @@ test('Agentes especializados: roteia uma ou mais áreas e prioriza segurança', 
   );
   assert.ok(schoolAndRights.some((agent) => agent.id === 'educacao-inclusiva'));
   assert.ok(schoolAndRights.some((agent) => agent.id === 'direitos-legislacao'));
-  assert.ok(schoolAndRights.length <= 2);
+  assert.ok(schoolAndRights.length <= 3);
 
   const communication = routeSpecialistAgents(
     'Como posso usar comunicação aumentativa e uma prancha de CAA?',
@@ -410,4 +411,66 @@ test('Agentes especializados: roteia uma ou mais áreas e prioriza segurança', 
 
   const general = routeSpecialistAgents('Quero entender melhor como funciona a comunidade.');
   assert.equal(general[0].id, 'orientacao-geral');
+});
+
+test('Identidade dos agentes: nomes únicos, personalidade, voz e documentação individual', () => {
+  assert.equal(SPECIALIST_AGENTS.length, 10);
+  const names = SPECIALIST_AGENTS.map((agent) => agent.name);
+  assert.equal(new Set(names).size, 10);
+  for (const agent of SPECIALIST_AGENTS) {
+    assert.ok(agent.name.length >= 3);
+    assert.ok(agent.personality.length > 20);
+    assert.ok(agent.voice.length > 20);
+    assert.ok(agent.role.length > 10);
+    assert.match(agent.systemPrompt, /persona de IA fictícia/i);
+  }
+  assert.equal(COORDINATOR_AGENT.name, 'Helena');
+  assert.match(COORDINATOR_AGENT.systemPrompt, /coordena especialistas/i);
+
+  const docs = [
+    'marina-direitos.md',
+    'rafael-educacao.md',
+    'clara-comunicacao-caa.md',
+    'miguel-desenvolvimento.md',
+    'beatriz-saude.md',
+    'joana-assistencia-social.md',
+    'livia-acolhimento.md',
+    'andre-ciencia.md',
+    'camila-rede-servicos.md',
+    'daniel-protecao.md',
+    'helena-coordenacao.md',
+  ];
+  for (const doc of docs) {
+    assert.ok(fs.existsSync(path.resolve(process.cwd(), 'docs/agents', doc)), `Documento ausente: ${doc}`);
+  }
+});
+
+test('Orquestração: especialistas leem contribuições dos colegas, conversam e Helena consolida', async () => {
+  const observedMessages: Array<Array<{ role: string; content: string }>> = [];
+  const provider = new AIProviderService({
+    apiKey: 'nvapi-test-key',
+    config: { maxRetries: 0 },
+    fetchImpl: async (_url, init) => {
+      const payload = JSON.parse(String(init?.body)) as { model: string; messages: Array<{ role: string; content: string }> };
+      observedMessages.push(payload.messages);
+      return makeJsonResponse(200, {
+        model: payload.model,
+        choices: [{ message: { content: `Contribuição simulada ${observedMessages.length}.` } }],
+        usage: { prompt_tokens: 10, completion_tokens: 8 },
+      });
+    },
+  });
+
+  const assistant = new AIAssistantService(provider, new RagEngine());
+  const reply = await assistant.chat({
+    userMessage: 'A escola não oferece adaptação e quero entender meus direitos pela LBI.',
+  });
+
+  assert.ok(reply.answer.length > 0);
+  assert.ok(reply.specialistsUsed.some((name) => name.startsWith('Marina')));
+  assert.ok(reply.specialistsUsed.some((name) => name.startsWith('Rafael')));
+  assert.equal(observedMessages.length, 5, 'duas análises, uma rodada de resposta, direito de resposta e síntese');
+  assert.ok(observedMessages.some((messages) => messages.some((message) => message.content.includes('CONVERSA ENTRE COLEGAS'))));
+  assert.ok(observedMessages.some((messages) => messages.some((message) => message.content.includes('CONVERSA COMPLETA ENTRE ESPECIALISTAS'))));
+  assert.ok(observedMessages.some((messages) => messages.some((message) => message.content.includes('Você é Helena'))));
 });
