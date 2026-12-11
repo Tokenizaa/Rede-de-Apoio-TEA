@@ -334,6 +334,8 @@ export const RealtimeChat: React.FC<RealtimeChatProps> = ({
         otherName: target.displayName,
       });
       onSelectConversation(convId);
+      setShowAssistant(false);
+      setActiveAIThreadId(null);
       setShowNewDmModal(false);
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
