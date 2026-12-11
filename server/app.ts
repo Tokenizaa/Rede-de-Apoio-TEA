@@ -7,6 +7,7 @@ import { sanitizeText, screenContent } from './services/moderation.ts';
 import { aiProviderService } from './services/nvidia/AIProviderService.ts';
 import { AIUnavailableError, ProviderRequestError } from './services/nvidia/types.ts';
 import { ragEngine } from './services/rag/RagEngine.ts';
+import { SPECIALIST_AGENTS } from './services/agents/specialistAgents.ts';
 import { resolveSafeUpload, saveValidatedBase64Upload } from './services/uploads.ts';
 
 dotenv.config();
@@ -154,6 +155,48 @@ export function createApp() {
         return;
       }
       res.status(400).json({ error: err instanceof Error ? err.message : 'Erro ao processar solicitação de IA.' });
+    }
+  });
+
+  // Group chat agent invocation: the authenticated participant explicitly sends one message to an agent.
+  // Group history is intentionally not forwarded; only the invoking message is processed by the AI provider.
+  app.post('/api/ai/group-chat', requireAuth, aiLimiter, async (req: AuthRequest, res) => {
+    const { message, agentId } = req.body ?? {};
+    if (typeof message !== 'string' || !message.trim() || message.length > 1800) {
+      res.status(400).json({ error: 'A mensagem deve conter entre 1 e 1.800 caracteres.' });
+      return;
+    }
+
+    const requestedAgentId = typeof agentId === 'string' ? agentId : 'helena';
+    const isKnownAgent = requestedAgentId === 'helena'
+      || SPECIALIST_AGENTS.some((agent) => agent.id === requestedAgentId);
+    if (!isKnownAgent) {
+      res.status(400).json({ error: 'Agente não reconhecido.' });
+      return;
+    }
+
+    try {
+      const reply = await aiAssistantService.chat({
+        userMessage: message,
+        requestedAgentId,
+        taskKind: 'general',
+      });
+      res.json(reply);
+    } catch (err: unknown) {
+      if (err instanceof AIUnavailableError) {
+        res.status(503).json({ error: err.message, unavailable: true });
+        return;
+      }
+      if (err instanceof ProviderRequestError) {
+        res.status(err.statusCode >= 400 && err.statusCode < 500 ? err.statusCode : 502).json({
+          error: err.message,
+          unavailable: true,
+        });
+        return;
+      }
+      res.status(400).json({
+        error: err instanceof Error ? err.message : 'Não foi possível chamar o agente neste momento.',
+      });
     }
   });
 
