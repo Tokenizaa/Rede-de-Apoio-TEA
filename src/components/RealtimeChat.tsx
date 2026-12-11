@@ -778,7 +778,7 @@ export const RealtimeChat: React.FC<RealtimeChatProps> = ({
   };
 
   return (
-    <div className="bg-white dark:bg-[#141D1A] border border-[#DDE5E1] dark:border-[#24332D] rounded-2xl overflow-hidden flex h-[calc(100dvh-7.5rem)] lg:h-[calc(100dvh-5.5rem)] min-h-[520px] shadow-xs">
+    <div className="bg-white dark:bg-[#141D1A] border border-[#DDE5E1] dark:border-[#24332D] rounded-2xl overflow-hidden flex h-[calc(100dvh-6.75rem)] lg:h-[calc(100dvh-4.75rem)] min-h-[560px] shadow-xs">
       {/* Pane 2: Unified Conversation List */}
       <aside
         className={`w-full lg:w-[320px] xl:w-[330px] shrink-0 border-r border-[#DDE5E1] dark:border-[#24332D] bg-white dark:bg-[#141D1A] flex-col min-h-0 ${
@@ -1023,8 +1023,8 @@ export const RealtimeChat: React.FC<RealtimeChatProps> = ({
                   </h3>
                   <p className="text-xs text-[#6B7B74] dark:text-[#84968F] truncate">
                     {activeHumanConversation?.type === 'group'
-                      ? 'Chat do grupo · pessoas e agentes sob demanda'
-                      : 'Conversa privada protegida'}
+                      ? `${activeHumanConversation.participantUids.length} participantes · Grupo de apoio`
+                      : 'Conversa privada · mensagens em tempo real'}
                   </p>
                 </div>
               </div>
@@ -1122,21 +1122,25 @@ export const RealtimeChat: React.FC<RealtimeChatProps> = ({
                             >
                               <Reply className="w-3.5 h-3.5" />
                             </button>
-                            <button
-                              type="button"
-                              onClick={() =>
-                                void toggleMessageReaction(
-                                  activeHumanConversation?.id ?? '',
-                                  msg.id,
-                                  msg.reactions ?? [],
-                                  'acolher',
-                                )
-                              }
-                              aria-label="Reagir com acolhimento"
-                              className="hover:opacity-100 opacity-75"
-                            >
-                              <Smile className="w-3.5 h-3.5" />
-                            </button>
+                            {['❤️', '👍', '😂', '🤗'].map((emoji) => (
+                              <button
+                                key={emoji}
+                                type="button"
+                                onClick={() =>
+                                  void toggleMessageReaction(
+                                    activeHumanConversation?.id ?? '',
+                                    msg.id,
+                                    msg.reactions ?? [],
+                                    emoji,
+                                  )
+                                }
+                                aria-label={`Reagir com ${emoji}`}
+                                title={`Reagir com ${emoji}`}
+                                className="text-sm leading-none hover:scale-125 transition-transform"
+                              >
+                                {emoji}
+                              </button>
+                            ))}
                           </div>
                         </div>
 
@@ -1146,7 +1150,11 @@ export const RealtimeChat: React.FC<RealtimeChatProps> = ({
                           </div>
                         )}
 
-                        <p className="text-sm leading-relaxed whitespace-pre-wrap">{msg.body}</p>
+                        <p className="text-sm leading-relaxed whitespace-pre-wrap break-words">{msg.body}</p>
+                        <div className="flex items-center justify-end gap-1 text-[10px] opacity-65 tabular-nums">
+                          <span>{formatShortTime(msg.createdAt)}</span>
+                          {isMine && <CheckCircle2 className="w-3 h-3" aria-label="Mensagem enviada" />}
+                        </div>
 
                         {msg.attachmentUrl && (
                           <ProtectedAttachment
@@ -1158,8 +1166,16 @@ export const RealtimeChat: React.FC<RealtimeChatProps> = ({
                         )}
 
                         {msg.reactions && msg.reactions.length > 0 && (
-                          <div className="text-[11px] opacity-90 pt-0.5">
-                            Acolhimentos: {msg.reactions.length}
+                          <div className="flex flex-wrap items-center gap-1 pt-1" aria-label="Reações da mensagem">
+                            {msg.reactions.map((reaction) => (
+                              <span
+                                key={reaction}
+                                className="inline-flex items-center justify-center min-w-7 h-6 px-1.5 rounded-full bg-black/5 dark:bg-white/10 text-xs"
+                                title={reaction === 'acolher' ? 'Acolhimento' : reaction}
+                              >
+                                {reaction === 'acolher' ? '🤗' : reaction}
+                              </span>
+                            ))}
                           </div>
                         )}
                       </div>
@@ -1247,8 +1263,15 @@ export const RealtimeChat: React.FC<RealtimeChatProps> = ({
                   maxLength={2000}
                   value={draft}
                   onChange={(e) => setDraft(e.target.value)}
-                  placeholder="Digite sua mensagem..."
-                  className="flex-1 min-h-[44px] px-4 py-2 rounded-xl bg-[#F6F8F7] dark:bg-[#0D1311] border border-[#DDE5E1] dark:border-[#24332D] text-sm text-[#14201C] dark:text-[#EDF2EF] placeholder:text-[#6B7B74]"
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' && !e.shiftKey && !callingAgent) {
+                      e.preventDefault();
+                      e.currentTarget.form?.requestSubmit();
+                    }
+                  }}
+                  placeholder="Digite uma mensagem..."
+                  aria-label="Mensagem"
+                  className="flex-1 min-h-[44px] px-4 py-2 rounded-full bg-[#F6F8F7] dark:bg-[#0D1311] border border-[#DDE5E1] dark:border-[#24332D] text-sm text-[#14201C] dark:text-[#EDF2EF] placeholder:text-[#6B7B74] focus:outline-none focus:ring-2 focus:ring-[#1E6B5C]/20"
                 />
                 <button
                   type="submit"
