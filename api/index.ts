@@ -1,16 +1,16 @@
 import type { Application, Request, Response } from 'express';
+import { createApp } from '../server/app';
 
 let app: Application | undefined;
 
 /**
- * Vercel rewrites /api/:path* to this function and passes the original route
- * through __path. Load the Express application lazily so initialization
- * failures are logged and returned as JSON instead of Vercel's HTML error page.
+ * Vercel bundles the TypeScript server entrypoint with this function.
+ * Keep the import static so the build traces and compiles server/app.ts
+ * instead of attempting to load a .ts file from the deployed filesystem.
  */
 export default async function handler(req: Request, res: Response) {
   try {
     if (!app) {
-      const { createApp } = await import('../server/app.ts');
       app = createApp();
     }
 
@@ -25,7 +25,7 @@ export default async function handler(req: Request, res: Response) {
     const segments = rawPath.split('/').filter(Boolean);
     if (
       segments.length === 0 ||
-      segments.some((segment) => segment === '.' || segment === '..' || segment.includes('\\'))
+      segments.some((segment) => segment === '.' || segment === '..' || segment.includes('\\\\'))
     ) {
       res.status(400).json({ error: 'Caminho da API inválido.' });
       return;
