@@ -418,7 +418,7 @@ export const RealtimeChat: React.FC<RealtimeChatProps> = ({
       {/* Left Conversations List */}
       <aside
         className={`border-b lg:border-b-0 lg:border-r border-[#d8dde1] dark:border-[#26343d] bg-white dark:bg-[#111b21] flex flex-col min-h-0 ${
-          activeConversationId ? 'hidden lg:flex' : 'flex'
+          activeConversationId || showAssistant ? 'hidden lg:flex' : 'flex'
         }`}
       >
         <div className="p-4 border-b border-[#DDE5E1] dark:border-[#24332D] flex items-center justify-between gap-2">
