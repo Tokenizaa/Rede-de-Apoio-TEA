@@ -165,6 +165,13 @@ test('CENÁRIO D: Isolamento de dados, autenticação obrigatória e proteção 
     const unauthRes = await fetch(`${baseUrl}/api/auth/me`);
     assert.equal(unauthRes.status, 401);
 
+    const unauthGroupAgent = await fetch(`${baseUrl}/api/ai/group-chat`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ message: 'Ajude o grupo', agentId: 'helena' }),
+    });
+    assert.equal(unauthGroupAgent.status, 401);
+
     // Usuário comum tentando acessar rota administrativa -> 403
     const forbiddenAdmin = await fetch(`${baseUrl}/api/ai/admin/status`, {
       headers: { Authorization: 'Bearer regular-user-token' },
