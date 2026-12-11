@@ -85,6 +85,10 @@ export const AIAssistantView: React.FC<AIAssistantViewProps> = ({
   const [prepObs, setPrepObs] = useState('');
 
   useEffect(() => {
+    setSelectedAgentId(initialAgentId);
+  }, [initialAgentId]);
+
+  useEffect(() => {
     const q = query(
       collection(db, 'ai_conversations'),
       where('ownerUid', '==', profile.uid),
