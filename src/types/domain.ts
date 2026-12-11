@@ -119,6 +119,7 @@ export interface ChatMessage {
   senderUid: string;
   senderName: string;
   body: string;
+  agentId?: string;
   replyToId?: string;
   replyToPreview?: string;
   attachmentUrl?: string;
