@@ -8,7 +8,6 @@ import {
   MessageSquare,
   Moon,
   Shield,
-  Sparkles,
   Stethoscope,
   Sun,
   User,
@@ -17,7 +16,6 @@ import {
 } from 'lucide-react';
 import { onAuthStateChanged, type User as FirebaseUser } from 'firebase/auth';
 import { collection, limit, onSnapshot, orderBy, query, where } from 'firebase/firestore';
-import { AIAssistantView } from './components/AIAssistantView';
 import { AdminPanelView } from './components/AdminPanelView';
 import { AuthScreen } from './components/AuthScreen';
 import { CommunityFeed } from './components/CommunityFeed';
@@ -377,7 +375,6 @@ export default function App() {
     { id: 'library', label: 'Biblioteca', icon: <BookOpen className="w-4 h-4" /> },
     { id: 'professionals', label: 'Profissionais', icon: <Stethoscope className="w-4 h-4" /> },
     { id: 'events', label: 'Eventos', icon: <Calendar className="w-4 h-4" /> },
-    { id: 'assistant', label: 'Assistente IA', icon: <Sparkles className="w-4 h-4" /> },
     { id: 'profile', label: 'Perfil e LGPD', icon: <User className="w-4 h-4" /> },
     ...(isModOrAdmin
       ? [{ id: 'admin' as ActiveTab, label: 'Administração', icon: <Shield className="w-4 h-4" /> }]
@@ -574,10 +571,6 @@ export default function App() {
 
           {activeTab === 'events' && <EventsView profile={publicProfile} events={events} />}
 
-          {activeTab === 'assistant' && (
-            <AIAssistantView profile={publicProfile} onNavigate={setActiveTab} />
-          )}
-
           {activeTab === 'profile' && (
             <ProfileAndLgpdView
               publicProfile={publicProfile}
@@ -612,7 +605,6 @@ export default function App() {
           { id: 'community' as ActiveTab, label: 'Feed', icon: <Compass className="w-5 h-5" /> },
           { id: 'chat' as ActiveTab, label: 'Chat', icon: <MessageSquare className="w-5 h-5" /> },
           { id: 'groups' as ActiveTab, label: 'Grupos', icon: <Users className="w-5 h-5" /> },
-          { id: 'assistant' as ActiveTab, label: 'IA', icon: <Sparkles className="w-5 h-5" /> },
         ].map((item) => (
           <button
             key={item.id}
