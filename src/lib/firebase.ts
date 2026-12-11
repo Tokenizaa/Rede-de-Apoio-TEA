@@ -149,7 +149,7 @@ export async function readApiResponse<T = Record<string, unknown>>(response: Res
   try {
     return JSON.parse(raw) as T;
   } catch {
-    const detail = raw.replace(/\\s+/g, ' ').trim().slice(0, 220);
+    const detail = raw.replace(/\s+/g, ' ').trim().slice(0, 220);
     throw new Error(
       `A API retornou uma resposta inválida (HTTP ${response.status}). ${detail || 'Verifique a disponibilidade do servidor.'}`,
     );
