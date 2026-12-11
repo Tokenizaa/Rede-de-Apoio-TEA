@@ -79,8 +79,8 @@ export const ChatWorkspace: React.FC<Props> = ({ profile, onNavigate, conversati
       ...threads.map(t=>({kind:'ai' as const,id:t.id,title:t.title,preview:findSpecialistAgent(inferSpecialistIdFromTitle(t.title))?.specialty || 'Assistente geral',updated:t.updatedAt,item:t}))
     ].sort((a,b)=>millis(b.updated)-millis(a.updated));
     const term=search.trim().toLowerCase();
-    return combined.filter(c=>!term || c.title.toLowerCase().includes(term) || c.preview.toLowerCase().includes(term));
-  }, [conversations, threads, search, blockedUids, profile.uid]);
+    return combined.filter(c=>(!term || c.title.toLowerCase().includes(term) || c.preview.toLowerCase().includes(term)) && (filter==='all' || (filter==='groups' && c.kind==='human' && c.item.type==='group') || filter==='favorites' || false));
+  }, [conversations, threads, search, blockedUids, profile.uid, filter]);
 
   const startAI = async (id='') => {
     setCreating(true); setNotice('');
