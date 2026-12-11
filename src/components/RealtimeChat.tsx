@@ -24,6 +24,7 @@ import {
 } from 'firebase/firestore';
 import { authFetch, db, handleFirestoreError, OperationType } from '../lib/firebase';
 import { ProtectedAttachment } from './ProtectedAttachment';
+import { AIAssistantView } from './AIAssistantView';
 import {
   blockUser,
   createOrOpenDirectConversation,
@@ -31,11 +32,12 @@ import {
   sendChatMessage,
   toggleMessageReaction,
 } from '../services/firestoreService';
-import type { ChatMessage, Conversation, PublicProfile } from '../types/domain';
+import type { ActiveTab, ChatMessage, Conversation, PublicProfile } from '../types/domain';
 import type { TypingUser } from '../hooks/useRealtimeSocket';
 
 interface RealtimeChatProps {
   profile: PublicProfile;
+  onNavigate: (tab: ActiveTab) => void;
   conversations: Conversation[];
   directoryUsers: PublicProfile[];
   directoryUsersError: string | null;
@@ -71,6 +73,7 @@ const CHAT_AGENTS = [
 
 export const RealtimeChat: React.FC<RealtimeChatProps> = ({
   profile,
+  onNavigate,
   conversations,
   directoryUsers,
   directoryUsersError,
@@ -93,6 +96,7 @@ export const RealtimeChat: React.FC<RealtimeChatProps> = ({
   const [attachmentUrl, setAttachmentUrl] = useState('');
   const [attachmentName, setAttachmentName] = useState('');
   const [showNewDmModal, setShowNewDmModal] = useState(false);
+  const [showAssistant, setShowAssistant] = useState(false);
   const [newDmError, setNewDmError] = useState<string | null>(null);
   const [reportText, setReportText] = useState('');
   const [showReportModal, setShowReportModal] = useState(false);
@@ -336,6 +340,30 @@ export const RealtimeChat: React.FC<RealtimeChatProps> = ({
     const otherUid = activeConversation.participantUids.find((id) => id !== profile.uid);
     return Boolean(otherUid && onlineUids.includes(otherUid));
   }, [activeConversation, onlineUids, profile.uid]);
+
+  if (showAssistant) {
+    return (
+      <div className="space-y-4">
+        <div className="flex items-center justify-between gap-3">
+          <button
+            type="button"
+            onClick={() => setShowAssistant(false)}
+            className="min-h-[40px] px-4 rounded-xl border border-[#DDE5E1] dark:border-[#24332D] text-sm font-medium"
+          >
+            Voltar para Mensagens
+          </button>
+          <span className="text-xs text-[#6B7B74] dark:text-[#84968F]">Conversas privadas com IA · histórico salvo</span>
+        </div>
+        <AIAssistantView
+          profile={profile}
+          onNavigate={(tab) => {
+            if (tab === 'chat') setShowAssistant(false);
+            else onNavigate(tab);
+          }}
+        />
+      </div>
+    );
+  }
 
   return (
     <div className="bg-[#f0f2f5] dark:bg-[#111b21] border border-[#d8dde1] dark:border-[#26343d] rounded-xl overflow-hidden grid grid-cols-1 lg:grid-cols-[340px_minmax(0,1fr)] h-[min(78vh,860px)] min-h-[620px] shadow-sm">
@@ -664,7 +692,32 @@ export const RealtimeChat: React.FC<RealtimeChatProps> = ({
       {showNewDmModal && (
         <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
           <div className="max-w-md w-full bg-white dark:bg-[#141D1A] border border-[#DDE5E1] dark:border-[#24332D] rounded-2xl p-6 space-y-4">
-            <h3 className="text-lg font-semibold">Iniciar conversa privada</h3>
+            <h3 className="text-lg font-semibold">Nova conversa</h3>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setShowNewDmModal(false);
+                  setShowAssistant(true);
+                }}
+                className="min-h-[44px] px-3 rounded-xl bg-[#1E6B5C] hover:bg-[#175549] text-white text-sm font-medium inline-flex items-center justify-center gap-2"
+              >
+                <Sparkles className="w-4 h-4" />
+                Conversar com IA
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setShowNewDmModal(false);
+                  onNavigate('groups');
+                }}
+                className="min-h-[44px] px-3 rounded-xl border border-[#DDE5E1] dark:border-[#24332D] text-sm font-medium inline-flex items-center justify-center gap-2"
+              >
+                <Users className="w-4 h-4" />
+                Grupos de apoio
+              </button>
+            </div>
+            <p className="text-xs font-semibold text-[#4A5A54] dark:text-[#A3B5AE]">Ou escolha uma pessoa da comunidade</p>
             {newDmError && (
               <div role="alert" className="rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-800 dark:border-red-900 dark:bg-red-950/40 dark:text-red-300">
                 {newDmError}
