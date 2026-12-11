@@ -1221,6 +1221,7 @@ export async function appendAIMessage(
         modelUsed: msg.modelUsed,
         fallbackUsed: msg.fallbackUsed,
         citations: msg.citations?.slice(0, 8),
+        specialistsUsed: msg.specialistsUsed?.slice(0, 3),
         createdAt: serverTimestamp(),
       }),
     );
