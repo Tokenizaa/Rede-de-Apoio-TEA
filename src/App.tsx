@@ -473,7 +473,7 @@ export default function App() {
       </aside>
 
       {/* Main Viewport */}
-      <div className="flex-1 lg:pl-[72px] flex flex-col min-w-0 pb-16 lg:pb-0">
+      <div className={activeTab === 'chat' ? "flex-1 flex flex-col min-w-0 p-0" : "flex-1 lg:pl-[72px] flex flex-col min-w-0 pb-16 lg:pb-0"}>
         {/* Top Bar */}
         <header className={`sticky top-0 z-20 h-14 bg-white/95 dark:bg-[#141D1A]/95 backdrop-blur-md border-b border-[#DDE5E1] dark:border-[#24332D] px-3 sm:px-5 flex items-center justify-between gap-3 ${activeTab === 'chat' ? 'hidden' : ''}`}>
           <div className="flex items-center gap-2.5 min-w-0">
