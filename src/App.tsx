@@ -539,45 +539,12 @@ export default function App() {
           { id: 'professionals' as ActiveTab, label: 'Profissionais', icon: <Stethoscope className="w-5 h-5" /> },
           { id: 'profile' as ActiveTab, label: 'Configurações', icon: <User className="w-5 h-5" /> },
         ].map((item) => (
-          <button key={item.id} type="button" onClick={() => { setActiveTab(item.id); setMobileMenuOpen(false); setNotifDrawerOpen(false); }} aria-current={activeTab === item.id ? 'page' : undefined} className={`h-full min-w-0 flex flex-col items-center justify-center gap-1 text-[10px] sm:text-[11px] font-medium transition-colors ${activeTab === item.id ? 'text-[#008069] dark:text-[#4DB69F]' : 'text-[#667781] dark:text-[#AEBAC1]'}`}>
+          <button key={item.id} type="button" onClick={() => { setActiveTab(item.id); setNotifDrawerOpen(false); }} aria-current={activeTab === item.id ? 'page' : undefined} className={`h-full min-w-0 flex flex-col items-center justify-center gap-1 text-[10px] sm:text-[11px] font-medium transition-colors ${activeTab === item.id ? 'text-[#008069] dark:text-[#4DB69F]' : 'text-[#667781] dark:text-[#AEBAC1]'}`}>
             <span className={`w-12 h-7 rounded-full flex items-center justify-center ${activeTab === item.id ? 'bg-[#D9FDD3] dark:bg-[#164D3B]' : ''}`}>{item.icon}</span>
             <span className="truncate max-w-full px-1">{item.label}</span>
           </button>
         ))}
       </nav>
-
-      {/* Mobile Secondary Sheet */}
-      {mobileMenuOpen && (
-        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-end">
-          <div className="w-full bg-white dark:bg-[#141D1A] rounded-t-3xl p-5 pb-24 space-y-2 border-t border-[#DDE5E1] dark:border-[#24332D]">
-            <div className="flex items-center justify-between pb-2">
-              <span className="text-sm font-semibold">Outros módulos e aplicativo</span>
-              <button type="button" onClick={() => setMobileMenuOpen(false)} aria-label="Fechar menu" className="p-2">
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-            {navItems
-              .filter((n) => !['chat', 'library', 'professionals', 'profile'].includes(n.id))
-              .map((item) => (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={() => {
-                    setActiveTab(item.id);
-                        }}
-                  className="w-full min-h-[48px] px-4 rounded-xl flex items-center gap-3 text-sm font-medium hover:bg-[#EFF3F1] dark:hover:bg-[#192420]"
-                >
-                  {item.icon}
-                  <span>{item.label}</span>
-                </button>
-              ))}
-            <div className="pt-2 border-t border-[#DDE5E1] dark:border-[#24332D] flex items-center justify-between gap-2 px-1">
-              <span className="text-xs text-[#4A5A54] dark:text-[#A3B5AE]">Aplicativo PWA</span>
-              <PWAInstallButton />
-            </div>
-          </div>
-        </div>
-      )}
 
       <OfflineIndicator />
     </div>
