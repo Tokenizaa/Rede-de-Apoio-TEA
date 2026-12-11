@@ -167,13 +167,19 @@ export const SupportGroups: React.FC<SupportGroupsProps> = ({
   };
 
   const handleOpenChat = async (grp: SupportGroup) => {
-    const convId = await createOrOpenGroupConversation({
-      groupId: grp.id,
-      groupName: grp.name,
-      myUid: profile.uid,
-      myName: profile.displayName,
-    });
-    onOpenGroupChat(convId);
+    try {
+      const convId = await createOrOpenGroupConversation({
+        groupId: grp.id,
+        groupName: grp.name,
+        myUid: profile.uid,
+        myName: profile.displayName,
+      });
+      onOpenGroupChat(convId);
+    } catch (error) {
+      setFeedback(error instanceof Error
+        ? `Não foi possível abrir o chat do grupo: ${error.message}`
+        : 'Não foi possível abrir o chat do grupo. Verifique sua participação e tente novamente.');
+    }
   };
 
   const visibilityLabel = (v: SupportGroup['visibility']) =>
