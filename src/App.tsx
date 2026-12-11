@@ -537,6 +537,7 @@ export default function App() {
           {activeTab === 'chat' && (
             <RealtimeChat
               profile={publicProfile}
+              onNavigate={setActiveTab}
               conversations={conversations}
               directoryUsers={directoryUsers}
               directoryUsersError={directoryUsersError}
