@@ -387,7 +387,7 @@ export default function App() {
   return (
     <div className="min-h-screen bg-[#F6F8F7] dark:bg-[#0D1311] text-[#14201C] dark:text-[#EDF2EF] flex">
       {/* Desktop Dark Forest-Emerald Icon Rail (matches reference layout) */}
-      <aside className="hidden lg:flex lg:w-[72px] lg:flex-col lg:fixed lg:inset-y-0 bg-[#0B251F] text-[#B7D0C7] border-r border-[#163D34] z-30 items-center py-3 justify-between">
+      <aside className={activeTab === 'chat' ? 'hidden' : 'hidden lg:flex lg:w-[72px] lg:flex-col lg:fixed lg:inset-y-0 bg-[#0B251F] text-[#B7D0C7] border-r border-[#163D34] z-30 items-center py-3 justify-between'}>
         <div className="flex flex-col items-center gap-3 w-full">
           <button
             type="button"
@@ -475,7 +475,7 @@ export default function App() {
       {/* Main Viewport */}
       <div className="flex-1 lg:pl-[72px] flex flex-col min-w-0 pb-16 lg:pb-0">
         {/* Top Bar */}
-        <header className="sticky top-0 z-20 h-14 bg-white/95 dark:bg-[#141D1A]/95 backdrop-blur-md border-b border-[#DDE5E1] dark:border-[#24332D] px-3 sm:px-5 flex items-center justify-between gap-3">
+        <header className={`sticky top-0 z-20 h-14 bg-white/95 dark:bg-[#141D1A]/95 backdrop-blur-md border-b border-[#DDE5E1] dark:border-[#24332D] px-3 sm:px-5 flex items-center justify-between gap-3 ${activeTab === 'chat' ? 'hidden' : ''}`}>
           <div className="flex items-center gap-2.5 min-w-0">
             <span className="lg:hidden inline-flex items-center justify-center w-8 h-8 rounded-lg bg-[#0B251F] text-white font-display font-bold text-xs shrink-0">
               TEA
@@ -550,11 +550,11 @@ export default function App() {
         <main
           className={
             activeTab === 'chat'
-              ? 'flex-1 w-full mx-auto px-2 sm:px-4 lg:px-5 py-2.5 sm:py-3.5 space-y-2.5'
+              ? 'flex-1 w-full mx-auto p-0 space-y-0'
               : 'flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6'
           }
         >
-          <PWAInstallBanner />
+          {activeTab !== 'chat' && <PWAInstallBanner />}
 
           {activeTab === 'community' && (
             <>
@@ -639,7 +639,7 @@ export default function App() {
       {/* Mobile Fixed Bottom Thumb Bar */}
       <nav
         aria-label="Navegação rápida"
-        className="lg:hidden fixed bottom-0 left-0 right-0 z-30 h-16 bg-white/95 dark:bg-[#141D1A]/95 backdrop-blur-md border-t border-[#DDE5E1] dark:border-[#24332D] grid grid-cols-4 items-center"
+        className={`lg:hidden fixed bottom-0 left-0 right-0 z-30 h-16 bg-white/95 dark:bg-[#141D1A]/95 backdrop-blur-md border-t border-[#DDE5E1] dark:border-[#24332D] grid grid-cols-4 items-center ${activeTab === 'chat' ? 'hidden' : ''}`}
       >
         {[
           { id: 'community' as ActiveTab, label: 'Feed', icon: <Compass className="w-5 h-5" /> },
