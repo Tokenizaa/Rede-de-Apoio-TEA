@@ -883,26 +883,29 @@ export async function createOrOpenGroupConversation(params: {
   const convId = `gc_${params.groupId}`;
   const convRef = doc(db, 'conversations', convId);
   try {
-    const existing = await getDoc(convRef);
-    if (!existing.exists()) {
+    // Tenta criar a sala sem uma leitura prévia do documento. Isso evita
+    // depender de get em documento inexistente, que pode ser negado pelas regras.
+    try {
       await setDoc(convRef, {
         type: 'group',
         title: params.groupName.slice(0, 120),
         groupId: params.groupId,
-        participantUids: [params.myUid],
+        participantUids: arrayUnion(params.myUid),
         createdBy: params.myUid,
         lastMessagePreview: 'Sala do grupo aberta',
         lastMessageAt: serverTimestamp(),
         createdAt: serverTimestamp(),
-      });
-    } else {
-      const participants = (existing.data()?.participantUids as string[] | undefined) ?? [];
-      if (!participants.includes(params.myUid)) {
-        await updateDoc(convRef, {
-          participantUids: arrayUnion(params.myUid),
-        });
+      }, { merge: true });
+    } catch (createError) {
+      // Se a sala já existe, as regras permitem ao membro aprovado apenas
+      // acrescentar seu UID sem substituir os participantes existentes.
+      try {
+        await updateDoc(convRef, { participantUids: arrayUnion(params.myUid) });
+      } catch {
+        throw createError;
       }
     }
+
     const memberRef = doc(db, 'conversations', convId, 'members', params.myUid);
     const memberSnap = await getDoc(memberRef);
     if (!memberSnap.exists()) {
