@@ -550,7 +550,7 @@ export default function App() {
         <main
           className={
             activeTab === 'chat'
-              ? 'h-[calc(100dvh-68px)] min-h-0 w-full mx-auto p-0 space-y-0 overflow-hidden flex-none'
+              ? 'h-[calc(100dvh-68px-env(safe-area-inset-bottom))] min-h-0 w-full mx-auto p-0 space-y-0 overflow-hidden flex-none'
               : 'flex-1 min-h-0 max-w-6xl w-full mx-auto px-4 sm:px-6 lg:px-8 pt-6 pb-24 space-y-6 overflow-y-auto'
           }
         >
@@ -636,7 +636,7 @@ export default function App() {
         </main>
       </div>
 
-      <nav aria-label="Navegação principal" className="fixed bottom-0 left-0 right-0 z-40 h-[68px] bg-white/95 dark:bg-[#141D1A]/95 backdrop-blur-md border-t border-[#DDE5E1] dark:border-[#24332D] grid grid-cols-4 items-center pb-[env(safe-area-inset-bottom)]">
+      <nav aria-label="Navegação principal" className="fixed bottom-0 left-0 right-0 z-40 h-[calc(68px+env(safe-area-inset-bottom))] bg-white/95 dark:bg-[#141D1A]/95 backdrop-blur-md border-t border-[#DDE5E1] dark:border-[#24332D] grid grid-cols-4 items-center pb-[env(safe-area-inset-bottom)]">
         {[
           { id: 'chat' as ActiveTab, label: 'Chat', icon: <MessageSquare className="w-5 h-5" /> },
           { id: 'library' as ActiveTab, label: 'Conteúdo', icon: <BookOpen className="w-5 h-5" /> },
