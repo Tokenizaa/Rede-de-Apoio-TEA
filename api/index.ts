@@ -1,5 +1,5 @@
 import type { Application, Request, Response } from 'express';
-import { createApp } from '../server/app';
+import { createApp } from '../server/app.ts';
 
 let app: Application | undefined;
 
