@@ -38,6 +38,7 @@ interface RealtimeChatProps {
   profile: PublicProfile;
   conversations: Conversation[];
   directoryUsers: PublicProfile[];
+  directoryUsersError: string | null;
   blockedUids: Set<string>;
   onlineUids: string[];
   wsConnected: boolean;
@@ -72,6 +73,7 @@ export const RealtimeChat: React.FC<RealtimeChatProps> = ({
   profile,
   conversations,
   directoryUsers,
+  directoryUsersError,
   blockedUids,
   onlineUids,
   wsConnected,
@@ -100,6 +102,11 @@ export const RealtimeChat: React.FC<RealtimeChatProps> = ({
   const activeConversation = useMemo(
     () => conversations.find((c) => c.id === activeConversationId) ?? null,
     [conversations, activeConversationId],
+  );
+
+  const availableDirectUsers = useMemo(
+    () => directoryUsers.filter((u) => u.uid !== profile.uid && !blockedUids.has(u.uid)),
+    [directoryUsers, profile.uid, blockedUids],
   );
 
   // Live Firestore subscription for selected conversation messages
@@ -664,9 +671,16 @@ export const RealtimeChat: React.FC<RealtimeChatProps> = ({
               </div>
             )}
             <div className="max-h-72 overflow-y-auto divide-y divide-[#DDE5E1] dark:divide-[#24332D]">
-              {directoryUsers
-                .filter((u) => u.uid !== profile.uid && !blockedUids.has(u.uid))
-                .map((u) => (
+              {directoryUsersError ? (
+                <p role="alert" className="py-4 text-sm text-red-700 dark:text-red-300">
+                  Não foi possível carregar os membros: {directoryUsersError}
+                </p>
+              ) : availableDirectUsers.length === 0 ? (
+                <div className="py-5 text-sm text-[#4A5A54] dark:text-[#A3B5AE]">
+                  <p className="font-medium text-[#263A33] dark:text-[#E5EEE9]">Nenhum outro membro disponível.</p>
+                  <p className="mt-1">Para iniciar uma conversa privada, outra pessoa precisa criar uma conta, confirmar o e-mail e concluir o cadastro na comunidade.</p>
+                </div>
+              ) : availableDirectUsers.map((u) => (
                   <button
                     key={u.uid}
                     type="button"
