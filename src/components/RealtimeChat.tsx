@@ -405,7 +405,7 @@ export const RealtimeChat: React.FC<RealtimeChatProps> = ({
                   <h3 className="text-sm font-semibold truncate">{activeConversation.title}</h3>
                   <p className="text-xs text-[#6B7B74] dark:text-[#84968F]">
                     {activeConversation.type === 'group'
-                      ? 'Chat do grupo de apoio'
+                      ? 'Chat do grupo · pessoas e agentes sob demanda'
                       : otherParticipantOnline
                         ? 'Online agora'
                         : 'Conversa privada protegida'}
