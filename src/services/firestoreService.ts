@@ -799,36 +799,77 @@ export async function createOrOpenDirectConversation(params: {
   otherUid: string;
   otherName: string;
 }): Promise<string> {
+  if (params.myUid === params.otherUid) {
+    throw new Error('Não é possível iniciar uma conversa consigo mesmo.');
+  }
+
   const pairIds = [params.myUid, params.otherUid].sort();
   const deterministicId = `dm_${pairIds[0].slice(0, 20)}_${pairIds[1].slice(0, 20)}`;
-  const convRef = doc(db, 'conversations', deterministicId);
+
   try {
-    const existing = await getDoc(convRef);
-    if (!existing.exists()) {
-      await setDoc(convRef, {
-        type: 'direct',
-        title: `${params.myName} & ${params.otherName}`.slice(0, 120),
-        participantUids: pairIds,
-        createdBy: params.myUid,
-        lastMessagePreview: 'Conversa iniciada',
-        lastMessageAt: serverTimestamp(),
-        createdAt: serverTimestamp(),
-      });
-      await setDoc(doc(db, 'conversations', deterministicId, 'members', params.myUid), {
+    // A consulta é limitada às conversas das quais o usuário já participa.
+    // getDoc em um ID inexistente pode ser negado pelas regras que protegem
+    // conversas privadas; a consulta autorizada evita esse falso bloqueio.
+    const existingConversations = await getDocs(
+      query(
+        collection(db, 'conversations'),
+        where('participantUids', 'array-contains', params.myUid),
+        limit(60),
+      ),
+    );
+    const existing = existingConversations.docs.find((item) => {
+      const data = item.data();
+      return data.type === 'direct'
+        && Array.isArray(data.participantUids)
+        && data.participantUids.includes(params.otherUid);
+    });
+    if (existing) return existing.id;
+
+    await setDoc(doc(db, 'conversations', deterministicId), {
+      type: 'direct',
+      title: `${params.myName} & ${params.otherName}`.slice(0, 120),
+      participantUids: pairIds,
+      createdBy: params.myUid,
+      lastMessagePreview: 'Conversa iniciada',
+      lastMessageAt: serverTimestamp(),
+      createdAt: serverTimestamp(),
+    });
+    await Promise.all([
+      setDoc(doc(db, 'conversations', deterministicId, 'members', params.myUid), {
         uid: params.myUid,
         displayName: params.myName,
         unreadCount: 0,
         joinedAt: serverTimestamp(),
-      });
-      await setDoc(doc(db, 'conversations', deterministicId, 'members', params.otherUid), {
+      }),
+      setDoc(doc(db, 'conversations', deterministicId, 'members', params.otherUid), {
         uid: params.otherUid,
         displayName: params.otherName,
         unreadCount: 0,
         joinedAt: serverTimestamp(),
-      });
-    }
+      }),
+    ]);
     return deterministicId;
   } catch (error) {
+    // Reconsulta em caso de corrida: o outro participante pode ter criado
+    // a mesma conversa entre a primeira consulta e a gravação.
+    try {
+      const retry = await getDocs(
+        query(
+          collection(db, 'conversations'),
+          where('participantUids', 'array-contains', params.myUid),
+          limit(60),
+        ),
+      );
+      const found = retry.docs.find((item) => {
+        const data = item.data();
+        return data.type === 'direct'
+          && Array.isArray(data.participantUids)
+          && data.participantUids.includes(params.otherUid);
+      });
+      if (found) return found.id;
+    } catch {
+      // Mantém o erro original para diagnóstico.
+    }
     handleFirestoreError(error, OperationType.CREATE, `conversations/${deterministicId}`);
   }
 }
