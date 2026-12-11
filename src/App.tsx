@@ -126,7 +126,7 @@ export default function App() {
 
   const isVerifiedUser = Boolean(firebaseUser && firebaseUser.emailVerified);
 
-  // Bootstrap user records & initial curated examples when authenticated + verified
+  // Bootstrap user records when authenticated + verified
   useEffect(() => {
     if (!authReady || !firebaseUser || !isVerifiedUser) return;
     let cancelled = false;
@@ -143,7 +143,6 @@ export default function App() {
         setPublicProfile(res.publicProfile);
         setPrivateProfile(res.privateProfile);
         setRole(res.role);
-        await seedInitialPlatformExamples(firebaseUser.uid, res.publicProfile.displayName);
         const usersList = await listPublicProfiles();
         if (!cancelled) setDirectoryUsers(usersList);
       } finally {
@@ -179,6 +178,7 @@ export default function App() {
             id: d.id,
             ...(d.data() as Omit<CommunityPost, 'id'>),
           }))
+          .filter((post) => !post.isDemo)
           .sort((a, b) => toEpochMs(b.createdAt) - toEpochMs(a.createdAt));
         setPosts(nextPosts);
         setPostsLoading(false);
@@ -208,7 +208,7 @@ export default function App() {
       ),
       (snap) => {
         setGroups(
-          snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<SupportGroup, 'id'>) })),
+          snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<SupportGroup, 'id'>) })).filter((group) => !group.isDemo),
         );
       },
       (err) => handleFirestoreError(err, OperationType.LIST, 'groups'),
@@ -246,7 +246,7 @@ export default function App() {
       ),
       (snap) => {
         setContents(
-          snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<EducationalContent, 'id'>) })),
+          snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<EducationalContent, 'id'>) })).filter((item) => !item.isDemo),
         );
       },
       (err) => handleFirestoreError(err, OperationType.LIST, 'educational_contents'),
@@ -268,7 +268,7 @@ export default function App() {
       ),
       (snap) => {
         setProfessionals(
-          snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<ProfessionalProfile, 'id'>) })),
+          snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<ProfessionalProfile, 'id'>) })).filter((professional) => !professional.isDemo),
         );
       },
       (err) => handleFirestoreError(err, OperationType.LIST, 'professionals'),
@@ -278,7 +278,7 @@ export default function App() {
       query(collection(db, 'events'), where('mode', 'in', ['online', 'presencial']), limit(30)),
       (snap) => {
         setEvents(
-          snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<CommunityEvent, 'id'>) })),
+          snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<CommunityEvent, 'id'>) })).filter((event) => !event.isDemo),
         );
       },
       (err) => handleFirestoreError(err, OperationType.LIST, 'events'),
