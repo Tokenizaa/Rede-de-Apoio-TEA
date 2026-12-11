@@ -305,7 +305,7 @@ export const AIAssistantView: React.FC<AIAssistantViewProps> = ({
       </aside>}
 
       {/* Main Assistant Conversation */}
-      <section className={`${embedded ? 'lg:col-span-12' : 'lg:col-span-8'} bg-white dark:bg-[#141D1A] border border-[#DDE5E1] dark:border-[#24332D] rounded-2xl flex flex-col min-h-[600px]">
+      <section className={`${embedded ? 'lg:col-span-12' : 'lg:col-span-8'} bg-white dark:bg-[#141D1A] border border-[#DDE5E1] dark:border-[#24332D] rounded-2xl flex flex-col min-h-[600px]`}>
         <div className="p-5 border-b border-[#DDE5E1] dark:border-[#24332D] flex flex-wrap items-center justify-between gap-3">
           <div>
             <h3 className="text-base font-semibold flex items-center gap-2">
