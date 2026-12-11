@@ -28,7 +28,15 @@ export function useRealtimeSocket(params: {
   onRemoteMessageRef.current = params.onRemoteMessage;
 
   useEffect(() => {
-    if (!params.enabled) {
+    // Vercel Functions do not keep a persistent HTTP server for WebSocket upgrades.
+    // Chat messages already synchronize through Firestore onSnapshot; keep WS only
+    // for the local long-running Node server where /ws is actually attached.
+    const isVercelDeployment =
+      typeof window !== 'undefined' &&
+      (window.location.hostname === 'vercel.app' ||
+        window.location.hostname.endsWith('.vercel.app'));
+
+    if (isVercelDeployment || !params.enabled) {
       wsRef.current?.close();
       wsRef.current = null;
       setConnected(false);
