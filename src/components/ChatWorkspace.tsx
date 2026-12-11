@@ -171,7 +171,7 @@ export const ChatWorkspace: React.FC<Props> = ({ profile, onNavigate, conversati
       </aside>
 
       <section className={`flex-1 min-w-0 min-h-0 flex-col bg-[#EFEAE2] dark:bg-[#0B141A] ${active?'flex':'hidden lg:flex'}`}>
-        {active?.type==='ai' ? <WhatsAppAIThread profile={profile} threadId={active.id} threadTitle={activeThread?.title || active.title} agentId={agentId} onBack={()=>setActive(null)}/> :
+        {active?.type==='ai' ? <WhatsAppAIThread threadId={active.id} threadTitle={activeThread?.title || active.title} agentId={agentId} onBack={()=>setActive(null)}/> :
         activeHuman ? <HumanThread key={activeHuman.id} conversation={activeHuman} profile={profile} directoryUsers={directoryUsers} draft={draft} setDraft={setDraft} sending={sending} onSend={send} notice={notice} messagesRef={listRef} endRef={endRef} onBack={()=>setActive(null)}/> :
         <div className="flex-1 flex flex-col items-center justify-center text-center p-8"><div className="w-16 h-16 rounded-full bg-[#E2EFE9] text-[#1E6B5C] flex items-center justify-center mb-4"><MessageCircle size={30}/></div><h3 className="font-semibold text-lg">Rede de Apoio</h3><p className="text-sm text-[#6B7B74] mt-1">Selecione uma conversa ou comece uma nova.</p><button onClick={()=>setNewOpen(true)} className="mt-4 px-4 py-2 rounded-lg bg-[#1E6B5C] text-white text-sm">Nova conversa</button></div>}
       </section>
