@@ -129,3 +129,29 @@ export async function authFetch(input: string, init: RequestInit = {}): Promise<
   }
   return fetch(input, { ...init, headers });
 }
+
+
+/**
+ * Read API responses without assuming every server/runtime failure is JSON.
+ * Vercel can return a plain-text error page when a function fails before Express
+ * handles the request; surface that as an actionable application error instead
+ * of an opaque JSON.parse exception.
+ */
+export async function readApiResponse<T = Record<string, unknown>>(response: Response): Promise<T> {
+  const raw = await response.text();
+  if (!raw.trim()) {
+    if (!response.ok) {
+      throw new Error(`O servidor respondeu com HTTP ${response.status} sem detalhes.`);
+    }
+    return {} as T;
+  }
+
+  try {
+    return JSON.parse(raw) as T;
+  } catch {
+    const detail = raw.replace(/\\s+/g, ' ').trim().slice(0, 220);
+    throw new Error(
+      `A API retornou uma resposta inválida (HTTP ${response.status}). ${detail || 'Verifique a disponibilidade do servidor.'}`,
+    );
+  }
+}
