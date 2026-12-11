@@ -29,6 +29,9 @@ interface AIAssistantViewProps {
   profile: PublicProfile;
   onNavigate: (tab: ActiveTab) => void;
   initialAgentId?: string;
+  embedded?: boolean;
+  activeThreadId?: string | null;
+  onActiveThreadChange?: (threadId: string | null) => void;
 }
 
 const SPECIALIST_AGENTS = [
@@ -52,9 +55,21 @@ const SUGGESTED_PROMPTS = [
   'Quais grupos da rede ajudam famílias recém-diagnosticadas e na seletividade alimentar?',
 ];
 
-export const AIAssistantView: React.FC<AIAssistantViewProps> = ({ profile, onNavigate, initialAgentId = '' }) => {
+export const AIAssistantView: React.FC<AIAssistantViewProps> = ({
+  profile,
+  onNavigate,
+  initialAgentId = '',
+  embedded = false,
+  activeThreadId: controlledThreadId,
+  onActiveThreadChange,
+}) => {
   const [threads, setThreads] = useState<AIConversation[]>([]);
-  const [activeThreadId, setActiveThreadId] = useState<string | null>(null);
+  const [localActiveThreadId, setLocalActiveThreadId] = useState<string | null>(null);
+  const activeThreadId = controlledThreadId !== undefined ? controlledThreadId : localActiveThreadId;
+  const setActiveThreadId = (threadId: string | null) => {
+    if (controlledThreadId === undefined) setLocalActiveThreadId(threadId);
+    onActiveThreadChange?.(threadId);
+  };
   const [messages, setMessages] = useState<AIMessage[]>([]);
   const [lastCitations, setLastCitations] = useState<RagCitationItem[]>([]);
   const [prompt, setPrompt] = useState('');
@@ -212,7 +227,7 @@ export const AIAssistantView: React.FC<AIAssistantViewProps> = ({ profile, onNav
   return (
     <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
       {/* Left Sidebar: Threads & Safety Boundaries */}
-      <aside className="lg:col-span-4 space-y-4">
+      {!embedded && <aside className="lg:col-span-4 space-y-4">
         <div className="bg-white dark:bg-[#141D1A] border border-[#DDE5E1] dark:border-[#24332D] rounded-2xl p-4 space-y-3">
           <div className="flex items-center justify-between gap-2">
             <h2 className="text-sm font-semibold">Conversas com o Assistente</h2>
@@ -287,10 +302,10 @@ export const AIAssistantView: React.FC<AIAssistantViewProps> = ({ profile, onNav
             Seus dados pessoais são minimizados antes da chamada e mensagens privadas de outros usuários nunca são acessadas pela IA.
           </p>
         </div>
-      </aside>
+      </aside>}
 
       {/* Main Assistant Conversation */}
-      <section className="lg:col-span-8 bg-white dark:bg-[#141D1A] border border-[#DDE5E1] dark:border-[#24332D] rounded-2xl flex flex-col min-h-[600px]">
+      <section className={`${embedded ? 'lg:col-span-12' : 'lg:col-span-8'} bg-white dark:bg-[#141D1A] border border-[#DDE5E1] dark:border-[#24332D] rounded-2xl flex flex-col min-h-[600px]">
         <div className="p-5 border-b border-[#DDE5E1] dark:border-[#24332D] flex flex-wrap items-center justify-between gap-3">
           <div>
             <h3 className="text-base font-semibold flex items-center gap-2">
