@@ -29,18 +29,20 @@ import { AIAssistantView } from './AIAssistantView';
 import {
   blockUser,
   createOrOpenDirectConversation,
+  createOrOpenGroupConversation,
   createReport,
   sendChatMessage,
   toggleMessageReaction,
   createAIConversation,
 } from '../services/firestoreService';
-import type { ActiveTab, AIConversation, ChatMessage, Conversation, PublicProfile } from '../types/domain';
+import type { ActiveTab, AIConversation, ChatMessage, Conversation, PublicProfile, SupportGroup } from '../types/domain';
 import type { TypingUser } from '../hooks/useRealtimeSocket';
 
 interface RealtimeChatProps {
   profile: PublicProfile;
   onNavigate: (tab: ActiveTab) => void;
   conversations: Conversation[];
+  groups: SupportGroup[];
   directoryUsers: PublicProfile[];
   directoryUsersError: string | null;
   blockedUids: Set<string>;
@@ -77,6 +79,7 @@ export const RealtimeChat: React.FC<RealtimeChatProps> = ({
   profile,
   onNavigate,
   conversations,
+  groups,
   directoryUsers,
   directoryUsersError,
   blockedUids,
@@ -339,6 +342,25 @@ export const RealtimeChat: React.FC<RealtimeChatProps> = ({
           ? 'O Firebase bloqueou a criação da conversa. As regras de segurança do Firestore precisam ser verificadas.'
           : `Não foi possível abrir a conversa: ${message}`,
       );
+    }
+  };
+
+  const handleOpenGroup = async (group: SupportGroup) => {
+    try {
+      const conversationId = await createOrOpenGroupConversation({
+        groupId: group.id,
+        groupName: group.name,
+        myUid: profile.uid,
+        myName: profile.displayName,
+      });
+      setShowNewDmModal(false);
+      setShowAssistant(false);
+      setActiveAIThreadId(null);
+      onSelectConversation(conversationId);
+    } catch (error) {
+      setNewDmError(error instanceof Error
+        ? `Não foi possível entrar no grupo: ${error.message}`
+        : 'Não foi possível entrar no grupo.');
     }
   };
 
@@ -777,7 +799,7 @@ export const RealtimeChat: React.FC<RealtimeChatProps> = ({
                 className="min-h-[44px] px-3 rounded-xl border border-[#DDE5E1] dark:border-[#24332D] text-sm font-medium inline-flex items-center justify-center gap-2"
               >
                 <Users className="w-4 h-4" />
-                Grupos de apoio
+                Ver grupos
               </button>
             </div>
             <div className="space-y-2">
@@ -793,6 +815,27 @@ export const RealtimeChat: React.FC<RealtimeChatProps> = ({
                     <span className="block text-sm font-semibold">{agent.name}</span>
                     <span className="block text-xs text-[#6B7B74] dark:text-[#84968F] mt-0.5">{agent.specialty}</span>
                     <span className="block text-[11px] text-[#7562C7] dark:text-[#B9AAFF] mt-2">Chamar agente →</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+            <div className="space-y-2">
+              <p className="text-xs font-semibold text-[#4A5A54] dark:text-[#A3B5AE]">Abrir conversa de grupo</p>
+              <div className="max-h-36 overflow-y-auto divide-y divide-[#DDE5E1] dark:divide-[#24332D]">
+                {groups.filter((group) => !group.isDemo).length === 0 ? (
+                  <p className="py-3 text-xs text-[#6B7B74] dark:text-[#84968F]">Nenhum grupo disponível no momento.</p>
+                ) : groups.filter((group) => !group.isDemo).map((group) => (
+                  <button
+                    key={group.id}
+                    type="button"
+                    onClick={() => void handleOpenGroup(group)}
+                    className="w-full text-left py-2.5 px-2 hover:bg-[#F6F8F7] dark:hover:bg-[#0D1311] flex items-center justify-between gap-2"
+                  >
+                    <span className="min-w-0">
+                      <span className="block text-sm font-medium truncate">{group.name}</span>
+                      <span className="block text-xs text-[#6B7B74] dark:text-[#84968F] truncate">{group.description}</span>
+                    </span>
+                    <span className="text-xs text-[#1E6B5C] dark:text-[#4DB69F] font-medium shrink-0">Abrir</span>
                   </button>
                 ))}
               </div>
