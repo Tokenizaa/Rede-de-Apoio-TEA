@@ -236,7 +236,7 @@ export const AIAssistantView: React.FC<AIAssistantViewProps> = ({
             }),
           });
 
-      const data = await readApiResponse<{ error?: string; fallbackUsed?: boolean; modelUsed?: string; emergencyGuidance?: string; citations?: RagCitationItem[]; respondingAgent?: { name?: string }; answer?: string }>(res);
+      const data = await readApiResponse<{ error?: string; fallbackUsed?: boolean; modelUsed?: string; emergencyGuidance?: string; citations?: RagCitationItem[]; respondingAgent?: { name?: string }; answer: string }>(res);
       if (!res.ok) {
         setServiceNotice(
           data.error
