@@ -1,0 +1,1305 @@
+import {
+  arrayUnion,
+  collection,
+  deleteDoc,
+  doc,
+  getDoc,
+  getDocs,
+  limit,
+  orderBy,
+  query,
+  serverTimestamp,
+  setDoc,
+  updateDoc,
+  where,
+  writeBatch,
+} from 'firebase/firestore';
+import { auth, BOOTSTRAPPED_ADMIN_EMAIL, db, handleFirestoreError, OperationType } from '../lib/firebase';
+import type {
+  AIConversation,
+  AIMessage,
+  ChildPrivateProfile,
+  CommunityEvent,
+  CommunityPost,
+  Conversation,
+  EducationalContent,
+  GroupMember,
+  ModerationReport,
+  NotificationItem,
+  PostComment,
+  PrivateProfile,
+  ProfessionalProfile,
+  PublicProfile,
+  SupportGroup,
+  UserRole,
+} from '../types/domain';
+
+export const LGPD_TERMS_VERSION = '2026.1';
+
+export const INITIAL_GROUP_TEMPLATES: Array<{
+  id: string;
+  name: string;
+  category: string;
+  description: string;
+  rules: string;
+  visibility: 'public' | 'private' | 'closed';
+}> = [
+  {
+    id: 'grp-recem-diagnostico',
+    name: 'Famílias recém-diagnosticadas',
+    category: 'Primeiros passos',
+    description: 'Espaço acolhedor para tirar dúvidas iniciais após laudo ou hipótese de TEA, sem julgamentos.',
+    rules: 'Respeite cada história familiar. Não indique medicações ou tratamentos sem respaldo profissional.',
+    visibility: 'public',
+  },
+  {
+    id: 'grp-0-a-5',
+    name: 'Crianças de 0 a 5 anos',
+    category: 'Desenvolvimento',
+    description: 'Troca de vivências sobre primeira infância, estimulação precoce, rotina visual e brincadeiras.',
+    rules: 'Evite expor fotos identificáveis de crianças e respeite o ritmo individual de desenvolvimento.',
+    visibility: 'public',
+  },
+  {
+    id: 'grp-6-a-12',
+    name: 'Crianças de 6 a 12 anos',
+    category: 'Escola e inclusão',
+    description: 'Conversas sobre alfabetização, amizades, autonomia diária e adaptações escolares no ensino fundamental.',
+    rules: 'Não mencione nomes completos de escolas ou professores ao relatar conflitos.',
+    visibility: 'public',
+  },
+  {
+    id: 'grp-adolescentes',
+    name: 'Adolescentes',
+    category: 'Desenvolvimento',
+    description: 'Apoio para famílias de jovens autistas: autonomia, ensino médio, socialização e projeto de vida.',
+    rules: 'Preserve a privacidade e a dignidade dos adolescentes em todos os relatos.',
+    visibility: 'public',
+  },
+  {
+    id: 'grp-comunicacao',
+    name: 'Comunicação e linguagem',
+    category: 'Comunicação',
+    description: 'Experiências com fonoaudiologia, pranchas visuais, CAA, PECS e respeito a formas não verbais.',
+    rules: 'Valorize todas as formas de comunicação sem comparações entre crianças.',
+    visibility: 'public',
+  },
+  {
+    id: 'grp-seletividade',
+    name: 'Seletividade alimentar',
+    category: 'Alimentação',
+    description: 'Apoio prático e empático sobre texturas, preferências sensoriais e estratégias sem pressão.',
+    rules: 'Compartilhe experiências sem prescrever suplementos ou dietas restritivas.',
+    visibility: 'public',
+  },
+  {
+    id: 'grp-inclusao-escolar',
+    name: 'Inclusão escolar',
+    category: 'Escola e inclusão',
+    description: 'Construção de PEI, atuação de profissional de apoio, AEE e diálogo construtivo com a escola.',
+    rules: 'Foque em soluções práticas e direitos previstos na LBI e Lei Berenice Piana.',
+    visibility: 'public',
+  },
+  {
+    id: 'grp-pais-maes',
+    name: 'Pais e mães',
+    category: 'Apoio emocional',
+    description: 'Roda contínua de cuidado emocional para quem cuida: sobrecarga, rede familiar e descanso.',
+    rules: 'Escuta empática e sigilo do que for compartilhado no grupo.',
+    visibility: 'private',
+  },
+  {
+    id: 'grp-direitos-beneficios',
+    name: 'Direitos e benefícios',
+    category: 'Direitos e benefícios',
+    description: 'Orientações sobre CIPTEA, BPC/LOAS, plano de saúde, isenções e documentação necessária.',
+    rules: 'Cite fontes oficiais e lembre que casos específicos exigem análise jurídica ou assistencial.',
+    visibility: 'public',
+  },
+];
+
+function cleanUndefined<T extends Record<string, unknown>>(obj: T): Partial<T> {
+  const out: Partial<T> = {};
+  for (const [k, v] of Object.entries(obj)) {
+    if (v !== undefined) {
+      (out as Record<string, unknown>)[k] = v;
+    }
+  }
+  return out;
+}
+
+export async function bootstrapUserAccount(params: {
+  uid: string;
+  email: string;
+  displayName: string;
+  avatarUrl?: string;
+}): Promise<{ publicProfile: PublicProfile; privateProfile: PrivateProfile; role: UserRole }> {
+  const pubRef = doc(db, 'profiles_public', params.uid);
+  const privRef = doc(db, 'profiles_private', params.uid);
+  const roleRef = doc(db, 'roles', params.uid);
+
+  const isBootstrappedAdmin = params.email.toLowerCase() === BOOTSTRAPPED_ADMIN_EMAIL;
+
+  try {
+    const [pubSnap, privSnap, roleSnap] = await Promise.all([
+      getDoc(pubRef),
+      getDoc(privRef),
+      getDoc(roleRef),
+    ]);
+
+    let role: UserRole = isBootstrappedAdmin ? 'superadmin' : 'caregiver';
+    if (!roleSnap.exists()) {
+      await setDoc(roleRef, {
+        uid: params.uid,
+        role,
+        assignedBy: params.uid,
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      const existingRole = roleSnap.data()?.role as UserRole | undefined;
+      if (isBootstrappedAdmin) {
+        role = 'superadmin';
+      } else if (existingRole) {
+        role = existingRole;
+      }
+    }
+
+    let publicProfile: PublicProfile;
+    if (!pubSnap.exists()) {
+      const safeName = (params.displayName || 'Responsável').trim().slice(0, 80) || 'Responsável';
+      const payload = cleanUndefined({
+        uid: params.uid,
+        displayName: safeName,
+        bio: '',
+        city: '',
+        state: '',
+        avatarUrl: params.avatarUrl || '',
+        interests: [] as string[],
+        presenceVisible: true,
+        showCity: false,
+        onboardingCompleted: false,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+      await setDoc(pubRef, payload);
+      publicProfile = {
+        uid: params.uid,
+        displayName: safeName,
+        bio: '',
+        city: '',
+        state: '',
+        avatarUrl: params.avatarUrl || '',
+        interests: [],
+        presenceVisible: true,
+        showCity: false,
+        onboardingCompleted: false,
+      };
+    } else {
+      publicProfile = pubSnap.data() as PublicProfile;
+    }
+
+    let privateProfile: PrivateProfile;
+    if (!privSnap.exists()) {
+      const privPayload = {
+        uid: params.uid,
+        email: params.email,
+        lgpdConsentVersion: LGPD_TERMS_VERSION,
+        lgpdConsentAccepted: true,
+        notifyCommunity: true,
+        notifyMessages: true,
+        notifyEvents: true,
+        updatedAt: serverTimestamp(),
+      };
+      await setDoc(privRef, privPayload);
+      await setDoc(doc(db, 'consent_records', `${params.uid}_${LGPD_TERMS_VERSION.replace(/\./g, '_')}`), {
+        uid: params.uid,
+        termsVersion: LGPD_TERMS_VERSION,
+        privacyAccepted: true,
+        aiMinimizationAccepted: true,
+        createdAt: serverTimestamp(),
+      });
+      privateProfile = {
+        uid: params.uid,
+        email: params.email,
+        lgpdConsentVersion: LGPD_TERMS_VERSION,
+        lgpdConsentAccepted: true,
+        notifyCommunity: true,
+        notifyMessages: true,
+        notifyEvents: true,
+      };
+    } else {
+      privateProfile = privSnap.data() as PrivateProfile;
+    }
+
+    return { publicProfile, privateProfile, role };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, `profiles_public/${params.uid}`);
+  }
+}
+
+export async function seedInitialPlatformExamples(uid: string, displayName: string): Promise<void> {
+  try {
+    // Seed only once if groups collection is empty (bounded to protect quota)
+    const existingGroups = await getDocs(
+      query(
+        collection(db, 'groups'),
+        where('visibility', 'in', ['public', 'private', 'closed']),
+        limit(1),
+      ),
+    );
+    if (existingGroups.empty) {
+      for (const tpl of INITIAL_GROUP_TEMPLATES) {
+        const grpRef = doc(db, 'groups', tpl.id);
+        await setDoc(grpRef, {
+          name: tpl.name,
+          description: tpl.description,
+          rules: tpl.rules,
+          category: tpl.category,
+          visibility: tpl.visibility,
+          creatorUid: uid,
+          memberCount: 1,
+          isDemo: true,
+          createdAt: serverTimestamp(),
+        });
+        await setDoc(doc(db, 'groups', tpl.id, 'members', uid), {
+          uid,
+          displayName,
+          role: 'admin',
+          status: 'approved',
+          joinedAt: serverTimestamp(),
+        });
+      }
+    }
+
+    const existingPosts = await getDocs(
+      query(
+        collection(db, 'posts'),
+        where('moderationStatus', 'in', ['published', 'flagged']),
+        limit(1),
+      ),
+    );
+    if (existingPosts.empty) {
+      const samplePosts = [
+        {
+          id: 'demo-post-pei-escola',
+          category: 'Escola e inclusão',
+          title: 'Como estruturamos nossa primeira reunião de PEI com a escola',
+          body: 'Levamos uma página simples com o que ajuda nosso filho a se regular em sala (avisos visuais antes de trocar de atividade e fone abafador em momentos de barulho). A coordenação recebeu super bem e construímos o PEI juntos. Se alguém estiver preparando a reunião de início de semestre, vale muito focar no que funciona no dia a dia.',
+          attachmentUrl: '/src/assets/images/library_school_inclusion_1796960586469.jpg',
+          attachmentName: 'material_apoio_escolar.jpg',
+        },
+        {
+          id: 'demo-post-caa-rotina',
+          category: 'Comunicação',
+          title: 'Prancha visual na geladeira mudou as manhãs por aqui',
+          body: 'Começamos com 5 cartões simples de rotina matinal e deixamos disponíveis na altura dos olhos. Reduziu muito a angústia das transições antes de sair de casa. Cada criança tem seu tempo, mas compartilhar o que deu certo aqui talvez ajude outra família.',
+          attachmentUrl: '/src/assets/images/library_sensory_guide_1796960586742.jpg',
+          attachmentName: 'rotina_visual_casa.jpg',
+        },
+      ];
+      for (const sp of samplePosts) {
+        await setDoc(doc(db, 'posts', sp.id), {
+          authorUid: uid,
+          authorName: displayName,
+          category: sp.category,
+          title: sp.title,
+          body: sp.body,
+          attachmentUrl: sp.attachmentUrl,
+          attachmentName: sp.attachmentName,
+          likesCount: 0,
+          commentsCount: 0,
+          moderationStatus: 'published',
+          isDemo: true,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+      }
+    }
+
+    const existingLibrary = await getDocs(
+      query(
+        collection(db, 'educational_contents'),
+        where('contentType', 'in', ['article', 'guide', 'material', 'video', 'document', 'faq']),
+        limit(1),
+      ),
+    );
+    if (existingLibrary.empty) {
+      const initialArticles = [
+        {
+          id: 'lib-lei-berenice-piana',
+          title: 'Lei Berenice Piana (Lei nº 12.764/2012) e Direitos Fundamentais no TEA',
+          summary: 'Entenda o que a legislação brasileira assegura sobre diagnóstico, atendimento multiprofissional no SUS e matrícula escolar.',
+          body: 'A Lei nº 12.764/2012 instituiu a Política Nacional de Proteção dos Direitos da Pessoa com Transtorno do Espectro Autista. A pessoa com TEA é considerada pessoa com deficiência para todos os efeitos legais. A lei assegura acesso a diagnóstico precoce, atendimento multiprofissional no SUS, inclusão escolar em ensino regular com direito a acompanhante especializado quando comprovada a necessidade e proíbe a recusa de matrícula.',
+          category: 'Direitos e benefícios',
+          contentType: 'guide',
+          author: 'Equipe Editorial Rede TEA',
+          sourceName: 'Presidência da República — Lei nº 12.764/2012',
+          sourceUrl: 'https://www.planalto.gov.br/ccivil_03/_ato2011-2014/2012/lei/l12764.htm',
+          publishedAt: '2025-03-10',
+          technicalReviewer: 'Dra. Mariana Albuquerque',
+          references: ['Lei Federal nº 12.764/2012', 'Lei Brasileira de Inclusão nº 13.146/2015'],
+          imageUrl: '/src/assets/images/library_school_inclusion_1796960586469.jpg',
+        },
+        {
+          id: 'lib-comunicacao-alternativa-caa',
+          title: 'Comunicação Aumentativa e Alternativa (CAA): Mitos e Autonomia',
+          summary: 'Por que pranchas visuais, gestos e recursos alternativos apoiam — e não atrapalham — o desenvolvimento comunicativo.',
+          body: 'A Comunicação Aumentativa e Alternativa (CAA) abrange gestos, pranchas de figuras, troca de imagens e recursos vocalizadores. Diretrizes clínicas mostram que introduzir a CAA precocemente amplia a autonomia comunicativa, reduz frustrações e favorece a interação social.',
+          category: 'Comunicação',
+          contentType: 'article',
+          author: 'Fga. Beatriz Monteiro',
+          sourceName: 'Ministério da Saúde — Diretrizes TEA',
+          sourceUrl: 'https://bvsms.saude.gov.br/bvs/publicacoes/diretrizes_atencao_reabilitacao_pessoa_autismo.pdf',
+          publishedAt: '2025-07-08',
+          technicalReviewer: 'Fga. Beatriz Monteiro (CRFa)',
+          references: ['Diretrizes de Atenção à Reabilitação da Pessoa com TEA — MS'],
+          imageUrl: '/src/assets/images/library_sensory_guide_1796960586742.jpg',
+        },
+        {
+          id: 'lib-ciptea-romeo-mion',
+          title: 'CIPTEA e Prioridade de Atendimento (Lei nº 13.977/2020)',
+          summary: 'Como emitir gratuitamente a Carteira de Identificação da Pessoa com Transtorno do Espectro Autista.',
+          body: 'A Lei Romeo Mion criou a CIPTEA em todo o país para assegurar atenção integral e prioridade no atendimento em serviços públicos e privados, especialmente saúde, educação e assistência social. A emissão é gratuita junto ao órgão estadual ou municipal responsável.',
+          category: 'Direitos e benefícios',
+          contentType: 'faq',
+          author: 'Núcleo de Orientação Social',
+          sourceName: 'Presidência da República — Lei nº 13.977/2020',
+          sourceUrl: 'https://www.planalto.gov.br/ccivil_03/_ato2019-2022/2020/lei/l13977.htm',
+          publishedAt: '2025-04-02',
+          technicalReviewer: 'Cláudia Nogueira (CRESS)',
+          references: ['Lei Federal nº 13.977/2020'],
+        },
+      ];
+      for (const art of initialArticles) {
+        await setDoc(doc(db, 'educational_contents', art.id), {
+          ...art,
+          isDemo: true,
+          createdByUid: uid,
+          createdAt: serverTimestamp(),
+        });
+      }
+    }
+
+    const existingEvents = await getDocs(
+      query(collection(db, 'events'), where('mode', 'in', ['online', 'presencial']), limit(1)),
+    );
+    if (existingEvents.empty) {
+      await setDoc(doc(db, 'events', 'demo-roda-acolhimento-online'), {
+        title: 'Roda de Conversa: Inclusão Escolar e Construção do PEI',
+        description:
+          'Encontro online aberto para famílias trocarem experiências sobre diálogo com escolas, adaptações sensoriais e direitos previstos na LBI.',
+        mode: 'online',
+        locationOrLink: 'Sala virtual da comunidade (link enviado após inscrição)',
+        startsAt: '2026-12-18 19:30',
+        capacity: 40,
+        registeredCount: 0,
+        organizerUid: uid,
+        organizerName: displayName,
+        imageUrl: '/src/assets/images/event_support_circle_1796960587534.jpg',
+        isDemo: true,
+        createdAt: serverTimestamp(),
+      });
+    }
+
+    const existingProfs = await getDocs(
+      query(
+        collection(db, 'professionals'),
+        where('verificationStatus', 'in', ['pending', 'verified', 'rejected']),
+        limit(1),
+      ),
+    );
+    if (existingProfs.empty) {
+      await setDoc(doc(db, 'professionals', 'demo-instituicao-referencia'), {
+        name: 'Núcleo Acolher Desenvolvimento Infantil (Exemplo)',
+        specialty: 'Fonoaudiologia e Terapia Ocupacional',
+        councilRegister: 'Cadastro de demonstração — pendente verificação documental',
+        description:
+          'Registro de exemplo da rede para demonstrar como profissionais e instituições aparecem no diretório após envio de cadastro.',
+        city: 'São Paulo',
+        state: 'SP',
+        serviceModes: 'hibrido',
+        contactInfo: 'contato@exemplo-acolher.org.br',
+        verificationStatus: 'pending',
+        submittedByUid: uid,
+        isDemo: true,
+        createdAt: serverTimestamp(),
+      });
+    }
+  } catch (error) {
+    console.warn('Seed parcial ou já existente:', error);
+  }
+}
+
+export async function updatePublicProfile(uid: string, patch: Partial<PublicProfile>): Promise<void> {
+  try {
+    await updateDoc(
+      doc(db, 'profiles_public', uid),
+      cleanUndefined({
+        ...patch,
+        updatedAt: serverTimestamp(),
+      }),
+    );
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, `profiles_public/${uid}`);
+  }
+}
+
+export async function updatePrivatePreferences(uid: string, patch: Partial<PrivateProfile>): Promise<void> {
+  try {
+    await updateDoc(
+      doc(db, 'profiles_private', uid),
+      cleanUndefined({
+        ...patch,
+        updatedAt: serverTimestamp(),
+      }),
+    );
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, `profiles_private/${uid}`);
+  }
+}
+
+export async function listPublicProfiles(): Promise<PublicProfile[]> {
+  try {
+    const snap = await getDocs(
+      query(
+        collection(db, 'profiles_public'),
+        where('onboardingCompleted', 'in', [true, false]),
+        limit(60),
+      ),
+    );
+    return snap.docs.map((d) => d.data() as PublicProfile);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, 'profiles_public');
+  }
+}
+
+// Children private profiles (strictly parentUid == currentUser.uid)
+export async function listMyChildrenProfiles(uid: string): Promise<ChildPrivateProfile[]> {
+  try {
+    const snap = await getDocs(
+      query(collection(db, 'children_private_profiles'), where('parentUid', '==', uid), limit(20)),
+    );
+    return snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<ChildPrivateProfile, 'id'>) }));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, 'children_private_profiles');
+  }
+}
+
+export async function addChildPrivateProfile(
+  uid: string,
+  input: Omit<ChildPrivateProfile, 'id' | 'parentUid' | 'createdAt' | 'updatedAt'>,
+): Promise<void> {
+  try {
+    const ref = doc(collection(db, 'children_private_profiles'));
+    await setDoc(
+      ref,
+      cleanUndefined({
+        parentUid: uid,
+        nickname: input.nickname.trim(),
+        ageRange: input.ageRange,
+        communicationStyle: input.communicationStyle?.trim() || '',
+        supportFocus: input.supportFocus?.trim() || '',
+        sensoryNotes: input.sensoryNotes?.trim() || '',
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      }),
+    );
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, 'children_private_profiles');
+  }
+}
+
+export async function deleteChildPrivateProfile(childId: string): Promise<void> {
+  try {
+    await deleteDoc(doc(db, 'children_private_profiles', childId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, `children_private_profiles/${childId}`);
+  }
+}
+
+// Community Posts
+export async function createPost(params: {
+  authorUid: string;
+  authorName: string;
+  authorAvatar?: string;
+  category: string;
+  groupId?: string;
+  title: string;
+  body: string;
+  attachmentUrl?: string;
+  attachmentName?: string;
+}): Promise<string> {
+  const path = params.groupId ? `groups/${params.groupId}/posts` : 'posts';
+  try {
+    const ref = doc(collection(db, path));
+    await setDoc(
+      ref,
+      cleanUndefined({
+        authorUid: params.authorUid,
+        authorName: params.authorName,
+        authorAvatar: params.authorAvatar || undefined,
+        category: params.category,
+        groupId: params.groupId || undefined,
+        title: params.title.trim(),
+        body: params.body.trim(),
+        attachmentUrl: params.attachmentUrl || undefined,
+        attachmentName: params.attachmentName || undefined,
+        likesCount: 0,
+        commentsCount: 0,
+        moderationStatus: 'published',
+        isDemo: false,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      }),
+    );
+    return ref.id;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export async function updateOwnPost(
+  postId: string,
+  patch: { title: string; body: string; category: string },
+): Promise<void> {
+  try {
+    await updateDoc(doc(db, 'posts', postId), {
+      title: patch.title.trim(),
+      body: patch.body.trim(),
+      category: patch.category,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, `posts/${postId}`);
+  }
+}
+
+export async function deleteOwnPost(postId: string): Promise<void> {
+  try {
+    await deleteDoc(doc(db, 'posts', postId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, `posts/${postId}`);
+  }
+}
+
+export async function getUserLikedPostIds(postIds: string[], uid: string): Promise<Set<string>> {
+  const liked = new Set<string>();
+  const checks = postIds.slice(0, 40).map(async (pid) => {
+    try {
+      const snap = await getDoc(doc(db, 'posts', pid, 'reactions', uid));
+      if (snap.exists()) liked.add(pid);
+    } catch {
+      // ignore individual read failure
+    }
+  });
+  await Promise.all(checks);
+  return liked;
+}
+
+export async function togglePostLike(postId: string, uid: string, currentLikes: number): Promise<boolean> {
+  const reactionRef = doc(db, 'posts', postId, 'reactions', uid);
+  const postRef = doc(db, 'posts', postId);
+  try {
+    const snap = await getDoc(reactionRef);
+    const batch = writeBatch(db);
+    if (snap.exists()) {
+      batch.delete(reactionRef);
+      batch.update(postRef, {
+        likesCount: Math.max(0, currentLikes - 1),
+        updatedAt: serverTimestamp(),
+      });
+      await batch.commit();
+      return false;
+    } else {
+      batch.set(reactionRef, {
+        uid,
+        type: 'support',
+        createdAt: serverTimestamp(),
+      });
+      batch.update(postRef, {
+        likesCount: currentLikes + 1,
+        updatedAt: serverTimestamp(),
+      });
+      await batch.commit();
+      return true;
+    }
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, `posts/${postId}/reactions/${uid}`);
+  }
+}
+
+export async function addPostComment(params: {
+  postId: string;
+  authorUid: string;
+  authorName: string;
+  body: string;
+  parentCommentId?: string;
+  currentCommentsCount: number;
+}): Promise<void> {
+  try {
+    const commentRef = doc(collection(db, 'posts', params.postId, 'comments'));
+    await setDoc(
+      commentRef,
+      cleanUndefined({
+        postId: params.postId,
+        authorUid: params.authorUid,
+        authorName: params.authorName,
+        parentCommentId: params.parentCommentId || undefined,
+        body: params.body.trim(),
+        moderationStatus: 'published',
+        createdAt: serverTimestamp(),
+      }),
+    );
+    await updateDoc(doc(db, 'posts', params.postId), {
+      commentsCount: params.currentCommentsCount + 1,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, `posts/${params.postId}/comments`);
+  }
+}
+
+export async function listPostComments(postId: string): Promise<PostComment[]> {
+  try {
+    const snap = await getDocs(
+      query(
+        collection(db, 'posts', postId, 'comments'),
+        where('postId', '==', postId),
+        limit(60),
+      ),
+    );
+    const toMs = (ts: unknown): number =>
+      ts && typeof ts === 'object' && 'toMillis' in ts && typeof (ts as { toMillis: () => number }).toMillis === 'function'
+        ? (ts as { toMillis: () => number }).toMillis()
+        : 0;
+    return snap.docs
+      .map((d) => ({ id: d.id, ...(d.data() as Omit<PostComment, 'id'>) }))
+      .sort((a, b) => toMs(a.createdAt) - toMs(b.createdAt));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, `posts/${postId}/comments`);
+  }
+}
+
+export async function toggleSavedPost(uid: string, post: CommunityPost): Promise<boolean> {
+  const savedId = `${uid}_${post.id}`;
+  const ref = doc(db, 'saved_posts', savedId);
+  try {
+    const snap = await getDoc(ref);
+    if (snap.exists()) {
+      await deleteDoc(ref);
+      return false;
+    } else {
+      await setDoc(ref, {
+        uid,
+        postId: post.id,
+        postTitle: post.title.slice(0, 160),
+        createdAt: serverTimestamp(),
+      });
+      return true;
+    }
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, `saved_posts/${savedId}`);
+  }
+}
+
+// Groups
+export async function createSupportGroup(params: {
+  name: string;
+  description: string;
+  rules: string;
+  category: string;
+  visibility: 'public' | 'private' | 'closed';
+  creatorUid: string;
+  creatorName: string;
+}): Promise<string> {
+  try {
+    const grpRef = doc(collection(db, 'groups'));
+    await setDoc(grpRef, {
+      name: params.name.trim(),
+      description: params.description.trim(),
+      rules: params.rules.trim(),
+      category: params.category,
+      visibility: params.visibility,
+      creatorUid: params.creatorUid,
+      memberCount: 1,
+      isDemo: false,
+      createdAt: serverTimestamp(),
+    });
+    await setDoc(doc(db, 'groups', grpRef.id, 'members', params.creatorUid), {
+      uid: params.creatorUid,
+      displayName: params.creatorName,
+      role: 'admin',
+      status: 'approved',
+      joinedAt: serverTimestamp(),
+    });
+    return grpRef.id;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, 'groups');
+  }
+}
+
+export async function joinSupportGroup(group: SupportGroup, uid: string, displayName: string): Promise<'approved' | 'pending'> {
+  const memberRef = doc(db, 'groups', group.id, 'members', uid);
+  const status = group.visibility === 'public' ? 'approved' : 'pending';
+  try {
+    await setDoc(memberRef, {
+      uid,
+      displayName,
+      role: 'member',
+      status,
+      joinedAt: serverTimestamp(),
+    });
+    if (status === 'approved') {
+      await updateDoc(doc(db, 'groups', group.id), {
+        memberCount: group.memberCount + 1,
+      });
+    }
+    return status;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, `groups/${group.id}/members/${uid}`);
+  }
+}
+
+export async function updateGroupMemberStatus(
+  group: SupportGroup,
+  targetUid: string,
+  status: 'approved' | 'pending',
+  role: 'admin' | 'moderator' | 'member',
+  incrementMemberCount: boolean,
+): Promise<void> {
+  try {
+    await updateDoc(doc(db, 'groups', group.id, 'members', targetUid), { status, role });
+    if (incrementMemberCount) {
+      await updateDoc(doc(db, 'groups', group.id), { memberCount: group.memberCount + 1 });
+    }
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, `groups/${group.id}/members/${targetUid}`);
+  }
+}
+
+export async function listGroupMembers(groupId: string): Promise<GroupMember[]> {
+  try {
+    const snap = await getDocs(
+      query(
+        collection(db, 'groups', groupId, 'members'),
+        where('status', 'in', ['approved', 'pending']),
+        limit(50),
+      ),
+    );
+    return snap.docs.map((d) => d.data() as GroupMember);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, `groups/${groupId}/members`);
+  }
+}
+
+// Conversations & Real-time Chat
+export async function createOrOpenDirectConversation(params: {
+  myUid: string;
+  myName: string;
+  otherUid: string;
+  otherName: string;
+}): Promise<string> {
+  const pairIds = [params.myUid, params.otherUid].sort();
+  const deterministicId = `dm_${pairIds[0].slice(0, 20)}_${pairIds[1].slice(0, 20)}`;
+  const convRef = doc(db, 'conversations', deterministicId);
+  try {
+    const existing = await getDoc(convRef);
+    if (!existing.exists()) {
+      await setDoc(convRef, {
+        type: 'direct',
+        title: `${params.myName} & ${params.otherName}`.slice(0, 120),
+        participantUids: pairIds,
+        createdBy: params.myUid,
+        lastMessagePreview: 'Conversa iniciada',
+        lastMessageAt: serverTimestamp(),
+        createdAt: serverTimestamp(),
+      });
+      await setDoc(doc(db, 'conversations', deterministicId, 'members', params.myUid), {
+        uid: params.myUid,
+        displayName: params.myName,
+        unreadCount: 0,
+        joinedAt: serverTimestamp(),
+      });
+      await setDoc(doc(db, 'conversations', deterministicId, 'members', params.otherUid), {
+        uid: params.otherUid,
+        displayName: params.otherName,
+        unreadCount: 0,
+        joinedAt: serverTimestamp(),
+      });
+    }
+    return deterministicId;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, `conversations/${deterministicId}`);
+  }
+}
+
+export async function createOrOpenGroupConversation(params: {
+  groupId: string;
+  groupName: string;
+  myUid: string;
+  myName: string;
+}): Promise<string> {
+  const convId = `gc_${params.groupId}`;
+  const convRef = doc(db, 'conversations', convId);
+  try {
+    const existing = await getDoc(convRef);
+    if (!existing.exists()) {
+      await setDoc(convRef, {
+        type: 'group',
+        title: params.groupName.slice(0, 120),
+        groupId: params.groupId,
+        participantUids: [params.myUid],
+        createdBy: params.myUid,
+        lastMessagePreview: 'Sala do grupo aberta',
+        lastMessageAt: serverTimestamp(),
+        createdAt: serverTimestamp(),
+      });
+    } else {
+      const participants = (existing.data()?.participantUids as string[] | undefined) ?? [];
+      if (!participants.includes(params.myUid)) {
+        await updateDoc(convRef, {
+          participantUids: arrayUnion(params.myUid),
+        });
+      }
+    }
+    const memberRef = doc(db, 'conversations', convId, 'members', params.myUid);
+    const memberSnap = await getDoc(memberRef);
+    if (!memberSnap.exists()) {
+      await setDoc(memberRef, {
+        uid: params.myUid,
+        displayName: params.myName,
+        unreadCount: 0,
+        joinedAt: serverTimestamp(),
+      });
+    }
+    return convId;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, `conversations/${convId}`);
+  }
+}
+
+export async function sendChatMessage(params: {
+  conversationId: string;
+  senderUid: string;
+  senderName: string;
+  body: string;
+  replyToId?: string;
+  replyToPreview?: string;
+  attachmentUrl?: string;
+  attachmentName?: string;
+}): Promise<string> {
+  try {
+    const msgRef = doc(collection(db, 'conversations', params.conversationId, 'messages'));
+    await setDoc(
+      msgRef,
+      cleanUndefined({
+        senderUid: params.senderUid,
+        senderName: params.senderName,
+        body: params.body.trim(),
+        replyToId: params.replyToId || undefined,
+        replyToPreview: params.replyToPreview ? params.replyToPreview.slice(0, 160) : undefined,
+        attachmentUrl: params.attachmentUrl || undefined,
+        attachmentName: params.attachmentName || undefined,
+        reactions: [] as string[],
+        createdAt: serverTimestamp(),
+      }),
+    );
+    await updateDoc(doc(db, 'conversations', params.conversationId), {
+      lastMessagePreview: params.body.trim().slice(0, 180),
+      lastMessageAt: serverTimestamp(),
+    });
+    return msgRef.id;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, `conversations/${params.conversationId}/messages`);
+  }
+}
+
+export async function toggleMessageReaction(
+  conversationId: string,
+  messageId: string,
+  currentReactions: string[],
+  token: string,
+): Promise<void> {
+  try {
+    const next = currentReactions.includes(token)
+      ? currentReactions.filter((r) => r !== token)
+      : [...currentReactions.slice(0, 19), token];
+    await updateDoc(doc(db, 'conversations', conversationId, 'messages', messageId), {
+      reactions: next,
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, `conversations/${conversationId}/messages/${messageId}`);
+  }
+}
+
+export async function blockUser(blockerUid: string, blockedUid: string, blockedName: string): Promise<void> {
+  const id = `${blockerUid}_${blockedUid}`;
+  try {
+    await setDoc(doc(db, 'blocked_users', id), {
+      blockerUid,
+      blockedUid,
+      blockedName: blockedName.slice(0, 80),
+      createdAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, `blocked_users/${id}`);
+  }
+}
+
+// Library
+export async function toggleLibraryFavorite(uid: string, item: EducationalContent): Promise<boolean> {
+  const favId = `${uid}_${item.id}`;
+  const ref = doc(db, 'library_favorites', favId);
+  try {
+    const snap = await getDoc(ref);
+    if (snap.exists()) {
+      await deleteDoc(ref);
+      return false;
+    } else {
+      await setDoc(ref, {
+        uid,
+        contentId: item.id,
+        title: item.title.slice(0, 180),
+        createdAt: serverTimestamp(),
+      });
+      return true;
+    }
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, `library_favorites/${favId}`);
+  }
+}
+
+export async function createEducationalContent(
+  input: Omit<EducationalContent, 'id' | 'createdAt' | 'isDemo'>,
+): Promise<string> {
+  try {
+    const ref = doc(collection(db, 'educational_contents'));
+    await setDoc(
+      ref,
+      cleanUndefined({
+        ...input,
+        isDemo: false,
+        createdAt: serverTimestamp(),
+      }),
+    );
+    return ref.id;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, 'educational_contents');
+  }
+}
+
+// Professionals
+export async function submitProfessionalListing(
+  input: Omit<ProfessionalProfile, 'id' | 'verificationStatus' | 'verifiedBy' | 'isDemo' | 'createdAt'>,
+): Promise<string> {
+  try {
+    const ref = doc(collection(db, 'professionals'));
+    await setDoc(
+      ref,
+      cleanUndefined({
+        ...input,
+        verificationStatus: 'pending',
+        isDemo: false,
+        createdAt: serverTimestamp(),
+      }),
+    );
+    return ref.id;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, 'professionals');
+  }
+}
+
+export async function adminVerifyProfessional(
+  profId: string,
+  adminUid: string,
+  status: 'verified' | 'rejected',
+): Promise<void> {
+  try {
+    await updateDoc(doc(db, 'professionals', profId), {
+      verificationStatus: status,
+      verifiedBy: adminUid,
+    });
+    await setDoc(doc(collection(db, 'audit_logs')), {
+      actorUid: adminUid,
+      action: `professional:${status}`,
+      targetPath: `professionals/${profId}`,
+      createdAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, `professionals/${profId}`);
+  }
+}
+
+export async function deleteOwnProfessionalListing(profId: string): Promise<void> {
+  try {
+    await deleteDoc(doc(db, 'professionals', profId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, `professionals/${profId}`);
+  }
+}
+
+export async function listAuditLogs(): Promise<Array<{ id: string; actorUid: string; action: string; targetPath: string; details?: string }>> {
+  try {
+    const snap = await getDocs(query(collection(db, 'audit_logs'), orderBy('createdAt', 'desc'), limit(40)));
+    return snap.docs.map((d) => ({
+      id: d.id,
+      ...(d.data() as { actorUid: string; action: string; targetPath: string; details?: string }),
+    }));
+  } catch {
+    return [];
+  }
+}
+
+// Events
+export async function createCommunityEvent(
+  input: Omit<CommunityEvent, 'id' | 'registeredCount' | 'isDemo' | 'createdAt'>,
+): Promise<string> {
+  try {
+    const ref = doc(collection(db, 'events'));
+    await setDoc(
+      ref,
+      cleanUndefined({
+        ...input,
+        registeredCount: 0,
+        isDemo: false,
+        createdAt: serverTimestamp(),
+      }),
+    );
+    return ref.id;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, 'events');
+  }
+}
+
+export async function toggleEventRegistration(params: {
+  event: CommunityEvent;
+  uid: string;
+  displayName: string;
+  showInPublicList: boolean;
+}): Promise<boolean> {
+  const regRef = doc(db, 'events', params.event.id, 'registrations', params.uid);
+  const eventRef = doc(db, 'events', params.event.id);
+  try {
+    const snap = await getDoc(regRef);
+    if (snap.exists()) {
+      await deleteDoc(regRef);
+      await updateDoc(eventRef, {
+        registeredCount: Math.max(0, params.event.registeredCount - 1),
+      });
+      return false;
+    } else {
+      await setDoc(regRef, {
+        uid: params.uid,
+        displayName: params.displayName,
+        showInPublicList: params.showInPublicList,
+        registeredAt: serverTimestamp(),
+      });
+      await updateDoc(eventRef, {
+        registeredCount: params.event.registeredCount + 1,
+      });
+      return true;
+    }
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, `events/${params.event.id}/registrations/${params.uid}`);
+  }
+}
+
+// Reports & Moderation
+export async function createReport(params: {
+  reporterUid: string;
+  targetType: ModerationReport['targetType'];
+  targetId: string;
+  reason: string;
+}): Promise<void> {
+  try {
+    const ref = doc(collection(db, 'reports'));
+    await setDoc(ref, {
+      reporterUid: params.reporterUid,
+      targetType: params.targetType,
+      targetId: params.targetId,
+      reason: params.reason.trim().slice(0, 500),
+      status: 'open',
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, 'reports');
+  }
+}
+
+export async function resolveModerationReport(params: {
+  reportId: string;
+  reviewerUid: string;
+  status: 'resolved' | 'dismissed';
+  resolutionNote: string;
+}): Promise<void> {
+  try {
+    await updateDoc(doc(db, 'reports', params.reportId), {
+      status: params.status,
+      reviewedByUid: params.reviewerUid,
+      resolutionNote: params.resolutionNote.trim().slice(0, 500),
+      updatedAt: serverTimestamp(),
+    });
+    await setDoc(doc(collection(db, 'audit_logs')), {
+      actorUid: params.reviewerUid,
+      action: `report:${params.status}`,
+      targetPath: `reports/${params.reportId}`,
+      details: params.resolutionNote.trim().slice(0, 300),
+      createdAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, `reports/${params.reportId}`);
+  }
+}
+
+export async function adminModeratePost(
+  postId: string,
+  reviewerUid: string,
+  moderationStatus: 'published' | 'removed',
+): Promise<void> {
+  try {
+    await updateDoc(doc(db, 'posts', postId), {
+      moderationStatus,
+      updatedAt: serverTimestamp(),
+    });
+    await setDoc(doc(collection(db, 'audit_logs')), {
+      actorUid: reviewerUid,
+      action: `post:${moderationStatus}`,
+      targetPath: `posts/${postId}`,
+      createdAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, `posts/${postId}`);
+  }
+}
+
+export async function adminUpdateUserRole(targetUid: string, adminUid: string, role: UserRole): Promise<void> {
+  try {
+    await setDoc(doc(db, 'roles', targetUid), {
+      uid: targetUid,
+      role,
+      assignedBy: adminUid,
+      updatedAt: serverTimestamp(),
+    });
+    await setDoc(doc(collection(db, 'audit_logs')), {
+      actorUid: adminUid,
+      action: `role:${role}`,
+      targetPath: `roles/${targetUid}`,
+      createdAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, `roles/${targetUid}`);
+  }
+}
+
+// AI Threads persistence
+export async function createAIConversation(ownerUid: string, title: string): Promise<string> {
+  try {
+    const ref = doc(collection(db, 'ai_conversations'));
+    await setDoc(ref, {
+      ownerUid,
+      title: title.trim().slice(0, 140) || 'Nova conversa',
+      updatedAt: serverTimestamp(),
+      createdAt: serverTimestamp(),
+    });
+    return ref.id;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, 'ai_conversations');
+  }
+}
+
+export async function appendAIMessage(
+  convId: string,
+  msg: Omit<AIMessage, 'id' | 'createdAt'>,
+): Promise<void> {
+  try {
+    await setDoc(
+      doc(collection(db, 'ai_conversations', convId, 'messages')),
+      cleanUndefined({
+        role: msg.role,
+        content: msg.content.slice(0, 8000),
+        modelUsed: msg.modelUsed,
+        fallbackUsed: msg.fallbackUsed,
+        citations: msg.citations?.slice(0, 8),
+        createdAt: serverTimestamp(),
+      }),
+    );
+    await updateDoc(doc(db, 'ai_conversations', convId), {
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, `ai_conversations/${convId}/messages`);
+  }
+}
+
+export async function deleteAIConversation(convId: string): Promise<void> {
+  try {
+    const msgs = await getDocs(query(collection(db, 'ai_conversations', convId, 'messages'), limit(100)));
+    for (const m of msgs.docs) {
+      await deleteDoc(m.ref);
+    }
+    await deleteDoc(doc(db, 'ai_conversations', convId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, `ai_conversations/${convId}`);
+  }
+}
+
+export async function createUserNotification(
+  recipientUid: string,
+  type: NotificationItem['type'],
+  title: string,
+  body: string,
+): Promise<void> {
+  try {
+    await setDoc(doc(collection(db, 'notifications')), {
+      recipientUid,
+      type,
+      title: title.slice(0, 120),
+      body: body.slice(0, 300),
+      read: false,
+      createdAt: serverTimestamp(),
+    });
+  } catch {
+    // non-fatal notification failure
+  }
+}
+
+export async function markNotificationRead(notifId: string): Promise<void> {
+  try {
+    await updateDoc(doc(db, 'notifications', notifId), { read: true });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, `notifications/${notifId}`);
+  }
+}
+
+export async function deleteAllMyUserData(uid: string): Promise<void> {
+  try {
+    const childSnap = await getDocs(
+      query(collection(db, 'children_private_profiles'), where('parentUid', '==', uid), limit(50)),
+    );
+    for (const d of childSnap.docs) await deleteDoc(d.ref);
+
+    const savedSnap = await getDocs(query(collection(db, 'saved_posts'), where('uid', '==', uid), limit(50)));
+    for (const d of savedSnap.docs) await deleteDoc(d.ref);
+
+    const favSnap = await getDocs(query(collection(db, 'library_favorites'), where('uid', '==', uid), limit(50)));
+    for (const d of favSnap.docs) await deleteDoc(d.ref);
+
+    const aiSnap = await getDocs(query(collection(db, 'ai_conversations'), where('ownerUid', '==', uid), limit(50)));
+    for (const d of aiSnap.docs) await deleteDoc(d.ref);
+
+    const notifSnap = await getDocs(
+      query(collection(db, 'notifications'), where('recipientUid', '==', uid), limit(50)),
+    );
+    for (const d of notifSnap.docs) await deleteDoc(d.ref);
+
+    await deleteDoc(doc(db, 'profiles_private', uid));
+    await deleteDoc(doc(db, 'profiles_public', uid));
+
+    if (auth.currentUser && auth.currentUser.uid === uid) {
+      await auth.currentUser.delete().catch(() => undefined);
+    }
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, `profiles_public/${uid}`);
+  }
+}

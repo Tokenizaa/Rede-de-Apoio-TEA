@@ -1,0 +1,493 @@
+{
+  "entities": {
+    "RoleAssignment": {
+      "title": "RoleAssignment",
+      "description": "Server/admin-controlled RBAC role assignment for a user.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "role": { "type": "string", "enum": ["superadmin", "admin", "moderator", "professional", "caregiver"] },
+        "assignedBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "role", "assignedBy", "updatedAt"]
+    },
+    "PublicProfile": {
+      "title": "PublicProfile",
+      "description": "Non-PII public community profile for a caregiver or professional.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "displayName": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "bio": { "type": "string", "maxLength": 400 },
+        "city": { "type": "string", "maxLength": 80 },
+        "state": { "type": "string", "maxLength": 40 },
+        "avatarUrl": { "type": "string", "maxLength": 500 },
+        "interests": { "type": "array", "description": "Up to 10 selected community interests." },
+        "presenceVisible": { "type": "boolean" },
+        "showCity": { "type": "boolean" },
+        "onboardingCompleted": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "displayName", "presenceVisible", "showCity", "onboardingCompleted", "createdAt", "updatedAt"]
+    },
+    "PrivateProfile": {
+      "title": "PrivateProfile",
+      "description": "Strict PII & LGPD settings isolated to the profile owner and admins.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "email": { "type": "string", "maxLength": 180 },
+        "lgpdConsentVersion": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "lgpdConsentAccepted": { "type": "boolean" },
+        "notifyCommunity": { "type": "boolean" },
+        "notifyMessages": { "type": "boolean" },
+        "notifyEvents": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "lgpdConsentVersion", "lgpdConsentAccepted", "notifyCommunity", "notifyMessages", "notifyEvents", "updatedAt"]
+    },
+    "ChildPrivateProfile": {
+      "title": "ChildPrivateProfile",
+      "description": "Optional, strictly private child support context accessible only to the parent/guardian.",
+      "type": "object",
+      "properties": {
+        "parentUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "nickname": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "ageRange": { "type": "string", "enum": ["0-5", "6-12", "13-17", "18+"] },
+        "communicationStyle": { "type": "string", "maxLength": 120 },
+        "supportFocus": { "type": "string", "maxLength": 300 },
+        "sensoryNotes": { "type": "string", "maxLength": 400 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["parentUid", "nickname", "ageRange", "createdAt", "updatedAt"]
+    },
+    "CommunityPost": {
+      "title": "CommunityPost",
+      "description": "Community feed or group discussion post.",
+      "type": "object",
+      "properties": {
+        "authorUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "authorName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "authorAvatar": { "type": "string", "maxLength": 500 },
+        "category": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "groupId": { "type": "string", "maxLength": 128 },
+        "title": { "type": "string", "minLength": 3, "maxLength": 160 },
+        "body": { "type": "string", "minLength": 5, "maxLength": 4000 },
+        "attachmentUrl": { "type": "string", "maxLength": 500 },
+        "attachmentName": { "type": "string", "maxLength": 180 },
+        "likesCount": { "type": "integer" },
+        "commentsCount": { "type": "integer" },
+        "moderationStatus": { "type": "string", "enum": ["published", "flagged", "removed"] },
+        "isDemo": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["authorUid", "authorName", "category", "title", "body", "likesCount", "commentsCount", "moderationStatus", "isDemo", "createdAt", "updatedAt"]
+    },
+    "PostComment": {
+      "title": "PostComment",
+      "description": "Comment or threaded reply on a community post.",
+      "type": "object",
+      "properties": {
+        "postId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "authorUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "authorName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "parentCommentId": { "type": "string", "maxLength": 128 },
+        "body": { "type": "string", "minLength": 1, "maxLength": 1500 },
+        "moderationStatus": { "type": "string", "enum": ["published", "removed"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["postId", "authorUid", "authorName", "body", "moderationStatus", "createdAt"]
+    },
+    "PostReaction": {
+      "title": "PostReaction",
+      "description": "User reaction on a post (one document per user).",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "type": { "type": "string", "enum": ["support", "helpful", "heart"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "type", "createdAt"]
+    },
+    "SavedPost": {
+      "title": "SavedPost",
+      "description": "Bookmark record for a saved community post.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "postId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "postTitle": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "postId", "postTitle", "createdAt"]
+    },
+    "SupportGroup": {
+      "title": "SupportGroup",
+      "description": "Thematic family support group.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "minLength": 3, "maxLength": 100 },
+        "description": { "type": "string", "minLength": 5, "maxLength": 600 },
+        "rules": { "type": "string", "maxLength": 1000 },
+        "category": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "visibility": { "type": "string", "enum": ["public", "private", "closed"] },
+        "creatorUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "memberCount": { "type": "integer" },
+        "isDemo": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "description", "category", "visibility", "creatorUid", "memberCount", "isDemo", "createdAt"]
+    },
+    "GroupMember": {
+      "title": "GroupMember",
+      "description": "Membership record in a support group.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "role": { "type": "string", "enum": ["admin", "moderator", "member"] },
+        "status": { "type": "string", "enum": ["approved", "pending"] },
+        "joinedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "displayName", "role", "status", "joinedAt"]
+    },
+    "Conversation": {
+      "title": "Conversation",
+      "description": "Private 1:1 or group chat conversation metadata.",
+      "type": "object",
+      "properties": {
+        "type": { "type": "string", "enum": ["direct", "group"] },
+        "title": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "groupId": { "type": "string", "maxLength": 128 },
+        "participantUids": { "type": "array", "description": "Bounded participant UIDs (max 50)." },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "lastMessagePreview": { "type": "string", "maxLength": 200 },
+        "lastMessageAt": { "type": "string", "format": "date-time" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["type", "title", "participantUids", "createdBy", "lastMessagePreview", "lastMessageAt", "createdAt"]
+    },
+    "ConversationMember": {
+      "title": "ConversationMember",
+      "description": "Authorized member entry inside a conversation subcollection.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "unreadCount": { "type": "integer" },
+        "joinedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "displayName", "unreadCount", "joinedAt"]
+    },
+    "ChatMessage": {
+      "title": "ChatMessage",
+      "description": "Persisted message in a conversation.",
+      "type": "object",
+      "properties": {
+        "senderUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "senderName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "body": { "type": "string", "minLength": 1, "maxLength": 2000 },
+        "replyToId": { "type": "string", "maxLength": 128 },
+        "replyToPreview": { "type": "string", "maxLength": 160 },
+        "attachmentUrl": { "type": "string", "maxLength": 500 },
+        "attachmentName": { "type": "string", "maxLength": 180 },
+        "reactions": { "type": "array", "description": "Bounded reaction summary tokens." },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["senderUid", "senderName", "body", "createdAt"]
+    },
+    "BlockedUser": {
+      "title": "BlockedUser",
+      "description": "User block list record owned by the blocker.",
+      "type": "object",
+      "properties": {
+        "blockerUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "blockedUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "blockedName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["blockerUid", "blockedUid", "blockedName", "createdAt"]
+    },
+    "EducationalContent": {
+      "title": "EducationalContent",
+      "description": "Curated, source-cited library resource.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "minLength": 3, "maxLength": 180 },
+        "summary": { "type": "string", "minLength": 10, "maxLength": 400 },
+        "body": { "type": "string", "minLength": 20, "maxLength": 12000 },
+        "category": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "contentType": { "type": "string", "enum": ["article", "guide", "material", "video", "document", "faq"] },
+        "author": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "sourceName": { "type": "string", "minLength": 2, "maxLength": 160 },
+        "sourceUrl": { "type": "string", "maxLength": 500 },
+        "publishedAt": { "type": "string", "maxLength": 40 },
+        "technicalReviewer": { "type": "string", "maxLength": 120 },
+        "references": { "type": "array", "description": "Up to 10 verified references." },
+        "imageUrl": { "type": "string", "maxLength": 500 },
+        "isDemo": { "type": "boolean" },
+        "createdByUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "summary", "body", "category", "contentType", "author", "sourceName", "publishedAt", "isDemo", "createdByUid", "createdAt"]
+    },
+    "LibraryFavorite": {
+      "title": "LibraryFavorite",
+      "description": "Favorite library content bookmark owned by user.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "contentId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 180 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "contentId", "title", "createdAt"]
+    },
+    "ProfessionalProfile": {
+      "title": "ProfessionalProfile",
+      "description": "Professional or institution listing in the directory.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "minLength": 3, "maxLength": 120 },
+        "specialty": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "councilRegister": { "type": "string", "maxLength": 60 },
+        "description": { "type": "string", "minLength": 10, "maxLength": 800 },
+        "city": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "state": { "type": "string", "minLength": 2, "maxLength": 40 },
+        "serviceModes": { "type": "string", "enum": ["online", "presencial", "hibrido"] },
+        "contactInfo": { "type": "string", "minLength": 4, "maxLength": 160 },
+        "verificationStatus": { "type": "string", "enum": ["pending", "verified", "rejected"] },
+        "verifiedBy": { "type": "string", "maxLength": 128 },
+        "submittedByUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "isDemo": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "specialty", "description", "city", "state", "serviceModes", "contactInfo", "verificationStatus", "submittedByUid", "isDemo", "createdAt"]
+    },
+    "CommunityEvent": {
+      "title": "CommunityEvent",
+      "description": "Online or in-person event for TEA families.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "minLength": 3, "maxLength": 140 },
+        "description": { "type": "string", "minLength": 10, "maxLength": 1500 },
+        "mode": { "type": "string", "enum": ["online", "presencial"] },
+        "locationOrLink": { "type": "string", "minLength": 3, "maxLength": 300 },
+        "startsAt": { "type": "string", "minLength": 10, "maxLength": 40 },
+        "capacity": { "type": "integer" },
+        "registeredCount": { "type": "integer" },
+        "organizerUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "organizerName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "imageUrl": { "type": "string", "maxLength": 500 },
+        "isDemo": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "description", "mode", "locationOrLink", "startsAt", "capacity", "registeredCount", "organizerUid", "organizerName", "isDemo", "createdAt"]
+    },
+    "EventRegistration": {
+      "title": "EventRegistration",
+      "description": "Event registration record.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "showInPublicList": { "type": "boolean" },
+        "registeredAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "displayName", "showInPublicList", "registeredAt"]
+    },
+    "ModerationReport": {
+      "title": "ModerationReport",
+      "description": "User report against harmful content or abusive behavior.",
+      "type": "object",
+      "properties": {
+        "reporterUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "targetType": { "type": "string", "enum": ["post", "comment", "message", "group", "user"] },
+        "targetId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "reason": { "type": "string", "minLength": 3, "maxLength": 500 },
+        "status": { "type": "string", "enum": ["open", "reviewing", "resolved", "dismissed"] },
+        "reviewedByUid": { "type": "string", "maxLength": 128 },
+        "resolutionNote": { "type": "string", "maxLength": 500 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["reporterUid", "targetType", "targetId", "reason", "status", "createdAt", "updatedAt"]
+    },
+    "NotificationItem": {
+      "title": "NotificationItem",
+      "description": "User-scoped notification item.",
+      "type": "object",
+      "properties": {
+        "recipientUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "type": { "type": "string", "enum": ["message", "comment", "group", "event", "moderation"] },
+        "title": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "body": { "type": "string", "minLength": 2, "maxLength": 300 },
+        "read": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["recipientUid", "type", "title", "body", "read", "createdAt"]
+    },
+    "AIConversation": {
+      "title": "AIConversation",
+      "description": "Private AI assistant thread owned by a single user.",
+      "type": "object",
+      "properties": {
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerUid", "title", "updatedAt", "createdAt"]
+    },
+    "AIMessage": {
+      "title": "AIMessage",
+      "description": "Message inside a private AI assistant thread.",
+      "type": "object",
+      "properties": {
+        "role": { "type": "string", "enum": ["user", "assistant"] },
+        "content": { "type": "string", "minLength": 1, "maxLength": 8000 },
+        "modelUsed": { "type": "string", "maxLength": 120 },
+        "fallbackUsed": { "type": "boolean" },
+        "citations": { "type": "array", "description": "Up to 8 RAG citation titles." },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["role", "content", "createdAt"]
+    },
+    "ConsentRecord": {
+      "title": "ConsentRecord",
+      "description": "LGPD consent audit record owned by the user.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "termsVersion": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "privacyAccepted": { "type": "boolean" },
+        "aiMinimizationAccepted": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "termsVersion", "privacyAccepted", "aiMinimizationAccepted", "createdAt"]
+    },
+    "AuditLog": {
+      "title": "AuditLog",
+      "description": "Administrative and moderation audit log.",
+      "type": "object",
+      "properties": {
+        "actorUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "action": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "targetPath": { "type": "string", "minLength": 2, "maxLength": 200 },
+        "details": { "type": "string", "maxLength": 500 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["actorUid", "action", "targetPath", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/roles/{uid}": {
+      "schema": { "$ref": "#/entities/RoleAssignment" },
+      "description": "RBAC role records."
+    },
+    "/profiles_public/{uid}": {
+      "schema": { "$ref": "#/entities/PublicProfile" },
+      "description": "Public community profiles (no PII)."
+    },
+    "/profiles_private/{uid}": {
+      "schema": { "$ref": "#/entities/PrivateProfile" },
+      "description": "Private caregiver PII and LGPD notification preferences."
+    },
+    "/children_private_profiles/{childId}": {
+      "schema": { "$ref": "#/entities/ChildPrivateProfile" },
+      "description": "Strictly private optional child support notes."
+    },
+    "/posts/{postId}": {
+      "schema": { "$ref": "#/entities/CommunityPost" },
+      "description": "Community feed and group posts."
+    },
+    "/posts/{postId}/comments/{commentId}": {
+      "schema": { "$ref": "#/entities/PostComment" },
+      "description": "Comments and replies on posts."
+    },
+    "/posts/{postId}/reactions/{uid}": {
+      "schema": { "$ref": "#/entities/PostReaction" },
+      "description": "User reactions per post."
+    },
+    "/saved_posts/{savedId}": {
+      "schema": { "$ref": "#/entities/SavedPost" },
+      "description": "Bookmarked posts per user."
+    },
+    "/groups/{groupId}": {
+      "schema": { "$ref": "#/entities/SupportGroup" },
+      "description": "Thematic family support groups."
+    },
+    "/groups/{groupId}/members/{uid}": {
+      "schema": { "$ref": "#/entities/GroupMember" },
+      "description": "Memberships inside support groups."
+    },
+    "/groups/{groupId}/posts/{postId}": {
+      "schema": { "$ref": "#/entities/CommunityPost" },
+      "description": "Group-scoped posts protected by group visibility and membership."
+    },
+    "/conversations/{conversationId}": {
+      "schema": { "$ref": "#/entities/Conversation" },
+      "description": "Direct and group real-time chat conversations."
+    },
+    "/conversations/{conversationId}/members/{uid}": {
+      "schema": { "$ref": "#/entities/ConversationMember" },
+      "description": "Authorized conversation participants."
+    },
+    "/conversations/{conversationId}/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/ChatMessage" },
+      "description": "Messages inside an authorized conversation."
+    },
+    "/blocked_users/{blockId}": {
+      "schema": { "$ref": "#/entities/BlockedUser" },
+      "description": "Blocked user records per blocker."
+    },
+    "/educational_contents/{contentId}": {
+      "schema": { "$ref": "#/entities/EducationalContent" },
+      "description": "Knowledge library curated articles and guides."
+    },
+    "/library_favorites/{favId}": {
+      "schema": { "$ref": "#/entities/LibraryFavorite" },
+      "description": "User-saved library resources."
+    },
+    "/professionals/{profId}": {
+      "schema": { "$ref": "#/entities/ProfessionalProfile" },
+      "description": "Professionals and institutions directory."
+    },
+    "/events/{eventId}": {
+      "schema": { "$ref": "#/entities/CommunityEvent" },
+      "description": "Online and in-person community events."
+    },
+    "/events/{eventId}/registrations/{uid}": {
+      "schema": { "$ref": "#/entities/EventRegistration" },
+      "description": "Participant registrations for an event."
+    },
+    "/reports/{reportId}": {
+      "schema": { "$ref": "#/entities/ModerationReport" },
+      "description": "Content and behavior moderation reports."
+    },
+    "/notifications/{notifId}": {
+      "schema": { "$ref": "#/entities/NotificationItem" },
+      "description": "User-scoped notifications."
+    },
+    "/ai_conversations/{convId}": {
+      "schema": { "$ref": "#/entities/AIConversation" },
+      "description": "Private AI assistant threads."
+    },
+    "/ai_conversations/{convId}/messages/{msgId}": {
+      "schema": { "$ref": "#/entities/AIMessage" },
+      "description": "Messages in private AI assistant threads."
+    },
+    "/consent_records/{recordId}": {
+      "schema": { "$ref": "#/entities/ConsentRecord" },
+      "description": "LGPD user consent audit records."
+    },
+    "/audit_logs/{logId}": {
+      "schema": { "$ref": "#/entities/AuditLog" },
+      "description": "Admin and moderation audit logs."
+    }
+  }
+}

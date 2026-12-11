@@ -1,0 +1,270 @@
+import express from 'express';
+import dotenv from 'dotenv';
+import { requireAdmin, requireAuth, type AuthRequest } from './middleware/auth.ts';
+import { createRateLimiter } from './middleware/rateLimit.ts';
+import { aiAssistantService } from './services/aiAssistant.ts';
+import { sanitizeText, screenContent } from './services/moderation.ts';
+import { aiProviderService } from './services/nvidia/AIProviderService.ts';
+import { AIUnavailableError, ProviderRequestError } from './services/nvidia/types.ts';
+import { ragEngine } from './services/rag/RagEngine.ts';
+import { resolveSafeUpload, saveValidatedBase64Upload } from './services/uploads.ts';
+
+dotenv.config();
+
+export function createApp() {
+  const app = express();
+  app.set('trust proxy', 1);
+  app.use(express.json({ limit: '8mb' }));
+
+  app.use((_req, res, next) => {
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+    next();
+  });
+
+  const apiLimiter = createRateLimiter({ windowMs: 60_000, maxRequests: 80, keyPrefix: 'api' });
+  const aiLimiter = createRateLimiter({ windowMs: 60_000, maxRequests: 20, keyPrefix: 'ai' });
+  const uploadLimiter = createRateLimiter({ windowMs: 60_000, maxRequests: 12, keyPrefix: 'upload' });
+
+  app.get('/api/health', (_req, res) => {
+    res.json({ ok: true, service: 'rede-de-apoio-tea' });
+  });
+
+  app.get('/api/auth/me', requireAuth, apiLimiter, (req: AuthRequest, res) => {
+    res.json({
+      uid: req.user!.uid,
+      email: req.user!.email ?? null,
+      emailVerified: Boolean(req.user!.email_verified),
+      isAdmin: Boolean(req.isAdmin),
+    });
+  });
+
+  // Moderation pre-screening endpoint
+  app.post('/api/moderation/screen', requireAuth, apiLimiter, (req: AuthRequest, res) => {
+    const text = typeof req.body?.text === 'string' ? req.body.text : '';
+    if (!text.trim()) {
+      res.status(400).json({ error: 'Texto obrigatório para verificação.' });
+      return;
+    }
+    const result = screenContent(text);
+    res.json(result);
+  });
+
+  // Protected Uploads (images & PDFs)
+  app.post('/api/uploads', requireAuth, uploadLimiter, (req: AuthRequest, res) => {
+    try {
+      const { base64Data, mimeType, fileName } = req.body ?? {};
+      if (typeof base64Data !== 'string' || typeof mimeType !== 'string' || typeof fileName !== 'string') {
+        res.status(400).json({ error: 'Dados de arquivo inválidos.' });
+        return;
+      }
+      const saved = saveValidatedBase64Upload({
+        base64Data,
+        mimeType,
+        originalName: fileName,
+        uploadedByUid: req.user!.uid,
+      });
+      res.status(201).json(saved);
+    } catch (err: unknown) {
+      res.status(400).json({ error: err instanceof Error ? err.message : 'Falha ao enviar arquivo.' });
+    }
+  });
+
+  app.get('/api/uploads/:fileId', requireAuth, apiLimiter, (req: AuthRequest, res) => {
+    const fileId = Array.isArray(req.params.fileId) ? req.params.fileId[0] : req.params.fileId;
+    const resolved = resolveSafeUpload(fileId);
+    if (!resolved) {
+      res.status(404).json({ error: 'Arquivo não encontrado.' });
+      return;
+    }
+    res.setHeader('Content-Type', resolved.meta.mimeType);
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.sendFile(resolved.filePath);
+  });
+
+  // RAG Search & Ingestion
+  app.get('/api/rag/search', requireAuth, apiLimiter, async (req: AuthRequest, res) => {
+    const q = typeof req.query.q === 'string' ? req.query.q : '';
+    if (!q.trim()) {
+      res.json({ citations: [], hasSufficientContext: false, embeddingProvider: 'lexical-semantic-fallback' });
+      return;
+    }
+    const result = await ragEngine.search(q, 4);
+    res.json(result);
+  });
+
+  app.get('/api/rag/documents', requireAuth, apiLimiter, (_req: AuthRequest, res) => {
+    res.json({ documents: ragEngine.listDocuments() });
+  });
+
+  app.post('/api/rag/ingest', requireAdmin, apiLimiter, async (req: AuthRequest, res) => {
+    const { id, title, category, author, sourceName, sourceUrl, publishedAt, technicalReviewer, body } = req.body ?? {};
+    if (!id || !title || !category || !author || !sourceName || !publishedAt || !body) {
+      res.status(400).json({ error: 'Campos obrigatórios ausentes para indexação na biblioteca.' });
+      return;
+    }
+    const result = await ragEngine.ingestDocument({
+      id: sanitizeText(String(id)),
+      title: sanitizeText(String(title)),
+      category: sanitizeText(String(category)),
+      author: sanitizeText(String(author)),
+      sourceName: sanitizeText(String(sourceName)),
+      sourceUrl: typeof sourceUrl === 'string' ? sanitizeText(sourceUrl) : undefined,
+      publishedAt: sanitizeText(String(publishedAt)),
+      technicalReviewer: typeof technicalReviewer === 'string' ? sanitizeText(technicalReviewer) : undefined,
+      body: sanitizeText(String(body)),
+    });
+    res.status(201).json(result);
+  });
+
+  // NVIDIA Nemotron Assistant endpoints
+  app.post('/api/ai/chat', requireAuth, aiLimiter, async (req: AuthRequest, res) => {
+    const { message, history, taskKind } = req.body ?? {};
+    if (typeof message !== 'string' || !message.trim()) {
+      res.status(400).json({ error: 'Digite uma pergunta para o assistente.' });
+      return;
+    }
+
+    try {
+      const safeHistory = Array.isArray(history)
+        ? history
+            .filter((h) => h && (h.role === 'user' || h.role === 'assistant') && typeof h.content === 'string')
+            .slice(-8)
+        : [];
+      const reply = await aiAssistantService.chat({
+        userMessage: message,
+        history: safeHistory,
+        taskKind: taskKind === 'complex_analysis' ? 'complex_analysis' : 'general',
+      });
+      res.json(reply);
+    } catch (err: unknown) {
+      if (err instanceof AIUnavailableError) {
+        res.status(503).json({
+          error: err.message,
+          unavailable: true,
+          attempts: err.attempts,
+        });
+        return;
+      }
+      if (err instanceof ProviderRequestError) {
+        res.status(err.statusCode >= 400 && err.statusCode < 500 ? err.statusCode : 502).json({
+          error: err.message,
+          unavailable: true,
+        });
+        return;
+      }
+      res.status(400).json({ error: err instanceof Error ? err.message : 'Erro ao processar solicitação de IA.' });
+    }
+  });
+
+  app.post('/api/ai/summarize-discussion', requireAuth, aiLimiter, async (req: AuthRequest, res) => {
+    const { title, body, comments } = req.body ?? {};
+    if (typeof title !== 'string' || typeof body !== 'string') {
+      res.status(400).json({ error: 'Discussão inválida para resumo.' });
+      return;
+    }
+    try {
+      const reply = await aiAssistantService.summarizePublicDiscussion({
+        title,
+        body,
+        comments: Array.isArray(comments) ? comments.filter((c) => typeof c === 'string') : [],
+      });
+      res.json(reply);
+    } catch (err: unknown) {
+      res.status(err instanceof AIUnavailableError ? 503 : 502).json({
+        error: err instanceof Error ? err.message : 'Assistente temporariamente indisponível.',
+        unavailable: true,
+      });
+    }
+  });
+
+  app.post('/api/ai/prep-consultation', requireAuth, aiLimiter, async (req: AuthRequest, res) => {
+    const { specialty, observations } = req.body ?? {};
+    if (typeof specialty !== 'string' || typeof observations !== 'string' || !observations.trim()) {
+      res.status(400).json({ error: 'Informe a especialidade e suas observações.' });
+      return;
+    }
+    try {
+      const reply = await aiAssistantService.prepareConsultationQuestions({
+        specialty,
+        observations,
+      });
+      res.json(reply);
+    } catch (err: unknown) {
+      res.status(err instanceof AIUnavailableError ? 503 : 502).json({
+        error: err instanceof Error ? err.message : 'Assistente temporariamente indisponível.',
+        unavailable: true,
+      });
+    }
+  });
+
+  // Admin NVIDIA Nemotron Console APIs
+  app.get('/api/ai/admin/status', requireAdmin, apiLimiter, (_req: AuthRequest, res) => {
+    res.json({
+      config: aiProviderService.getConfig(),
+      health: aiProviderService.getHealthReport(),
+    });
+  });
+
+  app.put('/api/ai/admin/config', requireAdmin, apiLimiter, (req: AuthRequest, res) => {
+    const {
+      primaryModel,
+      fallbackModel,
+      specializedModel,
+      enableSpecializedModel,
+      timeoutMs,
+      maxRetries,
+      circuitFailureThreshold,
+    } = req.body ?? {};
+
+    const updated = aiProviderService.updateConfig({
+      ...(typeof primaryModel === 'string' && primaryModel.trim() ? { primaryModel: primaryModel.trim() } : {}),
+      ...(typeof fallbackModel === 'string' && fallbackModel.trim() ? { fallbackModel: fallbackModel.trim() } : {}),
+      ...(typeof specializedModel === 'string' && specializedModel.trim()
+        ? { specializedModel: specializedModel.trim() }
+        : {}),
+      ...(typeof enableSpecializedModel === 'boolean' ? { enableSpecializedModel } : {}),
+      ...(typeof timeoutMs === 'number' ? { timeoutMs } : {}),
+      ...(typeof maxRetries === 'number' && maxRetries >= 0 && maxRetries <= 3 ? { maxRetries } : {}),
+      ...(typeof circuitFailureThreshold === 'number' && circuitFailureThreshold >= 1 && circuitFailureThreshold <= 10
+        ? { circuitFailureThreshold }
+        : {}),
+    });
+
+    res.json({
+      config: updated,
+      health: aiProviderService.getHealthReport(),
+    });
+  });
+
+  app.post('/api/ai/admin/test', requireAdmin, apiLimiter, async (_req: AuthRequest, res) => {
+    const result = await aiProviderService.testConnection();
+    res.json({
+      testResult: result,
+      health: aiProviderService.getHealthReport(),
+    });
+  });
+
+  app.post('/api/ai/admin/reset-circuit', requireAdmin, apiLimiter, (req: AuthRequest, res) => {
+    const modelId = typeof req.body?.modelId === 'string' ? req.body.modelId : undefined;
+    aiProviderService.resetCircuit(modelId);
+    res.json({
+      ok: true,
+      health: aiProviderService.getHealthReport(),
+    });
+  });
+
+  // LGPD structured export packaging endpoint
+  app.post('/api/lgpd/export', requireAuth, apiLimiter, (req: AuthRequest, res) => {
+    const payload = req.body ?? {};
+    res.json({
+      exportedAt: new Date().toISOString(),
+      uid: req.user!.uid,
+      email: req.user!.email ?? null,
+      lgpdNotice: 'Exportação gerada em conformidade com o Art. 18 da Lei nº 13.709/2018 (LGPD).',
+      data: payload,
+    });
+  });
+
+  return app;
+}

@@ -1,0 +1,6 @@
+{
+  "name": "Rede de Apoio TEA",
+  "description": "Plataforma acolhedora de comunidade, mensagens em tempo real, grupos de apoio, biblioteca confiável, diretório de profissionais, eventos e assistente com IA NVIDIA Nemotron para famílias de crianças e adolescentes autistas.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

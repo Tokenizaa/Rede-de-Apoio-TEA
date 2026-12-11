@@ -1,0 +1,245 @@
+export type UserRole = 'superadmin' | 'admin' | 'moderator' | 'professional' | 'caregiver';
+
+export const COMMUNITY_CATEGORIES = [
+  'Diagnóstico e investigação',
+  'Primeiros passos',
+  'Escola e inclusão',
+  'Comunicação',
+  'Alimentação',
+  'Desenvolvimento',
+  'Direitos e benefícios',
+  'Saúde e terapias',
+  'Experiências familiares',
+  'Apoio emocional',
+] as const;
+
+export interface PublicProfile {
+  uid: string;
+  displayName: string;
+  bio?: string;
+  city?: string;
+  state?: string;
+  avatarUrl?: string;
+  interests?: string[];
+  presenceVisible: boolean;
+  showCity: boolean;
+  onboardingCompleted: boolean;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export interface PrivateProfile {
+  uid: string;
+  email: string;
+  lgpdConsentVersion: string;
+  lgpdConsentAccepted: boolean;
+  notifyCommunity: boolean;
+  notifyMessages: boolean;
+  notifyEvents: boolean;
+  updatedAt?: unknown;
+}
+
+export interface ChildPrivateProfile {
+  id: string;
+  parentUid: string;
+  nickname: string;
+  ageRange: '0-5' | '6-12' | '13-17' | '18+';
+  communicationStyle?: string;
+  supportFocus?: string;
+  sensoryNotes?: string;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export interface CommunityPost {
+  id: string;
+  authorUid: string;
+  authorName: string;
+  authorAvatar?: string;
+  category: string;
+  groupId?: string;
+  title: string;
+  body: string;
+  attachmentUrl?: string;
+  attachmentName?: string;
+  likesCount: number;
+  commentsCount: number;
+  moderationStatus: 'published' | 'flagged' | 'removed';
+  isDemo: boolean;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export interface PostComment {
+  id: string;
+  postId: string;
+  authorUid: string;
+  authorName: string;
+  parentCommentId?: string;
+  body: string;
+  moderationStatus: 'published' | 'removed';
+  createdAt?: unknown;
+}
+
+export interface SupportGroup {
+  id: string;
+  name: string;
+  description: string;
+  rules?: string;
+  category: string;
+  visibility: 'public' | 'private' | 'closed';
+  creatorUid: string;
+  memberCount: number;
+  isDemo: boolean;
+  createdAt?: unknown;
+}
+
+export interface GroupMember {
+  uid: string;
+  displayName: string;
+  role: 'admin' | 'moderator' | 'member';
+  status: 'approved' | 'pending';
+  joinedAt?: unknown;
+}
+
+export interface Conversation {
+  id: string;
+  type: 'direct' | 'group';
+  title: string;
+  groupId?: string;
+  participantUids: string[];
+  createdBy: string;
+  lastMessagePreview: string;
+  lastMessageAt?: unknown;
+  createdAt?: unknown;
+}
+
+export interface ChatMessage {
+  id: string;
+  senderUid: string;
+  senderName: string;
+  body: string;
+  replyToId?: string;
+  replyToPreview?: string;
+  attachmentUrl?: string;
+  attachmentName?: string;
+  reactions?: string[];
+  createdAt?: unknown;
+}
+
+export interface EducationalContent {
+  id: string;
+  title: string;
+  summary: string;
+  body: string;
+  category: string;
+  contentType: 'article' | 'guide' | 'material' | 'video' | 'document' | 'faq';
+  author: string;
+  sourceName: string;
+  sourceUrl?: string;
+  publishedAt: string;
+  technicalReviewer?: string;
+  references?: string[];
+  imageUrl?: string;
+  isDemo: boolean;
+  createdByUid: string;
+  createdAt?: unknown;
+}
+
+export interface ProfessionalProfile {
+  id: string;
+  name: string;
+  specialty: string;
+  councilRegister?: string;
+  description: string;
+  city: string;
+  state: string;
+  serviceModes: 'online' | 'presencial' | 'hibrido';
+  contactInfo: string;
+  verificationStatus: 'pending' | 'verified' | 'rejected';
+  verifiedBy?: string;
+  submittedByUid: string;
+  isDemo: boolean;
+  createdAt?: unknown;
+}
+
+export interface CommunityEvent {
+  id: string;
+  title: string;
+  description: string;
+  mode: 'online' | 'presencial';
+  locationOrLink: string;
+  startsAt: string;
+  capacity: number;
+  registeredCount: number;
+  organizerUid: string;
+  organizerName: string;
+  imageUrl?: string;
+  isDemo: boolean;
+  createdAt?: unknown;
+}
+
+export interface ModerationReport {
+  id: string;
+  reporterUid: string;
+  targetType: 'post' | 'comment' | 'message' | 'group' | 'user';
+  targetId: string;
+  reason: string;
+  status: 'open' | 'reviewing' | 'resolved' | 'dismissed';
+  reviewedByUid?: string;
+  resolutionNote?: string;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export interface NotificationItem {
+  id: string;
+  recipientUid: string;
+  type: 'message' | 'comment' | 'group' | 'event' | 'moderation';
+  title: string;
+  body: string;
+  read: boolean;
+  createdAt?: unknown;
+}
+
+export interface AIConversation {
+  id: string;
+  ownerUid: string;
+  title: string;
+  updatedAt?: unknown;
+  createdAt?: unknown;
+}
+
+export interface AIMessage {
+  id: string;
+  role: 'user' | 'assistant';
+  content: string;
+  modelUsed?: string;
+  fallbackUsed?: boolean;
+  citations?: string[];
+  createdAt?: unknown;
+}
+
+export interface RagCitationItem {
+  docId: string;
+  title: string;
+  category: string;
+  author: string;
+  sourceName: string;
+  sourceUrl?: string;
+  publishedAt: string;
+  technicalReviewer?: string;
+  excerpt: string;
+  score: number;
+}
+
+export type ActiveTab =
+  | 'community'
+  | 'chat'
+  | 'groups'
+  | 'library'
+  | 'professionals'
+  | 'events'
+  | 'assistant'
+  | 'profile'
+  | 'admin';

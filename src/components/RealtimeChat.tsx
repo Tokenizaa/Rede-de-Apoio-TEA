@@ -1,0 +1,606 @@
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  Ban,
+  Flag,
+  Paperclip,
+  Plus,
+  Reply,
+  Search,
+  Send,
+  ShieldAlert,
+  Smile,
+  Users,
+} from 'lucide-react';
+import {
+  collection,
+  limit,
+  onSnapshot,
+  orderBy,
+  query,
+  doc,
+  updateDoc,
+} from 'firebase/firestore';
+import { authFetch, db, handleFirestoreError, OperationType } from '../lib/firebase';
+import { ProtectedAttachment } from './ProtectedAttachment';
+import {
+  blockUser,
+  createOrOpenDirectConversation,
+  createReport,
+  sendChatMessage,
+  toggleMessageReaction,
+} from '../services/firestoreService';
+import type { ChatMessage, Conversation, PublicProfile } from '../types/domain';
+import type { TypingUser } from '../hooks/useRealtimeSocket';
+
+interface RealtimeChatProps {
+  profile: PublicProfile;
+  conversations: Conversation[];
+  directoryUsers: PublicProfile[];
+  blockedUids: Set<string>;
+  onlineUids: string[];
+  wsConnected: boolean;
+  typingByRoom: Record<string, TypingUser[]>;
+  activeConversationId: string | null;
+  onSelectConversation: (id: string | null) => void;
+  onEmitTyping: (convId: string, isTyping: boolean) => void;
+  onEmitMessage: (payload: {
+    conversationId: string;
+    messageId: string;
+    body: string;
+    senderName: string;
+    createdAt: string;
+  }) => void;
+}
+
+export const RealtimeChat: React.FC<RealtimeChatProps> = ({
+  profile,
+  conversations,
+  directoryUsers,
+  blockedUids,
+  onlineUids,
+  wsConnected,
+  typingByRoom,
+  activeConversationId,
+  onSelectConversation,
+  onEmitTyping,
+  onEmitMessage,
+}) => {
+  const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [draft, setDraft] = useState('');
+  const [historySearch, setHistorySearch] = useState('');
+  const [replyTo, setReplyTo] = useState<ChatMessage | null>(null);
+  const [attachmentUrl, setAttachmentUrl] = useState('');
+  const [attachmentName, setAttachmentName] = useState('');
+  const [showNewDmModal, setShowNewDmModal] = useState(false);
+  const [reportText, setReportText] = useState('');
+  const [showReportModal, setShowReportModal] = useState(false);
+  const [statusFeedback, setStatusFeedback] = useState<string | null>(null);
+  const typingTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const activeConversation = useMemo(
+    () => conversations.find((c) => c.id === activeConversationId) ?? null,
+    [conversations, activeConversationId],
+  );
+
+  // Live Firestore subscription for selected conversation messages
+  useEffect(() => {
+    if (!activeConversationId) {
+      setMessages([]);
+      return;
+    }
+
+    const msgQuery = query(
+      collection(db, 'conversations', activeConversationId, 'messages'),
+      orderBy('createdAt', 'asc'),
+      limit(120),
+    );
+
+    const unsub = onSnapshot(
+      msgQuery,
+      (snap) => {
+        const list = snap.docs.map((d) => ({
+          id: d.id,
+          ...(d.data() as Omit<ChatMessage, 'id'>),
+        }));
+        setMessages(list);
+      },
+      (err) => {
+        handleFirestoreError(err, OperationType.LIST, `conversations/${activeConversationId}/messages`);
+      },
+    );
+
+    // Clear unread counter for current user in conversation member record
+    updateDoc(doc(db, 'conversations', activeConversationId, 'members', profile.uid), {
+      unreadCount: 0,
+    }).catch(() => undefined);
+
+    return unsub;
+  }, [activeConversationId, profile.uid]);
+
+  const filteredMessages = useMemo(() => {
+    const q = historySearch.trim().toLowerCase();
+    return messages.filter((m) => {
+      if (blockedUids.has(m.senderUid)) return false;
+      if (!q) return true;
+      return m.body.toLowerCase().includes(q) || m.senderName.toLowerCase().includes(q);
+    });
+  }, [messages, blockedUids, historySearch]);
+
+  const activeTypers = useMemo(() => {
+    if (!activeConversationId) return [];
+    return (typingByRoom[activeConversationId] ?? []).filter((u) => u.uid !== profile.uid);
+  }, [typingByRoom, activeConversationId, profile.uid]);
+
+  const handleDraftChange = (val: string) => {
+    setDraft(val);
+    if (!activeConversationId) return;
+    onEmitTyping(activeConversationId, Boolean(val.trim()));
+    if (typingTimerRef.current) clearTimeout(typingTimerRef.current);
+    typingTimerRef.current = setTimeout(() => {
+      onEmitTyping(activeConversationId, false);
+    }, 1800);
+  };
+
+  const handleAttachment = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    const base64Data = await new Promise<string>((resolve, reject) => {
+      reader.onload = () => resolve(String(reader.result));
+      reader.onerror = reject;
+      reader.readAsDataURL(file);
+    });
+    const res = await authFetch('/api/uploads', {
+      method: 'POST',
+      body: JSON.stringify({
+        base64Data,
+        mimeType: file.type,
+        fileName: file.name,
+      }),
+    });
+    const data = await res.json();
+    if (res.ok) {
+      setAttachmentUrl(data.url);
+      setAttachmentName(data.originalName);
+    } else {
+      setStatusFeedback(data.error || 'Erro ao enviar anexo.');
+    }
+  };
+
+  const handleSend = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!activeConversationId || (!draft.trim() && !attachmentUrl)) return;
+    const bodyText = draft.trim() || `Anexo: ${attachmentName}`;
+
+    const screenRes = await authFetch('/api/moderation/screen', {
+      method: 'POST',
+      body: JSON.stringify({ text: bodyText }),
+    });
+    const screen = await screenRes.json();
+    if (!screen.allowed) {
+      setStatusFeedback(screen.reasons?.[0] || 'Mensagem bloqueada pelas regras da plataforma.');
+      return;
+    }
+
+    const msgId = await sendChatMessage({
+      conversationId: activeConversationId,
+      senderUid: profile.uid,
+      senderName: profile.displayName,
+      body: bodyText,
+      replyToId: replyTo?.id,
+      replyToPreview: replyTo?.body,
+      attachmentUrl: attachmentUrl || undefined,
+      attachmentName: attachmentName || undefined,
+    });
+
+    onEmitMessage({
+      conversationId: activeConversationId,
+      messageId: msgId,
+      body: bodyText,
+      senderName: profile.displayName,
+      createdAt: new Date().toISOString(),
+    });
+    onEmitTyping(activeConversationId, false);
+
+    setDraft('');
+    setReplyTo(null);
+    setAttachmentUrl('');
+    setAttachmentName('');
+    setStatusFeedback(screen.emergencyGuidance ?? null);
+  };
+
+  const handleStartDirect = async (target: PublicProfile) => {
+    const convId = await createOrOpenDirectConversation({
+      myUid: profile.uid,
+      myName: profile.displayName,
+      otherUid: target.uid,
+      otherName: target.displayName,
+    });
+    onSelectConversation(convId);
+    setShowNewDmModal(false);
+  };
+
+  const handleBlockOther = async () => {
+    if (!activeConversation || activeConversation.type !== 'direct') return;
+    const otherUid = activeConversation.participantUids.find((id) => id !== profile.uid);
+    if (!otherUid) return;
+    const otherUser = directoryUsers.find((u) => u.uid === otherUid);
+    await blockUser(profile.uid, otherUid, otherUser?.displayName || 'Usuário');
+    setStatusFeedback('Usuário bloqueado. Mensagens desse usuário não aparecerão para você.');
+  };
+
+  const handleReportConversation = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!activeConversationId || reportText.trim().length < 3) return;
+    await createReport({
+      reporterUid: profile.uid,
+      targetType: 'message',
+      targetId: activeConversationId,
+      reason: reportText,
+    });
+    setShowReportModal(false);
+    setReportText('');
+    setStatusFeedback('Conversa denunciada para revisão humana da moderação.');
+  };
+
+  const otherParticipantOnline = useMemo(() => {
+    if (!activeConversation || activeConversation.type !== 'direct') return false;
+    const otherUid = activeConversation.participantUids.find((id) => id !== profile.uid);
+    return Boolean(otherUid && onlineUids.includes(otherUid));
+  }, [activeConversation, onlineUids, profile.uid]);
+
+  return (
+    <div className="bg-white dark:bg-[#141D1A] border border-[#DDE5E1] dark:border-[#24332D] rounded-2xl overflow-hidden grid grid-cols-1 lg:grid-cols-12 min-h-[620px]">
+      {/* Left Conversations List */}
+      <aside
+        className={`lg:col-span-4 border-b lg:border-b-0 lg:border-r border-[#DDE5E1] dark:border-[#24332D] flex flex-col ${
+          activeConversationId ? 'hidden lg:flex' : 'flex'
+        }`}
+      >
+        <div className="p-4 border-b border-[#DDE5E1] dark:border-[#24332D] flex items-center justify-between gap-2">
+          <div>
+            <h2 className="text-base font-semibold">Conversas</h2>
+            <p className="text-xs text-[#6B7B74] dark:text-[#84968F]">
+              {wsConnected ? 'Tempo real conectado' : 'Sincronização ativa'}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => setShowNewDmModal(true)}
+            className="min-h-[40px] px-3 py-1.5 rounded-xl bg-[#1E6B5C] hover:bg-[#175549] text-white text-xs font-medium inline-flex items-center gap-1.5 whitespace-nowrap"
+          >
+            <Plus className="w-4 h-4" />
+            Nova conversa
+          </button>
+        </div>
+
+        <div className="flex-1 overflow-y-auto divide-y divide-[#DDE5E1] dark:divide-[#24332D]">
+          {conversations.length === 0 ? (
+            <div className="p-6 text-center space-y-2">
+              <p className="text-sm font-medium">Nenhuma conversa aberta</p>
+              <p className="text-xs text-[#4A5A54] dark:text-[#A3B5AE]">
+                Inicie uma conversa privada com outro responsável ou abra o chat de um grupo de apoio.
+              </p>
+            </div>
+          ) : (
+            conversations.map((conv) => {
+              const selected = conv.id === activeConversationId;
+              const isOtherOnline =
+                conv.type === 'direct' &&
+                conv.participantUids.some((u) => u !== profile.uid && onlineUids.includes(u));
+              return (
+                <button
+                  key={conv.id}
+                  type="button"
+                  onClick={() => onSelectConversation(conv.id)}
+                  className={`w-full text-left p-4 transition-colors ${
+                    selected
+                      ? 'bg-[#EFF3F1] dark:bg-[#192420]'
+                      : 'hover:bg-[#F6F8F7] dark:hover:bg-[#0D1311]'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-sm font-semibold truncate">{conv.title}</span>
+                    <span className="text-[11px] text-[#6B7B74] dark:text-[#84968F] whitespace-nowrap">
+                      {conv.type === 'group' ? 'Grupo' : isOtherOnline ? 'Online' : 'Privada'}
+                    </span>
+                  </div>
+                  <p className="text-xs text-[#4A5A54] dark:text-[#A3B5AE] truncate mt-1">
+                    {conv.lastMessagePreview}
+                  </p>
+                </button>
+              );
+            })
+          )}
+        </div>
+      </aside>
+
+      {/* Right Active Thread */}
+      <section
+        className={`lg:col-span-8 flex flex-col ${
+          activeConversationId ? 'flex' : 'hidden lg:flex'
+        }`}
+      >
+        {!activeConversation ? (
+          <div className="flex-1 flex flex-col items-center justify-center p-8 text-center space-y-3">
+            <Users className="w-8 h-8 text-[#1E6B5C] dark:text-[#4DB69F]" />
+            <h3 className="text-lg font-semibold">Selecione uma conversa</h3>
+            <p className="text-sm text-[#4A5A54] dark:text-[#A3B5AE] max-w-md">
+              Todas as conversas privadas e de grupo são protegidas no servidor e acessíveis apenas aos participantes autorizados.
+            </p>
+          </div>
+        ) : (
+          <>
+            {/* Thread Header */}
+            <div className="p-4 border-b border-[#DDE5E1] dark:border-[#24332D] flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-3 min-w-0">
+                <button
+                  type="button"
+                  onClick={() => onSelectConversation(null)}
+                  className="lg:hidden min-h-[40px] px-3 rounded-xl border border-[#DDE5E1] dark:border-[#24332D] text-xs"
+                >
+                  Voltar
+                </button>
+                <div className="min-w-0">
+                  <h3 className="text-sm font-semibold truncate">{activeConversation.title}</h3>
+                  <p className="text-xs text-[#6B7B74] dark:text-[#84968F]">
+                    {activeConversation.type === 'group'
+                      ? 'Chat do grupo de apoio'
+                      : otherParticipantOnline
+                        ? 'Online agora'
+                        : 'Conversa privada protegida'}
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-2">
+                <div className="relative">
+                  <Search className="w-3.5 h-3.5 text-[#6B7B74] absolute left-2.5 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="search"
+                    value={historySearch}
+                    onChange={(e) => setHistorySearch(e.target.value)}
+                    placeholder="Buscar no histórico"
+                    className="min-h-[36px] pl-8 pr-3 py-1 rounded-lg bg-[#F6F8F7] dark:bg-[#0D1311] border border-[#DDE5E1] dark:border-[#24332D] text-xs w-40 sm:w-48"
+                  />
+                </div>
+                {activeConversation.type === 'direct' && (
+                  <button
+                    type="button"
+                    onClick={handleBlockOther}
+                    title="Bloquear participante"
+                    className="min-h-[36px] min-w-[36px] flex items-center justify-center rounded-lg border border-[#DDE5E1] dark:border-[#24332D] text-[#6B7B74] hover:text-red-600"
+                  >
+                    <Ban className="w-4 h-4" />
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setShowReportModal(true)}
+                  title="Denunciar conversa"
+                  className="min-h-[36px] min-w-[36px] flex items-center justify-center rounded-lg border border-[#DDE5E1] dark:border-[#24332D] text-[#6B7B74] hover:text-red-600"
+                >
+                  <Flag className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+
+            {statusFeedback && (
+              <div className="mx-4 mt-3 p-3 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-900 text-xs text-amber-800 dark:text-amber-300 flex items-start gap-2">
+                <ShieldAlert className="w-4 h-4 shrink-0 mt-0.5" />
+                <span>{statusFeedback}</span>
+              </div>
+            )}
+
+            {/* Messages List */}
+            <div className="flex-1 overflow-y-auto p-4 space-y-3 max-h-[420px]">
+              {filteredMessages.map((msg) => {
+                const isMine = msg.senderUid === profile.uid;
+                return (
+                  <div key={msg.id} className={`flex flex-col ${isMine ? 'items-end' : 'items-start'}`}>
+                    <div
+                      className={`max-w-[85%] sm:max-w-[75%] rounded-2xl px-4 py-2.5 space-y-1.5 ${
+                        isMine
+                          ? 'bg-[#1E6B5C] text-white'
+                          : 'bg-[#EFF3F1] dark:bg-[#192420] text-[#14201C] dark:text-[#EDF2EF]'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-4 text-[11px] opacity-80">
+                        <span className="font-semibold">{msg.senderName}</span>
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => setReplyTo(msg)}
+                            aria-label="Responder mensagem"
+                            className="hover:opacity-100 opacity-75"
+                          >
+                            <Reply className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              toggleMessageReaction(
+                                activeConversation.id,
+                                msg.id,
+                                msg.reactions ?? [],
+                                'acolher',
+                              )
+                            }
+                            aria-label="Reagir com acolhimento"
+                            className="hover:opacity-100 opacity-75"
+                          >
+                            <Smile className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      </div>
+
+                      {msg.replyToPreview && (
+                        <div className="text-xs px-2.5 py-1 rounded-lg bg-black/10 dark:bg-white/10 opacity-90 truncate">
+                          Em resposta a: {msg.replyToPreview}
+                        </div>
+                      )}
+
+                      <p className="text-sm leading-relaxed whitespace-pre-wrap">{msg.body}</p>
+
+                      {msg.attachmentUrl && (
+                        <ProtectedAttachment
+                          url={msg.attachmentUrl}
+                          name={msg.attachmentName}
+                          alt={msg.attachmentName || 'Anexo da mensagem'}
+                          compact
+                        />
+                      )}
+
+                      {msg.reactions && msg.reactions.length > 0 && (
+                        <div className="text-[11px] opacity-90 pt-0.5">
+                          Acolhimentos: {msg.reactions.length}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+
+              {activeTypers.length > 0 && (
+                <p className="text-xs text-[#6B7B74] dark:text-[#84968F] italic">
+                  {activeTypers.map((t) => t.displayName).join(', ')} está digitando...
+                </p>
+              )}
+            </div>
+
+            {/* Composer */}
+            <form
+              onSubmit={handleSend}
+              className="p-4 border-t border-[#DDE5E1] dark:border-[#24332D] space-y-2"
+            >
+              {replyTo && (
+                <div className="flex items-center justify-between px-3 py-1.5 rounded-lg bg-[#EFF3F1] dark:bg-[#192420] text-xs">
+                  <span className="truncate">Respondendo a {replyTo.senderName}: {replyTo.body}</span>
+                  <button type="button" onClick={() => setReplyTo(null)} className="underline ml-2">
+                    Cancelar
+                  </button>
+                </div>
+              )}
+              {attachmentName && (
+                <div className="flex items-center justify-between px-3 py-1.5 rounded-lg bg-[#EFF3F1] dark:bg-[#192420] text-xs">
+                  <span>Anexo pronto: {attachmentName}</span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAttachmentUrl('');
+                      setAttachmentName('');
+                    }}
+                    className="text-red-600"
+                  >
+                    Remover
+                  </button>
+                </div>
+              )}
+
+              <div className="flex items-center gap-2">
+                <label className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl border border-[#DDE5E1] dark:border-[#24332D] cursor-pointer hover:bg-[#EFF3F1] dark:hover:bg-[#192420]">
+                  <Paperclip className="w-4 h-4 text-[#4A5A54] dark:text-[#A3B5AE]" />
+                  <input
+                    type="file"
+                    accept="image/jpeg,image/png,image/webp,application/pdf"
+                    onChange={handleAttachment}
+                    className="sr-only"
+                  />
+                </label>
+                <input
+                  type="text"
+                  maxLength={2000}
+                  value={draft}
+                  onChange={(e) => handleDraftChange(e.target.value)}
+                  placeholder="Digite sua mensagem..."
+                  className="flex-1 min-h-[44px] px-3.5 py-2 rounded-xl bg-[#F6F8F7] dark:bg-[#0D1311] border border-[#DDE5E1] dark:border-[#24332D] text-sm"
+                />
+                <button
+                  type="submit"
+                  className="min-h-[44px] px-4 py-2 rounded-xl bg-[#1E6B5C] hover:bg-[#175549] text-white text-sm font-medium inline-flex items-center gap-1.5"
+                >
+                  <Send className="w-4 h-4" />
+                  <span className="hidden sm:inline">Enviar</span>
+                </button>
+              </div>
+            </form>
+          </>
+        )}
+      </section>
+
+      {/* New Direct Chat Modal */}
+      {showNewDmModal && (
+        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="max-w-md w-full bg-white dark:bg-[#141D1A] border border-[#DDE5E1] dark:border-[#24332D] rounded-2xl p-6 space-y-4">
+            <h3 className="text-lg font-semibold">Iniciar conversa privada</h3>
+            <div className="max-h-72 overflow-y-auto divide-y divide-[#DDE5E1] dark:divide-[#24332D]">
+              {directoryUsers
+                .filter((u) => u.uid !== profile.uid && !blockedUids.has(u.uid))
+                .map((u) => (
+                  <button
+                    key={u.uid}
+                    type="button"
+                    onClick={() => handleStartDirect(u)}
+                    className="w-full text-left py-3 px-2 hover:bg-[#F6F8F7] dark:hover:bg-[#0D1311] flex items-center justify-between"
+                  >
+                    <div>
+                      <p className="text-sm font-medium">{u.displayName}</p>
+                      {u.showCity && u.city && (
+                        <p className="text-xs text-[#6B7B74]">{u.city}{u.state ? `, ${u.state}` : ''}</p>
+                      )}
+                    </div>
+                    <span className="text-xs text-[#1E6B5C] dark:text-[#4DB69F] font-medium">
+                      Conversar
+                    </span>
+                  </button>
+                ))}
+            </div>
+            <div className="flex justify-end">
+              <button
+                type="button"
+                onClick={() => setShowNewDmModal(false)}
+                className="min-h-[40px] px-4 py-2 rounded-xl border border-[#DDE5E1] dark:border-[#24332D] text-sm"
+              >
+                Fechar
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {showReportModal && (
+        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
+          <form
+            onSubmit={handleReportConversation}
+            className="max-w-md w-full bg-white dark:bg-[#141D1A] border border-[#DDE5E1] dark:border-[#24332D] rounded-2xl p-6 space-y-4"
+          >
+            <h3 className="text-lg font-semibold">Denunciar conversa</h3>
+            <textarea
+              required
+              rows={3}
+              value={reportText}
+              onChange={(e) => setReportText(e.target.value)}
+              placeholder="Descreva o ocorrido para a equipe de moderação..."
+              className="w-full p-3 rounded-xl bg-[#F6F8F7] dark:bg-[#0D1311] border border-[#DDE5E1] dark:border-[#24332D] text-sm"
+            />
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setShowReportModal(false)}
+                className="min-h-[40px] px-4 py-2 rounded-xl border border-[#DDE5E1] dark:border-[#24332D] text-sm"
+              >
+                Cancelar
+              </button>
+              <button
+                type="submit"
+                className="min-h-[40px] px-4 py-2 rounded-xl bg-red-600 text-white text-sm font-medium"
+              >
+                Enviar denúncia
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+    </div>
+  );
+};

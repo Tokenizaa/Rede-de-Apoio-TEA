@@ -1,0 +1,431 @@
+import React, { useEffect, useState } from 'react';
+import { Download, Lock, Plus, Shield, Trash2, User } from 'lucide-react';
+import { authFetch, logOut } from '../lib/firebase';
+import {
+  addChildPrivateProfile,
+  deleteAllMyUserData,
+  deleteChildPrivateProfile,
+  listMyChildrenProfiles,
+  updatePrivatePreferences,
+  updatePublicProfile,
+} from '../services/firestoreService';
+import type { ChildPrivateProfile, PrivateProfile, PublicProfile, UserRole } from '../types/domain';
+
+interface ProfileAndLgpdViewProps {
+  publicProfile: PublicProfile;
+  privateProfile: PrivateProfile;
+  role: UserRole;
+  onPublicUpdated: (next: PublicProfile) => void;
+  onPrivateUpdated: (next: PrivateProfile) => void;
+}
+
+export const ProfileAndLgpdView: React.FC<ProfileAndLgpdViewProps> = ({
+  publicProfile,
+  privateProfile,
+  role,
+  onPublicUpdated,
+  onPrivateUpdated,
+}) => {
+  const [displayName, setDisplayName] = useState(publicProfile.displayName);
+  const [bio, setBio] = useState(publicProfile.bio ?? '');
+  const [city, setCity] = useState(publicProfile.city ?? '');
+  const [stateUf, setStateUf] = useState(publicProfile.state ?? '');
+  const [presenceVisible, setPresenceVisible] = useState(publicProfile.presenceVisible);
+  const [showCity, setShowCity] = useState(publicProfile.showCity);
+
+  const [notifyCommunity, setNotifyCommunity] = useState(privateProfile.notifyCommunity);
+  const [notifyMessages, setNotifyMessages] = useState(privateProfile.notifyMessages);
+  const [notifyEvents, setNotifyEvents] = useState(privateProfile.notifyEvents);
+
+  const [childrenList, setChildrenList] = useState<ChildPrivateProfile[]>([]);
+  const [childNickname, setChildNickname] = useState('');
+  const [childAgeRange, setChildAgeRange] = useState<ChildPrivateProfile['ageRange']>('0-5');
+  const [childComm, setChildComm] = useState('');
+  const [childFocus, setChildFocus] = useState('');
+  const [childSensory, setChildSensory] = useState('');
+
+  const [statusMsg, setStatusMsg] = useState<string | null>(null);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+
+  useEffect(() => {
+    listMyChildrenProfiles(publicProfile.uid).then(setChildrenList).catch(() => undefined);
+  }, [publicProfile.uid]);
+
+  const handleSaveProfile = async (e: React.FormEvent) => {
+    e.preventDefault();
+    await updatePublicProfile(publicProfile.uid, {
+      displayName: displayName.trim(),
+      bio: bio.trim(),
+      city: city.trim(),
+      state: stateUf.trim().toUpperCase(),
+      presenceVisible,
+      showCity,
+    });
+    await updatePrivatePreferences(publicProfile.uid, {
+      notifyCommunity,
+      notifyMessages,
+      notifyEvents,
+    });
+
+    onPublicUpdated({
+      ...publicProfile,
+      displayName: displayName.trim(),
+      bio: bio.trim(),
+      city: city.trim(),
+      state: stateUf.trim().toUpperCase(),
+      presenceVisible,
+      showCity,
+    });
+    onPrivateUpdated({
+      ...privateProfile,
+      notifyCommunity,
+      notifyMessages,
+      notifyEvents,
+    });
+    setStatusMsg('Preferências e perfil atualizados com segurança.');
+  };
+
+  const handleAddChild = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!childNickname.trim()) return;
+    await addChildPrivateProfile(publicProfile.uid, {
+      nickname: childNickname,
+      ageRange: childAgeRange,
+      communicationStyle: childComm,
+      supportFocus: childFocus,
+      sensoryNotes: childSensory,
+    });
+    setChildNickname('');
+    setChildComm('');
+    setChildFocus('');
+    setChildSensory('');
+    setChildrenList(await listMyChildrenProfiles(publicProfile.uid));
+  };
+
+  const handleExportData = async () => {
+    const res = await authFetch('/api/lgpd/export', {
+      method: 'POST',
+      body: JSON.stringify({
+        publicProfile,
+        privateProfile,
+        childrenPrivateProfiles: childrenList,
+        role,
+      }),
+    });
+    const data = await res.json();
+    const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `rede-apoio-tea-dados-${publicProfile.uid.slice(0, 8)}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+    setStatusMsg('Arquivo JSON com seus dados exportado com sucesso.');
+  };
+
+  const handleDeleteAccount = async () => {
+    await deleteAllMyUserData(publicProfile.uid);
+    await logOut();
+  };
+
+  return (
+    <div className="space-y-6">
+      <div>
+        <h2 className="text-xl font-semibold">Meu perfil, privacidade e LGPD</h2>
+        <p className="text-sm text-[#4A5A54] dark:text-[#A3B5AE]">
+          Perfil de acesso atual: {role} · E-mail verificado: {privateProfile.email}
+        </p>
+      </div>
+
+      {statusMsg && (
+        <div className="p-3 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-900 text-xs text-emerald-700 dark:text-emerald-300">
+          {statusMsg}
+        </div>
+      )}
+
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+        {/* Public Caregiver Profile & Privacy Controls */}
+        <form
+          onSubmit={handleSaveProfile}
+          className="lg:col-span-7 bg-white dark:bg-[#141D1A] border border-[#DDE5E1] dark:border-[#24332D] rounded-2xl p-6 space-y-4"
+        >
+          <div className="flex items-center gap-3">
+            <img
+              src={publicProfile.avatarUrl || '/src/assets/images/avatar_community_host_1796960603004.jpg'}
+              alt={publicProfile.displayName}
+              referrerPolicy="no-referrer"
+              onError={(e) => {
+                e.currentTarget.src = '/src/assets/images/avatar_community_host_1796960603004.jpg';
+              }}
+              className="w-14 h-14 rounded-full object-cover border border-[#DDE5E1] dark:border-[#24332D]"
+            />
+            <div>
+              <h3 className="text-base font-semibold flex items-center gap-2">
+                <User className="w-4 h-4 text-[#1E6B5C] dark:text-[#4DB69F]" />
+                Perfil comunitário (público apenas para membros)
+              </h3>
+              <p className="text-xs text-[#6B7B74] dark:text-[#84968F]">
+                Seu e-mail e registros da criança nunca aparecem neste perfil.
+              </p>
+            </div>
+          </div>
+
+          <div>
+            <label className="block text-xs font-medium mb-1">Nome de exibição</label>
+            <input
+              type="text"
+              required
+              minLength={2}
+              maxLength={80}
+              value={displayName}
+              onChange={(e) => setDisplayName(e.target.value)}
+              className="w-full min-h-[42px] px-3.5 py-2 rounded-xl bg-[#F6F8F7] dark:bg-[#0D1311] border border-[#DDE5E1] dark:border-[#24332D] text-sm"
+            />
+          </div>
+
+          <div>
+            <label className="block text-xs font-medium mb-1">Apresentação breve (opcional)</label>
+            <textarea
+              rows={3}
+              maxLength={400}
+              value={bio}
+              onChange={(e) => setBio(e.target.value)}
+              placeholder="Conte apenas o que se sentir confortável em compartilhar..."
+              className="w-full p-3 rounded-xl bg-[#F6F8F7] dark:bg-[#0D1311] border border-[#DDE5E1] dark:border-[#24332D] text-sm"
+            />
+          </div>
+
+          <div className="grid grid-cols-3 gap-3">
+            <div className="col-span-2">
+              <label className="block text-xs font-medium mb-1">Cidade (opcional)</label>
+              <input
+                type="text"
+                maxLength={80}
+                value={city}
+                onChange={(e) => setCity(e.target.value)}
+                className="w-full min-h-[42px] px-3.5 py-2 rounded-xl bg-[#F6F8F7] dark:bg-[#0D1311] border border-[#DDE5E1] dark:border-[#24332D] text-sm"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-medium mb-1">UF</label>
+              <input
+                type="text"
+                maxLength={2}
+                value={stateUf}
+                onChange={(e) => setStateUf(e.target.value)}
+                className="w-full min-h-[42px] px-3.5 py-2 rounded-xl bg-[#F6F8F7] dark:bg-[#0D1311] border border-[#DDE5E1] dark:border-[#24332D] text-sm uppercase"
+              />
+            </div>
+          </div>
+
+          <div className="pt-3 border-t border-[#DDE5E1] dark:border-[#24332D] space-y-2.5 text-xs">
+            <label className="flex items-center gap-2.5 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={presenceVisible}
+                onChange={(e) => setPresenceVisible(e.target.checked)}
+              />
+              <span>Exibir quando estou online no chat em tempo real</span>
+            </label>
+            <label className="flex items-center gap-2.5 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={showCity}
+                onChange={(e) => setShowCity(e.target.checked)}
+              />
+              <span>Exibir cidade/UF no diretório de famílias</span>
+            </label>
+            <label className="flex items-center gap-2.5 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={notifyCommunity}
+                onChange={(e) => setNotifyCommunity(e.target.checked)}
+              />
+              <span>Receber notificações de respostas na comunidade</span>
+            </label>
+            <label className="flex items-center gap-2.5 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={notifyMessages}
+                onChange={(e) => setNotifyMessages(e.target.checked)}
+              />
+              <span>Receber avisos de novas mensagens no chat</span>
+            </label>
+            <label className="flex items-center gap-2.5 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={notifyEvents}
+                onChange={(e) => setNotifyEvents(e.target.checked)}
+              />
+              <span>Receber lembretes de eventos inscritos</span>
+            </label>
+          </div>
+
+          <button
+            type="submit"
+            className="min-h-[44px] px-5 py-2 rounded-xl bg-[#1E6B5C] hover:bg-[#175549] text-white text-sm font-medium"
+          >
+            Salvar alterações
+          </button>
+        </form>
+
+        {/* Private Child Context + LGPD Actions */}
+        <div className="lg:col-span-5 space-y-5">
+          <div className="bg-white dark:bg-[#141D1A] border border-[#DDE5E1] dark:border-[#24332D] rounded-2xl p-5 space-y-4">
+            <div className="space-y-1">
+              <h3 className="text-base font-semibold flex items-center gap-2">
+                <Lock className="w-4 h-4 text-[#1E6B5C] dark:text-[#4DB69F]" />
+                Caderno privado da família (opcional)
+              </h3>
+              <p className="text-xs text-[#4A5A54] dark:text-[#A3B5AE]">
+                Visível exclusivamente para você no banco de dados. Nunca exibido em grupos, perfis públicos ou enviado a serviços de IA.
+              </p>
+            </div>
+
+            {childrenList.map((child) => (
+              <div
+                key={child.id}
+                className="p-3 rounded-xl bg-[#F6F8F7] dark:bg-[#0D1311] border border-[#DDE5E1] dark:border-[#24332D] flex items-start justify-between gap-2 text-xs"
+              >
+                <div className="space-y-0.5">
+                  <p className="font-semibold">
+                    {child.nickname} · Faixa {child.ageRange} anos
+                  </p>
+                  {child.communicationStyle && <p>Comunicação: {child.communicationStyle}</p>}
+                  {child.supportFocus && <p>Anotação: {child.supportFocus}</p>}
+                  {child.sensoryNotes && <p>Sensorial: {child.sensoryNotes}</p>}
+                </div>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    await deleteChildPrivateProfile(child.id);
+                    setChildrenList((prev) => prev.filter((c) => c.id !== child.id));
+                  }}
+                  aria-label="Excluir registro privado"
+                  className="text-red-600 p-1"
+                >
+                  <Trash2 className="w-4 h-4" />
+                </button>
+              </div>
+            ))}
+
+            <form onSubmit={handleAddChild} className="space-y-2.5 pt-2 border-t border-[#DDE5E1] dark:border-[#24332D]">
+              <div className="grid grid-cols-3 gap-2">
+                <input
+                  type="text"
+                  maxLength={60}
+                  value={childNickname}
+                  onChange={(e) => setChildNickname(e.target.value)}
+                  placeholder="Apelido ou inicial"
+                  className="col-span-2 min-h-[40px] px-3 py-1.5 rounded-xl bg-[#F6F8F7] dark:bg-[#0D1311] border border-[#DDE5E1] dark:border-[#24332D] text-xs"
+                />
+                <select
+                  value={childAgeRange}
+                  onChange={(e) => setChildAgeRange(e.target.value as ChildPrivateProfile['ageRange'])}
+                  className="min-h-[40px] px-2 py-1.5 rounded-xl bg-[#F6F8F7] dark:bg-[#0D1311] border border-[#DDE5E1] dark:border-[#24332D] text-xs"
+                >
+                  <option value="0-5">0-5 anos</option>
+                  <option value="6-12">6-12 anos</option>
+                  <option value="13-17">13-17 anos</option>
+                  <option value="18+">18+ anos</option>
+                </select>
+              </div>
+              <input
+                type="text"
+                maxLength={120}
+                value={childComm}
+                onChange={(e) => setChildComm(e.target.value)}
+                placeholder="Forma de comunicação (ex.: verbal, CAA, gestos)"
+                className="w-full min-h-[40px] px-3 py-1.5 rounded-xl bg-[#F6F8F7] dark:bg-[#0D1311] border border-[#DDE5E1] dark:border-[#24332D] text-xs"
+              />
+              <input
+                type="text"
+                maxLength={300}
+                value={childFocus}
+                onChange={(e) => setChildFocus(e.target.value)}
+                placeholder="Anotação privada de conforto ou rotina (opcional)"
+                className="w-full min-h-[40px] px-3 py-1.5 rounded-xl bg-[#F6F8F7] dark:bg-[#0D1311] border border-[#DDE5E1] dark:border-[#24332D] text-xs"
+              />
+              <input
+                type="text"
+                maxLength={400}
+                value={childSensory}
+                onChange={(e) => setChildSensory(e.target.value)}
+                placeholder="Preferências ou sensibilidades sensoriais (opcional)"
+                className="w-full min-h-[40px] px-3 py-1.5 rounded-xl bg-[#F6F8F7] dark:bg-[#0D1311] border border-[#DDE5E1] dark:border-[#24332D] text-xs"
+              />
+              <button
+                type="submit"
+                className="min-h-[38px] px-3.5 py-1.5 rounded-xl border border-[#DDE5E1] dark:border-[#24332D] text-xs font-medium inline-flex items-center gap-1.5 hover:bg-[#EFF3F1] dark:hover:bg-[#192420]"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                Adicionar anotação privada
+              </button>
+            </form>
+          </div>
+
+          <div className="bg-white dark:bg-[#141D1A] border border-[#DDE5E1] dark:border-[#24332D] rounded-2xl p-5 space-y-3">
+            <h3 className="text-base font-semibold flex items-center gap-2">
+              <Shield className="w-4 h-4 text-[#1E6B5C] dark:text-[#4DB69F]" />
+              Direitos LGPD e Sessão
+            </h3>
+            <p className="text-xs text-[#4A5A54] dark:text-[#A3B5AE]">
+              Consentimento registrado na versão {privateProfile.lgpdConsentVersion}. Você tem controle total sobre seus dados.
+            </p>
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={handleExportData}
+                className="min-h-[40px] px-4 py-2 rounded-xl border border-[#DDE5E1] dark:border-[#24332D] text-xs font-medium inline-flex items-center gap-1.5 hover:bg-[#EFF3F1] dark:hover:bg-[#192420]"
+              >
+                <Download className="w-4 h-4" />
+                Exportar meus dados (JSON)
+              </button>
+              <button
+                type="button"
+                onClick={() => logOut()}
+                className="min-h-[40px] px-4 py-2 rounded-xl border border-[#DDE5E1] dark:border-[#24332D] text-xs font-medium hover:bg-[#EFF3F1] dark:hover:bg-[#192420]"
+              >
+                Encerrar sessão
+              </button>
+            </div>
+
+            <div className="pt-3 border-t border-[#DDE5E1] dark:border-[#24332D]">
+              {!confirmDelete ? (
+                <button
+                  type="button"
+                  onClick={() => setConfirmDelete(true)}
+                  className="text-xs font-medium text-red-600 dark:text-red-400 hover:underline"
+                >
+                  Excluir minha conta e apagar meus registros
+                </button>
+              ) : (
+                <div className="space-y-2 p-3 rounded-xl bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900">
+                  <p className="text-xs text-red-700 dark:text-red-300">
+                    Esta ação remove seu perfil público, privado, anotações da família, favoritos e conversas com a IA permanentemente.
+                  </p>
+                  <div className="flex gap-2">
+                    <button
+                      type="button"
+                      onClick={handleDeleteAccount}
+                      className="min-h-[36px] px-3 py-1.5 rounded-lg bg-red-600 text-white text-xs font-medium"
+                    >
+                      Confirmar exclusão definitiva
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setConfirmDelete(false)}
+                      className="min-h-[36px] px-3 py-1.5 rounded-lg border border-[#DDE5E1] dark:border-[#24332D] text-xs"
+                    >
+                      Cancelar
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+};
