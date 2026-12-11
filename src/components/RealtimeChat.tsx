@@ -379,14 +379,13 @@ export const RealtimeChat: React.FC<RealtimeChatProps> = ({
                   <div className="flex items-center gap-3">
                     <div className="w-12 h-12 shrink-0 rounded-full bg-[#dfe8e5] dark:bg-[#35464f] text-[#31594f] dark:text-[#d7e5df] flex items-center justify-center text-base font-semibold">{conv.title.trim().charAt(0).toUpperCase()}</div>
                     <div className="min-w-0 flex-1">
-                    <div className="flex items-center justify-between gap-2">
-                    <span className="text-sm font-semibold truncate text-[#111b21] dark:text-[#e9edef]">{conv.title}</span>
-                    <span className="text-[11px] text-[#6B7B74] dark:text-[#84968F] whitespace-nowrap">
-                      {conv.type === 'group' ? 'Grupo' : isOtherOnline ? 'Online' : 'Privada'}
-                    </span>
-                  </div>
-                    </div>
-                    <p className="text-xs text-[#667781] dark:text-[#8696a0] truncate mt-1">{conv.lastMessagePreview || (conv.type === "group" ? "Grupo de apoio" : "Inicie uma conversa")}</p>
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-sm font-semibold truncate text-[#111b21] dark:text-[#e9edef]">{conv.title}</span>
+                        <span className="text-[11px] text-[#6B7B74] dark:text-[#84968F] whitespace-nowrap">
+                          {conv.type === 'group' ? 'Grupo' : isOtherOnline ? 'Online' : 'Privada'}
+                        </span>
+                      </div>
+                      <p className="text-xs text-[#667781] dark:text-[#8696a0] truncate mt-1">{conv.lastMessagePreview || (conv.type === "group" ? "Grupo de apoio" : "Inicie uma conversa")}</p>
                     </div>
                   </div>
                 </button>
