@@ -103,6 +103,7 @@ export const AIAssistantView: React.FC<AIAssistantViewProps> = ({ profile, onNav
       setMessages([]);
       return;
     }
+    setMessages([]);
     const q = query(
       collection(db, 'ai_conversations', activeThreadId, 'messages'),
       orderBy('createdAt', 'asc'),
@@ -158,19 +159,15 @@ export const AIAssistantView: React.FC<AIAssistantViewProps> = ({ profile, onNav
             method: 'POST',
             body: JSON.stringify(customEndpoint),
           })
-        : selectedAgentId
-          ? await authFetch('/api/ai/group-chat', {
-              method: 'POST',
-              body: JSON.stringify({ message: clean, agentId: selectedAgentId }),
-            })
-          : await authFetch('/api/ai/chat', {
-              method: 'POST',
-              body: JSON.stringify({
-                message: clean,
-                history: historyPayload,
-                taskKind: deepAnalysis ? 'complex_analysis' : 'general',
-              }),
-            });
+        : await authFetch('/api/ai/chat', {
+            method: 'POST',
+            body: JSON.stringify({
+              message: clean,
+              history: historyPayload,
+              taskKind: deepAnalysis ? 'complex_analysis' : 'general',
+              ...(selectedAgentId ? { agentId: selectedAgentId } : {}),
+            }),
+          });
 
       const data = await res.json();
       if (!res.ok) {
