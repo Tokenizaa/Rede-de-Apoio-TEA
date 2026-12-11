@@ -41,7 +41,7 @@ import {
   inferSpecialistIdFromTitle,
   SPECIALIST_AGENT_CATALOG,
 } from '../constants/agents';
-import { authFetch, db, handleFirestoreError, OperationType } from '../lib/firebase';
+import { authFetch, db, handleFirestoreError, OperationType, readApiResponse } from '../lib/firebase';
 import {
   blockUser,
   createAIConversation,
@@ -497,7 +497,7 @@ export const RealtimeChat: React.FC<RealtimeChatProps> = ({
         fileName: file.name,
       }),
     });
-    const data = await res.json();
+    const data = await readApiResponse<{ url?: string; originalName?: string; error?: string }>(res);
     if (res.ok) {
       setAttachmentUrl(data.url);
       setAttachmentName(data.originalName);
@@ -515,7 +515,7 @@ export const RealtimeChat: React.FC<RealtimeChatProps> = ({
       method: 'POST',
       body: JSON.stringify({ text: bodyText }),
     });
-    const screen = await screenRes.json();
+    let screen: { allowed?: boolean; reasons?: string[]; emergencyGuidance?: string };\n    try {\n      screen = await readApiResponse(screenRes);\n    } catch (error) {\n      setStatusFeedback(error instanceof Error ? error.message : 'Não foi possível verificar a mensagem no servidor.');\n      return;\n    }\n    if (!screenRes.ok) {\n      setStatusFeedback('Não foi possível verificar a mensagem. Tente novamente.');\n      return;\n    }
     if (!screen.allowed) {
       setStatusFeedback(screen.reasons?.[0] || 'Mensagem bloqueada pelas regras da plataforma.');
       return;
@@ -546,7 +546,7 @@ export const RealtimeChat: React.FC<RealtimeChatProps> = ({
           method: 'POST',
           body: JSON.stringify({ message: bodyText, agentId: selectedAgentId }),
         });
-        const data = await agentResponse.json();
+        const data = await readApiResponse<{ error?: string; answer?: string; citations?: Array<{ title?: string; sourceName?: string }>; respondingAgent?: { id?: string }; emergencyGuidance?: string; fallbackUsed?: boolean }>(agentResponse);
         if (!agentResponse.ok) {
           setStatusFeedback(data.error || 'O agente não conseguiu responder agora. Sua mensagem já foi enviada ao grupo.');
           return;
