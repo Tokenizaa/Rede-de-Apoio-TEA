@@ -412,45 +412,61 @@ export const RealtimeChat: React.FC<RealtimeChatProps> = ({
               </p>
             </div>
           ) : (
-            filteredConversations.map((conv) => {
-              const selected = conv.id === activeConversationId;
-              const isOtherOnline =
-                conv.type === 'direct' &&
-                conv.participantUids.some((u) => u !== profile.uid && onlineUids.includes(u));
+            filteredConversations.map(({ kind, item }) => {
+              const isAI = kind === 'ai';
+              const conv = isAI ? null : item as Conversation;
+              const aiThread = isAI ? item as AIConversation : null;
+              const selected = isAI
+                ? showAssistant && aiThread?.id === activeAIThreadId
+                : !showAssistant && conv?.id === activeConversationId;
+              const isOtherOnline = Boolean(conv && conv.type === 'direct'
+                && conv.participantUids.some((u) => u !== profile.uid && onlineUids.includes(u)));
+              const title = isAI ? aiThread!.title : conv!.title;
+              const preview = isAI ? 'Conversa com assistente ou agente especialista' : (conv!.lastMessagePreview || (conv!.type === 'group' ? 'Grupo de apoio' : 'Inicie uma conversa'));
               return (
                 <button
-                  key={conv.id}
+                  key={isAI ? `ai:${aiThread!.id}` : conv!.id}
                   type="button"
-                  onClick={() => onSelectConversation(conv.id)}
+                  onClick={() => {
+                    if (isAI) {
+                      setActiveAIThreadId(aiThread!.id);
+                      setShowAssistant(true);
+                      setSelectedAgentId('');
+                      onSelectConversation(null);
+                    } else {
+                      setShowAssistant(false);
+                      setActiveAIThreadId(null);
+                      onSelectConversation(conv!.id);
+                    }
+                  }}
                   className={`w-full text-left px-3 py-3 transition-colors border-b border-[#f0f2f5] dark:border-[#202c33] ${
-                    selected
-                      ? 'bg-[#f0f2f5] dark:bg-[#2a3942]'
-                      : 'hover:bg-[#f5f6f6] dark:hover:bg-[#202c33]'
+                    selected ? 'bg-[#f0f2f5] dark:bg-[#2a3942]' : 'hover:bg-[#f5f6f6] dark:hover:bg-[#202c33]'
                   }`}
                 >
                   <div className="flex items-center gap-3">
-                    <div className="w-12 h-12 shrink-0 rounded-full bg-[#dfe8e5] dark:bg-[#35464f] text-[#31594f] dark:text-[#d7e5df] flex items-center justify-center text-base font-semibold">{conv.title.trim().charAt(0).toUpperCase()}</div>
+                    <div className={`w-12 h-12 shrink-0 rounded-full flex items-center justify-center text-base font-semibold ${isAI ? 'bg-[#F0EDFF] dark:bg-[#211D35] text-[#7562C7]' : 'bg-[#dfe8e5] dark:bg-[#35464f] text-[#31594f] dark:text-[#d7e5df]'}`}>
+                      {isAI ? '✦' : title.trim().charAt(0).toUpperCase()}
+                    </div>
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center justify-between gap-2">
-                        <span className="text-sm font-semibold truncate text-[#111b21] dark:text-[#e9edef]">{conv.title}</span>
-                        <span className="text-[11px] text-[#6B7B74] dark:text-[#84968F] whitespace-nowrap">
-                          {conv.type === 'group' ? 'Grupo' : isOtherOnline ? 'Online' : 'Privada'}
+                        <span className="text-sm font-semibold truncate text-[#111b21] dark:text-[#e9edef]">{title}</span>
+                        <span className="text-[11px] text-[#6B7B74] dark:text-[#8496a0] whitespace-nowrap">
+                          {isAI ? 'IA' : conv!.type === 'group' ? 'Grupo' : isOtherOnline ? 'Online' : 'Privada'}
                         </span>
                       </div>
-                      <p className="text-xs text-[#667781] dark:text-[#8696a0] truncate mt-1">{conv.lastMessagePreview || (conv.type === "group" ? "Grupo de apoio" : "Inicie uma conversa")}</p>
+                      <p className="text-xs text-[#667781] dark:text-[#8696a0] truncate mt-1">{preview}</p>
                     </div>
                   </div>
                 </button>
               );
-            })
-          )}
+            })          )}
         </div>
       </aside>
 
       {/* Right Active Thread */}
       <section
         className={`flex flex-col min-h-0 bg-[#efeae2] dark:bg-[#0b141a] ${
-          activeConversationId ? 'flex' : 'hidden lg:flex'
+          activeConversationId || showAssistant ? 'flex' : 'hidden lg:flex'
         }`}
       >
         {showAssistant ? (
@@ -468,6 +484,9 @@ export const RealtimeChat: React.FC<RealtimeChatProps> = ({
             <AIAssistantView
               profile={profile}
               initialAgentId={selectedAgentId}
+              embedded
+              activeThreadId={activeAIThreadId}
+              onActiveThreadChange={setActiveAIThreadId}
               onNavigate={(tab) => {
                 if (tab === 'chat') setShowAssistant(false);
                 else onNavigate(tab);
