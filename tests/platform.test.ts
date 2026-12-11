@@ -529,3 +529,66 @@ test('Chat em grupo: regras restringem respostas de agentes a salas de grupo e I
   assert.match(rules, /data\.agentId in \['helena', 'direitos-legislacao'/);
   assert.match(rules, /!\('agentId' in incoming\(\)\) \|\| get\([\s\S]*?\.data\.type == 'group'/);
 });
+
+test('Agentes especialistas: todos os 11 IDs (Helena, orientacao-geral e 10 especialistas) preservam identidade explícita', async () => {
+  const provider = new AIProviderService({
+    apiKey: 'nvapi-test-key',
+    config: { maxRetries: 0 },
+    fetchImpl: async (_url, init) => {
+      const payload = JSON.parse(String(init?.body)) as { model: string };
+      return makeJsonResponse(200, {
+        model: payload.model,
+        choices: [{ message: { content: 'Orientação acolhedora e objetiva.' } }],
+        usage: { prompt_tokens: 15, completion_tokens: 15 },
+      });
+    },
+  });
+  const assistant = new AIAssistantService(provider, new RagEngine());
+
+  for (const agent of SPECIALIST_AGENTS) {
+    const reply = await assistant.chat({
+      userMessage: 'Preciso de orientação sobre este tema.',
+      requestedAgentId: agent.id,
+    });
+    assert.equal(reply.respondingAgent.id, agent.id);
+    assert.equal(reply.respondingAgent.name, agent.name);
+  }
+
+  for (const generalId of ['helena', 'orientacao-geral']) {
+    const reply = await assistant.chat({
+      userMessage: 'Olá Helena, por onde começar?',
+      requestedAgentId: generalId,
+    });
+    assert.equal(reply.respondingAgent.id, 'helena');
+    assert.equal(reply.respondingAgent.name, 'Helena');
+  }
+});
+
+test('Integridade Firestore, unificação do chat sem WebSocket/aba separada e artefatos PWA', () => {
+  const serviceText = fs.readFileSync(path.resolve(process.cwd(), 'src/services/firestoreService.ts'), 'utf-8');
+  const appendSection = serviceText.slice(serviceText.indexOf('export async function appendAIMessage'));
+  const appendFnBody = appendSection.slice(0, appendSection.indexOf('export async function deleteAIConversation'));
+  assert.doesNotMatch(appendFnBody, /specialistsUsed/);
+
+  const appText = fs.readFileSync(path.resolve(process.cwd(), 'src/App.tsx'), 'utf-8');
+  const domainText = fs.readFileSync(path.resolve(process.cwd(), 'src/types/domain.ts'), 'utf-8');
+  const activeTabSection = domainText.slice(domainText.indexOf('export type ActiveTab'));
+  assert.doesNotMatch(appText, /useRealtimeSocket|'assistant'/);
+  assert.doesNotMatch(activeTabSection, /'assistant'/);
+  assert.equal(fs.existsSync(path.resolve(process.cwd(), 'src/hooks/useRealtimeSocket.ts')), false);
+
+  const viteText = fs.readFileSync(path.resolve(process.cwd(), 'vite.config.ts'), 'utf-8');
+  assert.match(viteText, /VitePWA/);
+  for (const asset of [
+    'public/icon.svg',
+    'public/pwa-192x192.png',
+    'public/pwa-512x512.png',
+    'public/pwa-maskable-512x512.png',
+    'public/apple-touch-icon.png',
+    'src/components/PWAInstallNotice.tsx',
+    'src/hooks/usePWAInstall.ts',
+  ]) {
+    assert.ok(fs.existsSync(path.resolve(process.cwd(), asset)), `Artefato PWA ausente: ${asset}`);
+  }
+});
+

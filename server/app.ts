@@ -127,8 +127,12 @@ export function createApp() {
     }
 
     const requestedAgentId = typeof agentId === 'string' && agentId.trim() ? agentId.trim() : undefined;
-    if (requestedAgentId && requestedAgentId !== 'helena'
-      && !SPECIALIST_AGENTS.some((agent) => agent.id === requestedAgentId)) {
+    if (
+      requestedAgentId
+      && requestedAgentId !== 'helena'
+      && requestedAgentId !== 'orientacao-geral'
+      && !SPECIALIST_AGENTS.some((agent) => agent.id === requestedAgentId)
+    ) {
       res.status(400).json({ error: 'Agente especialista não reconhecido.' });
       return;
     }
@@ -175,8 +179,9 @@ export function createApp() {
       return;
     }
 
-    const requestedAgentId = typeof agentId === 'string' ? agentId : 'helena';
+    const requestedAgentId = typeof agentId === 'string' && agentId.trim() ? agentId.trim() : 'helena';
     const isKnownAgent = requestedAgentId === 'helena'
+      || requestedAgentId === 'orientacao-geral'
       || SPECIALIST_AGENTS.some((agent) => agent.id === requestedAgentId);
     if (!isKnownAgent) {
       res.status(400).json({ error: 'Agente não reconhecido.' });

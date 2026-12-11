@@ -15,18 +15,23 @@ import {
   X,
 } from 'lucide-react';
 import { onAuthStateChanged, type User as FirebaseUser } from 'firebase/auth';
-import { collection, limit, onSnapshot, orderBy, query, where } from 'firebase/firestore';
+import { collection, limit, onSnapshot, query, where } from 'firebase/firestore';
 import { AdminPanelView } from './components/AdminPanelView';
 import { AuthScreen } from './components/AuthScreen';
 import { CommunityFeed } from './components/CommunityFeed';
 import { EventsView } from './components/EventsView';
 import { KnowledgeLibrary } from './components/KnowledgeLibrary';
 import { OnboardingBanner } from './components/OnboardingBanner';
+import {
+  OfflineIndicator,
+  PWAInstallBanner,
+  PWAInstallButton,
+} from './components/PWAInstallNotice';
 import { ProfessionalsDirectory } from './components/ProfessionalsDirectory';
 import { ProfileAndLgpdView } from './components/ProfileAndLgpdView';
 import { RealtimeChat } from './components/RealtimeChat';
 import { SupportGroups } from './components/SupportGroups';
-import { useRealtimeSocket } from './hooks/useRealtimeSocket';
+import { useRealtimeSync } from './hooks/useRealtimeSync';
 import {
   auth,
   db,
@@ -40,7 +45,6 @@ import {
   getUserLikedPostIds,
   listPublicProfiles,
   markNotificationRead,
-  seedInitialPlatformExamples,
 } from './services/firestoreService';
 import type {
   ActiveTab,
@@ -58,7 +62,7 @@ import type {
 
 const TAB_TITLES: Record<ActiveTab, string> = {
   community: 'Comunidade',
-  chat: 'Mensagens em tempo real',
+  chat: 'Mensagens',
   groups: 'Grupos de apoio',
   library: 'Biblioteca confiável',
   professionals: 'Diretório de profissionais',
@@ -318,14 +322,9 @@ export default function App() {
       unsubEvents();
       unsubNotifs();
     };
-  }, [authReady, isVerifiedUser, firebaseUser, publicProfile?.uid]);
+  }, [authReady, isVerifiedUser, firebaseUser, publicProfile]);
 
-  const socket = useRealtimeSocket({
-    enabled: Boolean(isVerifiedUser && publicProfile),
-    displayName: publicProfile?.displayName || 'Responsável',
-    presenceVisible: publicProfile?.presenceVisible ?? true,
-    activeConversationId,
-  });
+  const realtimeSync = useRealtimeSync(Boolean(isVerifiedUser && publicProfile));
 
   const unreadNotifCount = useMemo(
     () => notifications.filter((n) => !n.read).length,
@@ -368,15 +367,15 @@ export default function App() {
   }
 
   const navItems: Array<{ id: ActiveTab; label: string; icon: React.ReactNode }> = [
-    { id: 'community', label: 'Comunidade', icon: <Compass className="w-4 h-4" /> },
-    { id: 'chat', label: 'Mensagens', icon: <MessageSquare className="w-4 h-4" /> },
-    { id: 'groups', label: 'Grupos de apoio', icon: <Users className="w-4 h-4" /> },
-    { id: 'library', label: 'Biblioteca', icon: <BookOpen className="w-4 h-4" /> },
-    { id: 'professionals', label: 'Profissionais', icon: <Stethoscope className="w-4 h-4" /> },
-    { id: 'events', label: 'Eventos', icon: <Calendar className="w-4 h-4" /> },
-    { id: 'profile', label: 'Perfil e LGPD', icon: <User className="w-4 h-4" /> },
+    { id: 'community', label: 'Comunidade', icon: <Compass className="w-5 h-5" /> },
+    { id: 'chat', label: 'Mensagens', icon: <MessageSquare className="w-5 h-5" /> },
+    { id: 'groups', label: 'Grupos de apoio', icon: <Users className="w-5 h-5" /> },
+    { id: 'library', label: 'Biblioteca', icon: <BookOpen className="w-5 h-5" /> },
+    { id: 'professionals', label: 'Profissionais', icon: <Stethoscope className="w-5 h-5" /> },
+    { id: 'events', label: 'Eventos', icon: <Calendar className="w-5 h-5" /> },
+    { id: 'profile', label: 'Perfil e LGPD', icon: <User className="w-5 h-5" /> },
     ...(isModOrAdmin
-      ? [{ id: 'admin' as ActiveTab, label: 'Administração', icon: <Shield className="w-4 h-4" /> }]
+      ? [{ id: 'admin' as ActiveTab, label: 'Administração', icon: <Shield className="w-5 h-5" /> }]
       : []),
   ];
 
@@ -387,40 +386,78 @@ export default function App() {
 
   return (
     <div className="min-h-screen bg-[#F6F8F7] dark:bg-[#0D1311] text-[#14201C] dark:text-[#EDF2EF] flex">
-      {/* Desktop Sidebar */}
-      <aside className="hidden lg:flex lg:w-64 lg:flex-col lg:fixed lg:inset-y-0 bg-white dark:bg-[#141D1A] border-r border-[#DDE5E1] dark:border-[#24332D] z-30">
-        <div className="h-16 px-6 flex items-center border-b border-[#DDE5E1] dark:border-[#24332D]">
-          <span className="font-display text-lg font-bold tracking-tight whitespace-nowrap">
-            Rede de Apoio TEA
-          </span>
+      {/* Desktop Dark Forest-Emerald Icon Rail (matches reference layout) */}
+      <aside className="hidden lg:flex lg:w-[72px] lg:flex-col lg:fixed lg:inset-y-0 bg-[#0B251F] text-[#B7D0C7] border-r border-[#163D34] z-30 items-center py-3 justify-between">
+        <div className="flex flex-col items-center gap-3 w-full">
+          <button
+            type="button"
+            onClick={() => setActiveTab('community')}
+            title="Rede de Apoio TEA"
+            aria-label="Rede de Apoio TEA — Ir para Comunidade"
+            className="w-10 h-10 rounded-xl bg-white text-[#0B251F] flex items-center justify-center font-display font-bold text-sm shadow-xs"
+          >
+            TEA
+          </button>
+
+          <nav aria-label="Navegação principal" className="flex flex-col items-center gap-1.5 w-full px-2 pt-2">
+            {navItems.map((item) => {
+              const active = activeTab === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => setActiveTab(item.id)}
+                  title={item.label}
+                  aria-label={item.label}
+                  aria-current={active ? 'page' : undefined}
+                  className={`relative group w-11 h-11 rounded-xl flex items-center justify-center transition-colors ${
+                    active
+                      ? 'bg-[#1E6B5C] text-white shadow-xs'
+                      : 'text-[#9AC0B4] hover:bg-white/10 hover:text-white'
+                  }`}
+                >
+                  {item.icon}
+                  <span className="pointer-events-none opacity-0 group-hover:opacity-100 transition-opacity fixed left-[78px] px-2.5 py-1 rounded-lg bg-[#0B251F] text-white text-xs font-medium whitespace-nowrap shadow-lg border border-[#1E4B40] z-50">
+                    {item.label}
+                  </span>
+                </button>
+              );
+            })}
+          </nav>
         </div>
 
-        <nav aria-label="Navegação principal" className="flex-1 p-3 space-y-1 overflow-y-auto">
-          {navItems.map((item) => {
-            const active = activeTab === item.id;
-            return (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => setActiveTab(item.id)}
-                className={`w-full min-h-[42px] px-3.5 py-2 rounded-xl text-sm font-medium flex items-center gap-3 transition-colors whitespace-nowrap ${
-                  active
-                    ? 'bg-[#1E6B5C] text-white'
-                    : 'text-[#4A5A54] dark:text-[#A3B5AE] hover:bg-[#EFF3F1] dark:hover:bg-[#192420] hover:text-[#14201C] dark:hover:text-[#EDF2EF]'
-                }`}
-              >
-                {item.icon}
-                <span>{item.label}</span>
-              </button>
-            );
-          })}
-        </nav>
+        <div className="flex flex-col items-center gap-2 w-full px-2">
+          <button
+            type="button"
+            onClick={() => setDarkMode((d) => !d)}
+            title={darkMode ? 'Ativar modo claro' : 'Ativar modo escuro'}
+            aria-label={darkMode ? 'Ativar modo claro' : 'Ativar modo escuro'}
+            className="w-11 h-11 rounded-xl flex items-center justify-center text-[#9AC0B4] hover:bg-white/10 hover:text-white transition-colors"
+          >
+            {darkMode ? <Sun className="w-5 h-5" /> : <Moon className="w-5 h-5" />}
+          </button>
 
-        <div className="p-4 border-t border-[#DDE5E1] dark:border-[#24332D]">
+          <button
+            type="button"
+            onClick={() => setNotifDrawerOpen((v) => !v)}
+            title="Notificações"
+            aria-label="Notificações"
+            className="relative w-11 h-11 rounded-xl flex items-center justify-center text-[#9AC0B4] hover:bg-white/10 hover:text-white transition-colors"
+          >
+            <Bell className="w-5 h-5" />
+            {unreadNotifCount > 0 && (
+              <span className="absolute top-2 right-2 min-w-[16px] h-4 px-1 rounded-full bg-[#3DD5B0] text-[#0B251F] text-[10px] font-bold flex items-center justify-center tabular-nums">
+                {unreadNotifCount}
+              </span>
+            )}
+          </button>
+
           <button
             type="button"
             onClick={() => setActiveTab('profile')}
-            className="w-full flex items-center gap-3 text-left p-2 rounded-xl hover:bg-[#EFF3F1] dark:hover:bg-[#192420] transition-colors"
+            title={`${publicProfile.displayName} — Perfil e LGPD`}
+            aria-label="Abrir Perfil e LGPD"
+            className="w-10 h-10 rounded-full overflow-hidden ring-2 ring-[#1E6B5C]/70 hover:ring-[#3DD5B0] transition-all mt-1"
           >
             <img
               src={publicProfile.avatarUrl || '/src/assets/images/avatar_community_host_1796960603004.jpg'}
@@ -429,37 +466,35 @@ export default function App() {
               onError={(e) => {
                 e.currentTarget.src = '/src/assets/images/avatar_community_host_1796960603004.jpg';
               }}
-              className="w-9 h-9 rounded-full object-cover shrink-0"
+              className="w-full h-full object-cover"
             />
-            <div className="min-w-0">
-              <p className="text-xs font-semibold truncate">{publicProfile.displayName}</p>
-              <p className="text-[11px] text-[#6B7B74] dark:text-[#84968F] truncate">
-                {publicProfile.presenceVisible ? 'Presença visível' : 'Modo discreto'}
-              </p>
-            </div>
           </button>
         </div>
       </aside>
 
       {/* Main Viewport */}
-      <div className="flex-1 lg:pl-64 flex flex-col min-w-0 pb-20 lg:pb-8">
-        {/* Top Bar (3-zone contract) */}
-        <header className="sticky top-0 z-20 h-14 lg:h-16 bg-white/90 dark:bg-[#141D1A]/90 backdrop-blur-md border-b border-[#DDE5E1] dark:border-[#24332D] px-4 sm:px-6 flex items-center justify-between gap-4">
-          <div className="flex items-center gap-3 min-w-0">
-            <span className="lg:hidden font-display text-base font-bold whitespace-nowrap">
-              Rede TEA
+      <div className="flex-1 lg:pl-[72px] flex flex-col min-w-0 pb-16 lg:pb-0">
+        {/* Top Bar */}
+        <header className="sticky top-0 z-20 h-14 bg-white/95 dark:bg-[#141D1A]/95 backdrop-blur-md border-b border-[#DDE5E1] dark:border-[#24332D] px-3 sm:px-5 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <span className="lg:hidden inline-flex items-center justify-center w-8 h-8 rounded-lg bg-[#0B251F] text-white font-display font-bold text-xs shrink-0">
+              TEA
             </span>
-            <h1 className="text-sm sm:text-base font-semibold truncate text-[#14201C] dark:text-[#EDF2EF]">
-              {TAB_TITLES[activeTab]}
-            </h1>
+            <div className="min-w-0">
+              <h1 className="text-sm sm:text-base font-semibold truncate text-[#14201C] dark:text-[#EDF2EF]">
+                {TAB_TITLES[activeTab]}
+              </h1>
+            </div>
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
+            <PWAInstallButton compact />
+
             <button
               type="button"
               onClick={() => setDarkMode((d) => !d)}
               aria-label={darkMode ? 'Ativar modo claro' : 'Ativar modo escuro'}
-              className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl border border-[#DDE5E1] dark:border-[#24332D] hover:bg-[#EFF3F1] dark:hover:bg-[#192420]"
+              className="lg:hidden min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl border border-[#DDE5E1] dark:border-[#24332D] hover:bg-[#EFF3F1] dark:hover:bg-[#192420]"
             >
               {darkMode ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
             </button>
@@ -468,7 +503,7 @@ export default function App() {
               type="button"
               onClick={() => setNotifDrawerOpen((v) => !v)}
               aria-label="Notificações"
-              className="min-h-[40px] px-3 rounded-xl border border-[#DDE5E1] dark:border-[#24332D] hover:bg-[#EFF3F1] dark:hover:bg-[#192420] inline-flex items-center gap-1.5 text-xs font-medium tabular-nums"
+              className="min-h-[40px] px-2.5 sm:px-3 rounded-xl border border-[#DDE5E1] dark:border-[#24332D] hover:bg-[#EFF3F1] dark:hover:bg-[#192420] inline-flex items-center gap-1.5 text-xs font-medium tabular-nums"
             >
               <Bell className="w-4 h-4" />
               {unreadNotifCount > 0 && <span>{unreadNotifCount}</span>}
@@ -497,7 +532,7 @@ export default function App() {
                   <button
                     key={n.id}
                     type="button"
-                    onClick={() => markNotificationRead(n.id)}
+                    onClick={() => void markNotificationRead(n.id)}
                     className="w-full text-left py-2.5 text-xs space-y-0.5"
                   >
                     <p className={n.read ? 'font-medium text-[#6B7B74]' : 'font-semibold'}>
@@ -512,7 +547,15 @@ export default function App() {
         )}
 
         {/* Workspace Content */}
-        <main className="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6">
+        <main
+          className={
+            activeTab === 'chat'
+              ? 'flex-1 w-full mx-auto px-2 sm:px-4 lg:px-5 py-2.5 sm:py-3.5 space-y-2.5'
+              : 'flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6'
+          }
+        >
+          <PWAInstallBanner />
+
           {activeTab === 'community' && (
             <>
               <OnboardingBanner
@@ -539,13 +582,9 @@ export default function App() {
               directoryUsers={directoryUsers}
               directoryUsersError={directoryUsersError}
               blockedUids={blockedUids}
-              onlineUids={socket.onlineUids}
-              wsConnected={socket.connected}
-              typingByRoom={socket.typingByRoom}
+              syncActive={realtimeSync.connected}
               activeConversationId={activeConversationId}
               onSelectConversation={setActiveConversationId}
-              onEmitTyping={socket.emitTyping}
-              onEmitMessage={socket.emitMessage}
             />
           )}
 
@@ -584,6 +623,7 @@ export default function App() {
           {activeTab === 'admin' && (
             <AdminPanelView
               currentUid={publicProfile.uid}
+              currentDisplayName={publicProfile.displayName}
               role={role}
               posts={posts}
               groups={groups}
@@ -596,14 +636,14 @@ export default function App() {
         </main>
       </div>
 
-      {/* Mobile Fixed Bottom Thumb Bar (<= 15% combined sticky height) */}
+      {/* Mobile Fixed Bottom Thumb Bar */}
       <nav
         aria-label="Navegação rápida"
         className="lg:hidden fixed bottom-0 left-0 right-0 z-30 h-16 bg-white/95 dark:bg-[#141D1A]/95 backdrop-blur-md border-t border-[#DDE5E1] dark:border-[#24332D] grid grid-cols-4 items-center"
       >
         {[
           { id: 'community' as ActiveTab, label: 'Feed', icon: <Compass className="w-5 h-5" /> },
-          { id: 'chat' as ActiveTab, label: 'Chat', icon: <MessageSquare className="w-5 h-5" /> },
+          { id: 'chat' as ActiveTab, label: 'Mensagens', icon: <MessageSquare className="w-5 h-5" /> },
           { id: 'groups' as ActiveTab, label: 'Grupos', icon: <Users className="w-5 h-5" /> },
         ].map((item) => (
           <button
@@ -639,13 +679,13 @@ export default function App() {
         <div className="lg:hidden fixed inset-0 z-40 bg-black/50 backdrop-blur-xs flex items-end">
           <div className="w-full bg-white dark:bg-[#141D1A] rounded-t-3xl p-5 pb-20 space-y-2 border-t border-[#DDE5E1] dark:border-[#24332D]">
             <div className="flex items-center justify-between pb-2">
-              <span className="text-sm font-semibold">Outros módulos</span>
-              <button type="button" onClick={() => setMobileMenuOpen(false)} className="p-2">
+              <span className="text-sm font-semibold">Outros módulos e aplicativo</span>
+              <button type="button" onClick={() => setMobileMenuOpen(false)} aria-label="Fechar menu" className="p-2">
                 <X className="w-5 h-5" />
               </button>
             </div>
             {navItems
-              .filter((n) => !['community', 'chat', 'groups', 'assistant'].includes(n.id))
+              .filter((n) => !['community', 'chat', 'groups'].includes(n.id))
               .map((item) => (
                 <button
                   key={item.id}
@@ -660,9 +700,15 @@ export default function App() {
                   <span>{item.label}</span>
                 </button>
               ))}
+            <div className="pt-2 border-t border-[#DDE5E1] dark:border-[#24332D] flex items-center justify-between gap-2 px-1">
+              <span className="text-xs text-[#4A5A54] dark:text-[#A3B5AE]">Aplicativo PWA</span>
+              <PWAInstallButton />
+            </div>
           </div>
         </div>
       )}
+
+      <OfflineIndicator />
     </div>
   );
 }

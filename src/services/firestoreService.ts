@@ -898,26 +898,55 @@ export async function createOrOpenGroupConversation(params: {
   const convId = `gc_${params.groupId}`;
   const convRef = doc(db, 'conversations', convId);
   try {
-    // Tenta criar a sala sem uma leitura prévia do documento. Isso evita
-    // depender de get em documento inexistente, que pode ser negado pelas regras.
-    try {
-      await setDoc(convRef, {
-        type: 'group',
-        title: params.groupName.slice(0, 120),
-        groupId: params.groupId,
-        participantUids: arrayUnion(params.myUid),
-        createdBy: params.myUid,
-        lastMessagePreview: 'Sala do grupo aberta',
-        lastMessageAt: serverTimestamp(),
-        createdAt: serverTimestamp(),
-      }, { merge: true });
-    } catch (createError) {
-      // Se a sala já existe, as regras permitem ao membro aprovado apenas
-      // acrescentar seu UID sem substituir os participantes existentes.
+    // 1. Verifica primeiro se a conversa já aparece nas salas do usuário
+    const existingConvs = await getDocs(
+      query(
+        collection(db, 'conversations'),
+        where('participantUids', 'array-contains', params.myUid),
+        limit(60),
+      ),
+    );
+    const alreadyInConv = existingConvs.docs.some((d) => d.id === convId);
+
+    // 2. Garante associação aprovada em groups/{groupId}/members/{myUid}
+    const groupMemberRef = doc(db, 'groups', params.groupId, 'members', params.myUid);
+    const groupMemberSnap = await getDoc(groupMemberRef);
+    if (!groupMemberSnap.exists()) {
+      const groupSnap = await getDoc(doc(db, 'groups', params.groupId));
+      if (!groupSnap.exists()) {
+        throw new Error('Grupo não encontrado.');
+      }
+      const groupData = groupSnap.data() as Omit<SupportGroup, 'id'>;
+      const membershipStatus = await joinSupportGroup(
+        { id: params.groupId, ...groupData },
+        params.myUid,
+        params.myName,
+      );
+      if (membershipStatus !== 'approved') {
+        throw new Error('Solicitação de entrada enviada. Aguarde aprovação de um administrador para abrir o chat.');
+      }
+    } else {
+      const memberStatus = (groupMemberSnap.data() as GroupMember).status;
+      if (memberStatus !== 'approved') {
+        throw new Error('Sua participação neste grupo ainda aguarda aprovação.');
+      }
+    }
+
+    // 3. Abre ou cria a sala sem setDoc(..., { merge: true }) em documento já existente
+    if (!alreadyInConv) {
       try {
         await updateDoc(convRef, { participantUids: arrayUnion(params.myUid) });
       } catch {
-        throw createError;
+        await setDoc(convRef, {
+          type: 'group',
+          title: params.groupName.slice(0, 120),
+          groupId: params.groupId,
+          participantUids: [params.myUid],
+          createdBy: params.myUid,
+          lastMessagePreview: 'Sala do grupo aberta',
+          lastMessageAt: serverTimestamp(),
+          createdAt: serverTimestamp(),
+        });
       }
     }
 
@@ -1279,10 +1308,9 @@ export async function appendAIMessage(
       cleanUndefined({
         role: msg.role,
         content: msg.content.slice(0, 8000),
-        modelUsed: msg.modelUsed,
+        modelUsed: msg.modelUsed ? msg.modelUsed.slice(0, 120) : undefined,
         fallbackUsed: msg.fallbackUsed,
         citations: msg.citations?.slice(0, 8),
-        specialistsUsed: msg.specialistsUsed?.slice(0, 3),
         createdAt: serverTimestamp(),
       }),
     );

@@ -79,10 +79,15 @@ export class AIAssistantService {
         content: minimizePromptForExternalAI(message.content).slice(0, 1500),
       }));
 
+    const isExplicitSpecialist = Boolean(
+      params.requestedAgentId
+      && params.requestedAgentId !== 'helena'
+      && params.requestedAgentId !== 'orientacao-geral',
+    );
     const agents = routeSpecialistAgents(
       cleanQuestion,
       3,
-      params.requestedAgentId && params.requestedAgentId !== 'helena' ? params.requestedAgentId : undefined,
+      isExplicitSpecialist ? params.requestedAgentId : undefined,
     );
     const sharedContext = [
       `FONTES RECUPERADAS DA BIBLIOTECA CONFIÁVEL:\n${sourcesBlock}`,
@@ -179,7 +184,7 @@ export class AIAssistantService {
     // Helena sempre consolida, inclusive quando só um especialista foi necessário.
     const safetyOverride = successful.some((item) => item.agent.id === 'seguranca-protecao');
     let answer = successful[0].content;
-    const finalPersonaPrompt = safetyOverride || (params.requestedAgentId && params.requestedAgentId !== 'helena')
+    const finalPersonaPrompt = safetyOverride || isExplicitSpecialist
       ? `${successful[0].agent.systemPrompt}\n\nVocê recebeu a discussão interna como parecerista responsável. Escreva diretamente para a família na sua própria voz, com orientação clara e didática. Não diga que é Helena.`
       : COORDINATOR_AGENT.systemPrompt;
     try {
@@ -205,7 +210,7 @@ export class AIAssistantService {
 
     const respondingAgent = safetyOverride
       ? { id: 'seguranca-protecao', name: 'Daniel' }
-      : params.requestedAgentId && params.requestedAgentId !== 'helena'
+      : isExplicitSpecialist
         ? { id: successful[0].agent.id, name: successful[0].agent.name }
         : { id: 'helena', name: 'Helena' };
 
