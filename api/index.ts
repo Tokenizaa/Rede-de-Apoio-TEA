@@ -1,7 +1,6 @@
-import type { Request, Response } from 'express';
+import type { Application, Request, Response } from 'express';
 
-type ExpressApp = ReturnType<(typeof import('../server/app.ts'))['createApp']>;
-let app: ExpressApp | undefined;
+let app: Application | undefined;
 
 /**
  * Vercel rewrites /api/:path* to this function and passes the original route
