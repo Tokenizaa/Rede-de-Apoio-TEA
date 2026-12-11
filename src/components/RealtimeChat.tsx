@@ -570,11 +570,7 @@ export const RealtimeChat: React.FC<RealtimeChatProps> = ({
             ).filter(Boolean)
           : [];
         const messageBody = sourceLines.length > 0
-          ? `${answerBody}
-
-Fontes consultadas:
-${sourceLines.join('
-')}`
+          ? `${answerBody}\n\nFontes consultadas:\n${sourceLines.join('\n')}`
           : answerBody;
         await sendChatMessage({
           conversationId: activeHumanConversation?.id ?? '',
