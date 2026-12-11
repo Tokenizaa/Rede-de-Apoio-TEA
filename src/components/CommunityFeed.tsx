@@ -158,18 +158,38 @@ export const CommunityFeed: React.FC<CommunityFeedProps> = ({
     }
   };
 
+  const deriveTitleFromBody = (rawBody: string): string => {
+    const firstLine = rawBody
+      .trim()
+      .split(/\r?\n/)[0]
+      .replace(/\s+/g, ' ')
+      .trim();
+    if (!firstLine) return 'Compartilhamento na comunidade';
+    if (firstLine.length <= 80) {
+      return firstLine.length >= 3 ? firstLine : 'Compartilhamento na comunidade';
+    }
+    const clipped = firstLine.slice(0, 77).replace(/\s+\S*$/, '').trim();
+    return (clipped.length >= 3 ? clipped : firstLine.slice(0, 77)) + '...';
+  };
+
   const handlePublish = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (title.trim().length < 3 || body.trim().length < 5) {
-      setComposerFeedback({ type: 'error', text: 'Escreva um título e uma mensagem antes de publicar.' });
+    const cleanBody = body.trim();
+    if (cleanBody.length < 5) {
+      setComposerFeedback({
+        type: 'error',
+        text: 'Escreva pelo menos algumas palavras para compartilhar com a comunidade.',
+      });
       return;
     }
+    const effectiveTitle = title.trim().length >= 3 ? title.trim().slice(0, 160) : deriveTitleFromBody(cleanBody);
+
     setPublishing(true);
     setComposerFeedback(null);
     try {
       const screenRes = await authFetch('/api/moderation/screen', {
         method: 'POST',
-        body: JSON.stringify({ text: `${title}\n${body}` }),
+        body: JSON.stringify({ text: `${effectiveTitle}\n${cleanBody}` }),
       });
       const screen = await screenRes.json();
       if (!screen.allowed) {
@@ -186,8 +206,8 @@ export const CommunityFeed: React.FC<CommunityFeedProps> = ({
         authorName: profile.displayName,
         authorAvatar: profile.avatarUrl,
         category,
-        title,
-        body,
+        title: effectiveTitle,
+        body: cleanBody,
         attachmentUrl: attachmentUrl || undefined,
         attachmentName: attachmentName || undefined,
       });
@@ -199,12 +219,12 @@ export const CommunityFeed: React.FC<CommunityFeedProps> = ({
       setComposerFeedback(
         screen.emergencyGuidance
           ? { type: 'warning', text: `Publicado. ${screen.emergencyGuidance}` }
-          : { type: 'success', text: 'Publicação compartilhada com a comunidade.' },
+          : { type: 'success', text: 'Compartilhado com a comunidade.' },
       );
     } catch (err: unknown) {
       setComposerFeedback({
         type: 'error',
-        text: err instanceof Error ? err.message : 'Não foi possível publicar agora.',
+        text: err instanceof Error ? err.message : 'Não foi possível compartilhar agora.',
       });
     } finally {
       setPublishing(false);
@@ -282,7 +302,7 @@ export const CommunityFeed: React.FC<CommunityFeedProps> = ({
   const handleInternalShare = (post: CommunityPost) => {
     const shareText = `Discussão na Rede de Apoio TEA: "${post.title}" — categoria ${post.category}`;
     navigator.clipboard?.writeText(shareText).catch(() => undefined);
-    setShareToast('Referência da publicação copiada para compartilhar na comunidade.');
+    setShareToast('Referência da conversa copiada para compartilhar.');
     setTimeout(() => setShareToast(null), 3000);
   };
 
@@ -303,20 +323,20 @@ export const CommunityFeed: React.FC<CommunityFeedProps> = ({
 
   return (
     <div className="space-y-6">
-      {/* Composer Card */}
+      {/* Simplified Composer Card */}
       <form
         onSubmit={handlePublish}
-        className="bg-white dark:bg-[#141D1A] border border-[#DDE5E1] dark:border-[#24332D] rounded-2xl p-5 sm:p-6 space-y-4"
+        className="bg-white dark:bg-[#141D1A] border border-[#DDE5E1] dark:border-[#24332D] rounded-2xl p-5 sm:p-6 space-y-3"
       >
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
           <h2 className="text-base font-semibold text-[#14201C] dark:text-[#EDF2EF]">
-            Compartilhar dúvida ou experiência com as famílias
+            O que você gostaria de compartilhar?
           </h2>
           <select
-            aria-label="Categoria da publicação"
+            aria-label="Tema da publicação"
             value={category}
             onChange={(e) => setCategory(e.target.value)}
-            className="min-h-[40px] px-3 py-1.5 rounded-xl bg-[#F6F8F7] dark:bg-[#0D1311] border border-[#DDE5E1] dark:border-[#24332D] text-xs font-medium"
+            className="min-h-[38px] px-3 py-1.5 rounded-xl bg-[#F6F8F7] dark:bg-[#0D1311] border border-[#DDE5E1] dark:border-[#24332D] text-xs font-medium"
           >
             {COMMUNITY_CATEGORIES.map((c) => (
               <option key={c} value={c}>
@@ -326,27 +346,27 @@ export const CommunityFeed: React.FC<CommunityFeedProps> = ({
           </select>
         </div>
 
-        <input
-          type="text"
-          maxLength={160}
-          value={title}
-          onChange={(e) => setTitle(e.target.value)}
-          placeholder="Título breve da sua conversa (ex.: Dicas para adaptação no recreio escolar)"
-          className="w-full min-h-[44px] px-3.5 py-2.5 rounded-xl bg-[#F6F8F7] dark:bg-[#0D1311] border border-[#DDE5E1] dark:border-[#24332D] text-sm"
-        />
-
         <textarea
           rows={3}
           maxLength={4000}
           value={body}
           onChange={(e) => setBody(e.target.value)}
-          placeholder="Conte sua experiência ou dúvida. Evite informar nome completo de crianças, endereço ou CPF."
+          placeholder="Conte uma vivência, peça ajuda ou troque ideias com outras famílias (evite dados pessoais de crianças)."
           className="w-full p-3.5 rounded-xl bg-[#F6F8F7] dark:bg-[#0D1311] border border-[#DDE5E1] dark:border-[#24332D] text-sm resize-y"
+        />
+
+        <input
+          type="text"
+          maxLength={160}
+          value={title}
+          onChange={(e) => setTitle(e.target.value)}
+          placeholder="Assunto curto (opcional)"
+          className="w-full min-h-[40px] px-3.5 py-2 rounded-xl bg-[#F6F8F7] dark:bg-[#0D1311] border border-[#DDE5E1] dark:border-[#24332D] text-xs"
         />
 
         {attachmentName && (
           <div className="flex items-center justify-between px-3 py-2 rounded-xl bg-[#EFF3F1] dark:bg-[#192420] text-xs">
-            <span>Anexo protegido pronto: {attachmentName}</span>
+            <span>Anexo pronto: {attachmentName}</span>
             <button
               type="button"
               onClick={() => {
@@ -374,10 +394,10 @@ export const CommunityFeed: React.FC<CommunityFeedProps> = ({
           </div>
         )}
 
-        <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
+        <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
           <label className="min-h-[40px] px-3.5 py-2 rounded-xl border border-[#DDE5E1] dark:border-[#24332D] text-xs font-medium inline-flex items-center gap-2 cursor-pointer hover:bg-[#EFF3F1] dark:hover:bg-[#192420]">
             <ImagePlus className="w-4 h-4 text-[#1E6B5C] dark:text-[#4DB69F]" />
-            <span>{uploading ? 'Enviando...' : 'Anexar imagem ou PDF'}</span>
+            <span>{uploading ? 'Enviando...' : 'Anexar foto ou PDF'}</span>
             <input
               type="file"
               accept="image/jpeg,image/png,image/webp,application/pdf"
@@ -392,7 +412,7 @@ export const CommunityFeed: React.FC<CommunityFeedProps> = ({
             className="min-h-[44px] px-5 py-2.5 rounded-xl bg-[#1E6B5C] hover:bg-[#175549] text-white text-sm font-medium inline-flex items-center gap-2 transition-colors disabled:opacity-60"
           >
             <Send className="w-4 h-4" />
-            <span>{publishing ? 'Publicando...' : 'Publicar na comunidade'}</span>
+            <span>{publishing ? 'Compartilhando...' : 'Compartilhar'}</span>
           </button>
         </div>
       </form>

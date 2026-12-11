@@ -11,7 +11,8 @@ import type {
   HealthReport,
 } from './types.ts';
 
-const CONFIG_PATH = path.resolve(process.cwd(), '.data', 'ai-config.json');
+const DATA_ROOT = process.env.VERCEL ? '/tmp/rede-apoio-tea' : process.cwd();
+const CONFIG_PATH = path.resolve(DATA_ROOT, '.data', 'ai-config.json');
 
 export function buildDefaultAIConfig(): AIConfig {
   const timeoutRaw = Number(process.env.NVIDIA_TIMEOUT_MS || '30000');

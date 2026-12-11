@@ -177,7 +177,7 @@ export async function bootstrapUserAccount(params: {
         interests: [] as string[],
         presenceVisible: true,
         showCity: false,
-        onboardingCompleted: false,
+        onboardingCompleted: true,
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
@@ -192,7 +192,7 @@ export async function bootstrapUserAccount(params: {
         interests: [],
         presenceVisible: true,
         showCity: false,
-        onboardingCompleted: false,
+        onboardingCompleted: true,
       };
     } else {
       publicProfile = pubSnap.data() as PublicProfile;
@@ -237,197 +237,212 @@ export async function bootstrapUserAccount(params: {
   }
 }
 
-export async function seedInitialPlatformExamples(uid: string, displayName: string): Promise<void> {
-  try {
-    // Seed only once if groups collection is empty (bounded to protect quota)
-    const existingGroups = await getDocs(
-      query(
-        collection(db, 'groups'),
-        where('visibility', 'in', ['public', 'private', 'closed']),
-        limit(1),
-      ),
+export interface SeedPlatformResult {
+  created: number;
+  skippedExisting: number;
+  errors: Array<{ target: string; message: string }>;
+}
+
+export async function seedInitialPlatformExamples(
+  uid: string,
+  displayName: string,
+): Promise<SeedPlatformResult> {
+  const result: SeedPlatformResult = {
+    created: 0,
+    skippedExisting: 0,
+    errors: [],
+  };
+
+  const ensureDocument = async (
+    target: string,
+    ref: ReturnType<typeof doc>,
+    payload: Record<string, unknown>,
+  ): Promise<boolean> => {
+    try {
+      const snap = await getDoc(ref);
+      if (snap.exists()) {
+        result.skippedExisting += 1;
+        return false;
+      }
+      await setDoc(ref, payload);
+      result.created += 1;
+      return true;
+    } catch (error) {
+      result.errors.push({
+        target,
+        message: error instanceof Error ? error.message : String(error),
+      });
+      return false;
+    }
+  };
+
+  for (const tpl of INITIAL_GROUP_TEMPLATES) {
+    const createdGroup = await ensureDocument(
+      `groups/${tpl.id}`,
+      doc(db, 'groups', tpl.id),
+      {
+        name: tpl.name,
+        description: tpl.description,
+        rules: tpl.rules,
+        category: tpl.category,
+        visibility: tpl.visibility,
+        creatorUid: uid,
+        memberCount: 1,
+        isDemo: true,
+        createdAt: serverTimestamp(),
+      },
     );
-    if (existingGroups.empty) {
-      for (const tpl of INITIAL_GROUP_TEMPLATES) {
-        const grpRef = doc(db, 'groups', tpl.id);
-        await setDoc(grpRef, {
-          name: tpl.name,
-          description: tpl.description,
-          rules: tpl.rules,
-          category: tpl.category,
-          visibility: tpl.visibility,
-          creatorUid: uid,
-          memberCount: 1,
-          isDemo: true,
-          createdAt: serverTimestamp(),
-        });
-        await setDoc(doc(db, 'groups', tpl.id, 'members', uid), {
+    if (createdGroup) {
+      await ensureDocument(
+        `groups/${tpl.id}/members/${uid}`,
+        doc(db, 'groups', tpl.id, 'members', uid),
+        {
           uid,
           displayName,
           role: 'admin',
           status: 'approved',
           joinedAt: serverTimestamp(),
-        });
-      }
-    }
-
-    const existingPosts = await getDocs(
-      query(
-        collection(db, 'posts'),
-        where('moderationStatus', 'in', ['published', 'flagged']),
-        limit(1),
-      ),
-    );
-    if (existingPosts.empty) {
-      const samplePosts = [
-        {
-          id: 'demo-post-pei-escola',
-          category: 'Escola e inclusão',
-          title: 'Como estruturamos nossa primeira reunião de PEI com a escola',
-          body: 'Levamos uma página simples com o que ajuda nosso filho a se regular em sala (avisos visuais antes de trocar de atividade e fone abafador em momentos de barulho). A coordenação recebeu super bem e construímos o PEI juntos. Se alguém estiver preparando a reunião de início de semestre, vale muito focar no que funciona no dia a dia.',
-          attachmentUrl: '/src/assets/images/library_school_inclusion_1796960586469.jpg',
-          attachmentName: 'material_apoio_escolar.jpg',
         },
-        {
-          id: 'demo-post-caa-rotina',
-          category: 'Comunicação',
-          title: 'Prancha visual na geladeira mudou as manhãs por aqui',
-          body: 'Começamos com 5 cartões simples de rotina matinal e deixamos disponíveis na altura dos olhos. Reduziu muito a angústia das transições antes de sair de casa. Cada criança tem seu tempo, mas compartilhar o que deu certo aqui talvez ajude outra família.',
-          attachmentUrl: '/src/assets/images/library_sensory_guide_1796960586742.jpg',
-          attachmentName: 'rotina_visual_casa.jpg',
-        },
-      ];
-      for (const sp of samplePosts) {
-        await setDoc(doc(db, 'posts', sp.id), {
-          authorUid: uid,
-          authorName: displayName,
-          category: sp.category,
-          title: sp.title,
-          body: sp.body,
-          attachmentUrl: sp.attachmentUrl,
-          attachmentName: sp.attachmentName,
-          likesCount: 0,
-          commentsCount: 0,
-          moderationStatus: 'published',
-          isDemo: true,
-          createdAt: serverTimestamp(),
-          updatedAt: serverTimestamp(),
-        });
-      }
+      );
     }
-
-    const existingLibrary = await getDocs(
-      query(
-        collection(db, 'educational_contents'),
-        where('contentType', 'in', ['article', 'guide', 'material', 'video', 'document', 'faq']),
-        limit(1),
-      ),
-    );
-    if (existingLibrary.empty) {
-      const initialArticles = [
-        {
-          id: 'lib-lei-berenice-piana',
-          title: 'Lei Berenice Piana (Lei nº 12.764/2012) e Direitos Fundamentais no TEA',
-          summary: 'Entenda o que a legislação brasileira assegura sobre diagnóstico, atendimento multiprofissional no SUS e matrícula escolar.',
-          body: 'A Lei nº 12.764/2012 instituiu a Política Nacional de Proteção dos Direitos da Pessoa com Transtorno do Espectro Autista. A pessoa com TEA é considerada pessoa com deficiência para todos os efeitos legais. A lei assegura acesso a diagnóstico precoce, atendimento multiprofissional no SUS, inclusão escolar em ensino regular com direito a acompanhante especializado quando comprovada a necessidade e proíbe a recusa de matrícula.',
-          category: 'Direitos e benefícios',
-          contentType: 'guide',
-          author: 'Equipe Editorial Rede TEA',
-          sourceName: 'Presidência da República — Lei nº 12.764/2012',
-          sourceUrl: 'https://www.planalto.gov.br/ccivil_03/_ato2011-2014/2012/lei/l12764.htm',
-          publishedAt: '2025-03-10',
-          technicalReviewer: 'Dra. Mariana Albuquerque',
-          references: ['Lei Federal nº 12.764/2012', 'Lei Brasileira de Inclusão nº 13.146/2015'],
-          imageUrl: '/src/assets/images/library_school_inclusion_1796960586469.jpg',
-        },
-        {
-          id: 'lib-comunicacao-alternativa-caa',
-          title: 'Comunicação Aumentativa e Alternativa (CAA): Mitos e Autonomia',
-          summary: 'Por que pranchas visuais, gestos e recursos alternativos apoiam — e não atrapalham — o desenvolvimento comunicativo.',
-          body: 'A Comunicação Aumentativa e Alternativa (CAA) abrange gestos, pranchas de figuras, troca de imagens e recursos vocalizadores. Diretrizes clínicas mostram que introduzir a CAA precocemente amplia a autonomia comunicativa, reduz frustrações e favorece a interação social.',
-          category: 'Comunicação',
-          contentType: 'article',
-          author: 'Fga. Beatriz Monteiro',
-          sourceName: 'Ministério da Saúde — Diretrizes TEA',
-          sourceUrl: 'https://bvsms.saude.gov.br/bvs/publicacoes/diretrizes_atencao_reabilitacao_pessoa_autismo.pdf',
-          publishedAt: '2025-07-08',
-          technicalReviewer: 'Fga. Beatriz Monteiro (CRFa)',
-          references: ['Diretrizes de Atenção à Reabilitação da Pessoa com TEA — MS'],
-          imageUrl: '/src/assets/images/library_sensory_guide_1796960586742.jpg',
-        },
-        {
-          id: 'lib-ciptea-romeo-mion',
-          title: 'CIPTEA e Prioridade de Atendimento (Lei nº 13.977/2020)',
-          summary: 'Como emitir gratuitamente a Carteira de Identificação da Pessoa com Transtorno do Espectro Autista.',
-          body: 'A Lei Romeo Mion criou a CIPTEA em todo o país para assegurar atenção integral e prioridade no atendimento em serviços públicos e privados, especialmente saúde, educação e assistência social. A emissão é gratuita junto ao órgão estadual ou municipal responsável.',
-          category: 'Direitos e benefícios',
-          contentType: 'faq',
-          author: 'Núcleo de Orientação Social',
-          sourceName: 'Presidência da República — Lei nº 13.977/2020',
-          sourceUrl: 'https://www.planalto.gov.br/ccivil_03/_ato2019-2022/2020/lei/l13977.htm',
-          publishedAt: '2025-04-02',
-          technicalReviewer: 'Cláudia Nogueira (CRESS)',
-          references: ['Lei Federal nº 13.977/2020'],
-        },
-      ];
-      for (const art of initialArticles) {
-        await setDoc(doc(db, 'educational_contents', art.id), {
-          ...art,
-          isDemo: true,
-          createdByUid: uid,
-          createdAt: serverTimestamp(),
-        });
-      }
-    }
-
-    const existingEvents = await getDocs(
-      query(collection(db, 'events'), where('mode', 'in', ['online', 'presencial']), limit(1)),
-    );
-    if (existingEvents.empty) {
-      await setDoc(doc(db, 'events', 'demo-roda-acolhimento-online'), {
-        title: 'Roda de Conversa: Inclusão Escolar e Construção do PEI',
-        description:
-          'Encontro online aberto para famílias trocarem experiências sobre diálogo com escolas, adaptações sensoriais e direitos previstos na LBI.',
-        mode: 'online',
-        locationOrLink: 'Sala virtual da comunidade (link enviado após inscrição)',
-        startsAt: '2026-12-18 19:30',
-        capacity: 40,
-        registeredCount: 0,
-        organizerUid: uid,
-        organizerName: displayName,
-        imageUrl: '/src/assets/images/event_support_circle_1796960587534.jpg',
-        isDemo: true,
-        createdAt: serverTimestamp(),
-      });
-    }
-
-    const existingProfs = await getDocs(
-      query(
-        collection(db, 'professionals'),
-        where('verificationStatus', 'in', ['pending', 'verified', 'rejected']),
-        limit(1),
-      ),
-    );
-    if (existingProfs.empty) {
-      await setDoc(doc(db, 'professionals', 'demo-instituicao-referencia'), {
-        name: 'Núcleo Acolher Desenvolvimento Infantil (Exemplo)',
-        specialty: 'Fonoaudiologia e Terapia Ocupacional',
-        councilRegister: 'Cadastro de demonstração — pendente verificação documental',
-        description:
-          'Registro de exemplo da rede para demonstrar como profissionais e instituições aparecem no diretório após envio de cadastro.',
-        city: 'São Paulo',
-        state: 'SP',
-        serviceModes: 'hibrido',
-        contactInfo: 'contato@exemplo-acolher.org.br',
-        verificationStatus: 'pending',
-        submittedByUid: uid,
-        isDemo: true,
-        createdAt: serverTimestamp(),
-      });
-    }
-  } catch (error) {
-    console.warn('Seed parcial ou já existente:', error);
   }
+
+  const samplePosts = [
+    {
+      id: 'demo-post-pei-escola',
+      category: 'Escola e inclusão',
+      title: 'Como estruturamos nossa primeira reunião de PEI com a escola',
+      body: 'Levamos uma página simples com o que ajuda nosso filho a se regular em sala (avisos visuais antes de trocar de atividade e fone abafador em momentos de barulho). A coordenação recebeu super bem e construímos o PEI juntos. Se alguém estiver preparando a reunião de início de semestre, vale muito focar no que funciona no dia a dia.',
+      attachmentUrl: '/src/assets/images/library_school_inclusion_1796960586469.jpg',
+      attachmentName: 'material_apoio_escolar.jpg',
+    },
+    {
+      id: 'demo-post-caa-rotina',
+      category: 'Comunicação',
+      title: 'Prancha visual na geladeira mudou as manhãs por aqui',
+      body: 'Começamos com 5 cartões simples de rotina matinal e deixamos disponíveis na altura dos olhos. Reduziu muito a angústia das transições antes de sair de casa. Cada criança tem seu tempo, mas compartilhar o que deu certo aqui talvez ajude outra família.',
+      attachmentUrl: '/src/assets/images/library_sensory_guide_1796960586742.jpg',
+      attachmentName: 'rotina_visual_casa.jpg',
+    },
+  ];
+  for (const sp of samplePosts) {
+    await ensureDocument(`posts/${sp.id}`, doc(db, 'posts', sp.id), {
+      authorUid: uid,
+      authorName: displayName,
+      category: sp.category,
+      title: sp.title,
+      body: sp.body,
+      attachmentUrl: sp.attachmentUrl,
+      attachmentName: sp.attachmentName,
+      likesCount: 0,
+      commentsCount: 0,
+      moderationStatus: 'published',
+      isDemo: true,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+  }
+
+  const initialArticles = [
+    {
+      id: 'lib-lei-berenice-piana',
+      title: 'Lei Berenice Piana (Lei nº 12.764/2012) e Direitos Fundamentais no TEA',
+      summary: 'Entenda o que a legislação brasileira assegura sobre diagnóstico, atendimento multiprofissional no SUS e matrícula escolar.',
+      body: 'A Lei nº 12.764/2012 instituiu a Política Nacional de Proteção dos Direitos da Pessoa com Transtorno do Espectro Autista. A pessoa com TEA é considerada pessoa com deficiência para todos os efeitos legais. A lei assegura acesso a diagnóstico precoce, atendimento multiprofissional no SUS, inclusão escolar em ensino regular com direito a acompanhante especializado quando comprovada a necessidade e proíbe a recusa de matrícula.',
+      category: 'Direitos e benefícios',
+      contentType: 'guide',
+      author: 'Equipe Editorial Rede TEA',
+      sourceName: 'Presidência da República — Lei nº 12.764/2012',
+      sourceUrl: 'https://www.planalto.gov.br/ccivil_03/_ato2011-2014/2012/lei/l12764.htm',
+      publishedAt: '2025-03-10',
+      technicalReviewer: 'Dra. Mariana Albuquerque',
+      references: ['Lei Federal nº 12.764/2012', 'Lei Brasileira de Inclusão nº 13.146/2015'],
+      imageUrl: '/src/assets/images/library_school_inclusion_1796960586469.jpg',
+    },
+    {
+      id: 'lib-comunicacao-alternativa-caa',
+      title: 'Comunicação Aumentativa e Alternativa (CAA): Mitos e Autonomia',
+      summary: 'Por que pranchas visuais, gestos e recursos alternativos apoiam — e não atrapalham — o desenvolvimento comunicativo.',
+      body: 'A Comunicação Aumentativa e Alternativa (CAA) abrange gestos, pranchas de figuras, troca de imagens e recursos vocalizadores. Diretrizes clínicas mostram que introduzir a CAA precocemente amplia a autonomia comunicativa, reduz frustrações e favorece a interação social.',
+      category: 'Comunicação',
+      contentType: 'article',
+      author: 'Fga. Beatriz Monteiro',
+      sourceName: 'Ministério da Saúde — Diretrizes TEA',
+      sourceUrl: 'https://bvsms.saude.gov.br/bvs/publicacoes/diretrizes_atencao_reabilitacao_pessoa_autismo.pdf',
+      publishedAt: '2025-07-08',
+      technicalReviewer: 'Fga. Beatriz Monteiro (CRFa)',
+      references: ['Diretrizes de Atenção à Reabilitação da Pessoa com TEA — MS'],
+      imageUrl: '/src/assets/images/library_sensory_guide_1796960586742.jpg',
+    },
+    {
+      id: 'lib-ciptea-romeo-mion',
+      title: 'CIPTEA e Prioridade de Atendimento (Lei nº 13.977/2020)',
+      summary: 'Como emitir gratuitamente a Carteira de Identificação da Pessoa com Transtorno do Espectro Autista.',
+      body: 'A Lei Romeo Mion criou a CIPTEA em todo o país para assegurar atenção integral e prioridade no atendimento em serviços públicos e privados, especialmente saúde, educação e assistência social. A emissão é gratuita junto ao órgão estadual ou municipal responsável.',
+      category: 'Direitos e benefícios',
+      contentType: 'faq',
+      author: 'Núcleo de Orientação Social',
+      sourceName: 'Presidência da República — Lei nº 13.977/2020',
+      sourceUrl: 'https://www.planalto.gov.br/ccivil_03/_ato2019-2022/2020/lei/l13977.htm',
+      publishedAt: '2025-04-02',
+      technicalReviewer: 'Cláudia Nogueira (CRESS)',
+      references: ['Lei Federal nº 13.977/2020'],
+    },
+  ];
+  for (const art of initialArticles) {
+    await ensureDocument(
+      `educational_contents/${art.id}`,
+      doc(db, 'educational_contents', art.id),
+      {
+        ...art,
+        isDemo: true,
+        createdByUid: uid,
+        createdAt: serverTimestamp(),
+      },
+    );
+  }
+
+  await ensureDocument(
+    'events/demo-roda-acolhimento-online',
+    doc(db, 'events', 'demo-roda-acolhimento-online'),
+    {
+      title: 'Roda de Conversa: Inclusão Escolar e Construção do PEI',
+      description:
+        'Encontro online aberto para famílias trocarem experiências sobre diálogo com escolas, adaptações sensoriais e direitos previstos na LBI.',
+      mode: 'online',
+      locationOrLink: 'Sala virtual da comunidade (link enviado após inscrição)',
+      startsAt: '2026-12-18 19:30',
+      capacity: 40,
+      registeredCount: 0,
+      organizerUid: uid,
+      organizerName: displayName,
+      imageUrl: '/src/assets/images/event_support_circle_1796960587534.jpg',
+      isDemo: true,
+      createdAt: serverTimestamp(),
+    },
+  );
+
+  await ensureDocument(
+    'professionals/demo-instituicao-referencia',
+    doc(db, 'professionals', 'demo-instituicao-referencia'),
+    {
+      name: 'Núcleo Acolher Desenvolvimento Infantil (Exemplo)',
+      specialty: 'Fonoaudiologia e Terapia Ocupacional',
+      councilRegister: 'Cadastro de demonstração — pendente verificação documental',
+      description:
+        'Registro de exemplo da rede para demonstrar como profissionais e instituições aparecem no diretório após envio de cadastro.',
+      city: 'São Paulo',
+      state: 'SP',
+      serviceModes: 'hibrido',
+      contactInfo: 'contato@exemplo-acolher.org.br',
+      verificationStatus: 'pending',
+      submittedByUid: uid,
+      isDemo: true,
+      createdAt: serverTimestamp(),
+    },
+  );
+
+  return result;
 }
 
 export async function updatePublicProfile(uid: string, patch: Partial<PublicProfile>): Promise<void> {

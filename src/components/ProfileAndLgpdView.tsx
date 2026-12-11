@@ -131,9 +131,9 @@ export const ProfileAndLgpdView: React.FC<ProfileAndLgpdViewProps> = ({
   return (
     <div className="space-y-6">
       <div>
-        <h2 className="text-xl font-semibold">Meu perfil, privacidade e LGPD</h2>
+        <h2 className="text-xl font-semibold">Meu espaço, preferências e privacidade</h2>
         <p className="text-sm text-[#4A5A54] dark:text-[#A3B5AE]">
-          Perfil de acesso atual: {role} · E-mail verificado: {privateProfile.email}
+          E-mail verificado: {privateProfile.email} · Todos os campos abaixo são opcionais.
         </p>
       </div>
 
@@ -162,10 +162,10 @@ export const ProfileAndLgpdView: React.FC<ProfileAndLgpdViewProps> = ({
             <div>
               <h3 className="text-base font-semibold flex items-center gap-2">
                 <User className="w-4 h-4 text-[#1E6B5C] dark:text-[#4DB69F]" />
-                Perfil comunitário (público apenas para membros)
+                Perfil na comunidade (opcional)
               </h3>
               <p className="text-xs text-[#6B7B74] dark:text-[#84968F]">
-                Seu e-mail e registros da criança nunca aparecem neste perfil.
+                Seu e-mail e anotações da família nunca aparecem para outras pessoas.
               </p>
             </div>
           </div>
@@ -207,7 +207,7 @@ export const ProfileAndLgpdView: React.FC<ProfileAndLgpdViewProps> = ({
               />
             </div>
             <div>
-              <label className="block text-xs font-medium mb-1">UF</label>
+              <label className="block text-xs font-medium mb-1">UF (opcional)</label>
               <input
                 type="text"
                 maxLength={2}
@@ -225,7 +225,7 @@ export const ProfileAndLgpdView: React.FC<ProfileAndLgpdViewProps> = ({
                 checked={presenceVisible}
                 onChange={(e) => setPresenceVisible(e.target.checked)}
               />
-              <span>Exibir quando estou online no chat em tempo real</span>
+              <span>Permitir que outras pessoas me encontrem para iniciar conversa</span>
             </label>
             <label className="flex items-center gap-2.5 cursor-pointer">
               <input
@@ -233,7 +233,7 @@ export const ProfileAndLgpdView: React.FC<ProfileAndLgpdViewProps> = ({
                 checked={showCity}
                 onChange={(e) => setShowCity(e.target.checked)}
               />
-              <span>Exibir cidade/UF no diretório de famílias</span>
+              <span>Exibir cidade/UF para outros membros da rede</span>
             </label>
             <label className="flex items-center gap-2.5 cursor-pointer">
               <input

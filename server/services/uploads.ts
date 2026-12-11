@@ -2,7 +2,8 @@ import fs from 'fs';
 import path from 'path';
 import crypto from 'crypto';
 
-const UPLOAD_DIR = path.resolve(process.cwd(), '.uploads');
+const BASE_UPLOAD_ROOT = process.env.VERCEL ? '/tmp/rede-apoio-tea' : process.cwd();
+const UPLOAD_DIR = path.resolve(BASE_UPLOAD_ROOT, '.uploads');
 const MAX_FILE_BYTES = 5 * 1024 * 1024; // 5MB
 
 const ALLOWED_MIME_TYPES: Record<string, { ext: string; magic: (buf: Buffer) => boolean }> = {

@@ -17,6 +17,7 @@ import {
   createEducationalContent,
   listAuditLogs,
   resolveModerationReport,
+  seedInitialPlatformExamples,
 } from '../services/firestoreService';
 import type {
   CommunityEvent,
@@ -31,6 +32,7 @@ import type {
 
 interface AdminPanelViewProps {
   currentUid: string;
+  currentDisplayName: string;
   role: UserRole;
   posts: CommunityPost[];
   groups: SupportGroup[];
@@ -98,6 +100,7 @@ interface AdminAIStatusResponse {
 
 export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
   currentUid,
+  currentDisplayName,
   role,
   posts,
   groups,
@@ -766,6 +769,23 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
               className="min-h-[42px] px-4 py-2 rounded-xl border border-[#DDE5E1] dark:border-[#24332D] text-xs font-medium hover:bg-[#EFF3F1] dark:hover:bg-[#192420]"
             >
               Reindexar biblioteca atual ({contents.length})
+            </button>
+            <button
+              type="button"
+              onClick={async () => {
+                setFeedback(null);
+                const res = await seedInitialPlatformExamples(currentUid, currentDisplayName);
+                const errText =
+                  res.errors.length > 0
+                    ? ` · ${res.errors.length} erro(s): ${res.errors[0].target} (${res.errors[0].message})`
+                    : '';
+                setFeedback(
+                  `Exemplos iniciais: ${res.created} criado(s), ${res.skippedExisting} já existente(s)${errText}.`,
+                );
+              }}
+              className="min-h-[42px] px-4 py-2 rounded-xl border border-[#DDE5E1] dark:border-[#24332D] text-xs font-medium hover:bg-[#EFF3F1] dark:hover:bg-[#192420]"
+            >
+              Verificar/popular exemplos iniciais
             </button>
           </div>
         </form>

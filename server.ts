@@ -4,14 +4,12 @@ import path from 'path';
 import dotenv from 'dotenv';
 import { createServer as createViteServer } from 'vite';
 import { createApp } from './server/app.ts';
-import { realtimeHub } from './server/services/realtimeHub.ts';
 
 dotenv.config();
 
 async function startServer() {
   const app = createApp();
   const server = http.createServer(app);
-  realtimeHub.attach(server);
 
   const isProd = process.env.NODE_ENV === 'production';
   if (!isProd) {

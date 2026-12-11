@@ -2,7 +2,8 @@ import fs from 'fs';
 import path from 'path';
 import { sanitizeText } from '../moderation.ts';
 
-const RAG_CORPUS_PATH = path.resolve(process.cwd(), '.data', 'rag-corpus.json');
+const RAG_DATA_ROOT = process.env.VERCEL ? '/tmp/rede-apoio-tea' : process.cwd();
+const RAG_CORPUS_PATH = path.resolve(RAG_DATA_ROOT, '.data', 'rag-corpus.json');
 
 export interface RagDocumentInput {
   id: string;
