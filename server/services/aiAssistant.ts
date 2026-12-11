@@ -178,12 +178,15 @@ export class AIAssistantService {
 
     // Helena sempre consolida, inclusive quando só um especialista foi necessário.
     let answer = successful[0].content;
+    const finalPersonaPrompt = params.requestedAgentId && params.requestedAgentId !== 'helena'
+      ? `${successful[0].agent.systemPrompt}\n\nVocê recebeu a discussão interna como parecerista responsável. Escreva diretamente para a família na sua própria voz, com orientação clara e didática. Não diga que é Helena.`
+      : COORDINATOR_AGENT.systemPrompt;
     try {
       const coordinated = await this.aiService.generateCompletion({
         messages: [
           {
             role: 'system',
-            content: `${COORDINATOR_AGENT.systemPrompt}\n\n${params.requestedAgentId && params.requestedAgentId !== 'helena' ? `A resposta final deve preservar a personalidade, a voz e o escopo de ${successful[0].agent.name}. Helena coordena internamente, mas não se apresenta como autora desta resposta.` : 'Você, Helena, assina a orientação final.'}\n\nFONTES DA BIBLIOTECA:\n${sourcesBlock}\n\nCONTRIBUIÇÕES E CONVERSA ENTRE ESPECIALISTAS:\n${buildDialogueContext(dialogue)}\n\nConsolide as contribuições em uma única resposta didática. Resolva redundâncias, preserve divergências importantes, não acrescente fatos sem sustentação e não exponha a conversa interna.`,
+            content: `${finalPersonaPrompt}\n\nFONTES DA BIBLIOTECA:\n${sourcesBlock}\n\nCONTRIBUIÇÕES E CONVERSA ENTRE ESPECIALISTAS:\n${buildDialogueContext(dialogue)}\n\nConsolide as contribuições em uma única resposta didática. Resolva redundâncias, preserve divergências importantes, não acrescente fatos sem sustentação e não exponha a conversa interna.`,
           },
           ...safeHistory,
           { role: 'user', content: minimizedQuestion },
