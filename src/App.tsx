@@ -600,7 +600,7 @@ export default function App() {
       {/* Mobile Fixed Bottom Thumb Bar (<= 15% combined sticky height) */}
       <nav
         aria-label="Navegação rápida"
-        className="lg:hidden fixed bottom-0 left-0 right-0 z-30 h-16 bg-white/95 dark:bg-[#141D1A]/95 backdrop-blur-md border-t border-[#DDE5E1] dark:border-[#24332D] grid grid-cols-5 items-center"
+        className="lg:hidden fixed bottom-0 left-0 right-0 z-30 h-16 bg-white/95 dark:bg-[#141D1A]/95 backdrop-blur-md border-t border-[#DDE5E1] dark:border-[#24332D] grid grid-cols-4 items-center"
       >
         {[
           { id: 'community' as ActiveTab, label: 'Feed', icon: <Compass className="w-5 h-5" /> },
