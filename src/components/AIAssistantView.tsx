@@ -28,6 +28,7 @@ import type {
 interface AIAssistantViewProps {
   profile: PublicProfile;
   onNavigate: (tab: ActiveTab) => void;
+  initialAgentId?: string;
 }
 
 const SPECIALIST_AGENTS = [
@@ -51,14 +52,14 @@ const SUGGESTED_PROMPTS = [
   'Quais grupos da rede ajudam famílias recém-diagnosticadas e na seletividade alimentar?',
 ];
 
-export const AIAssistantView: React.FC<AIAssistantViewProps> = ({ profile, onNavigate }) => {
+export const AIAssistantView: React.FC<AIAssistantViewProps> = ({ profile, onNavigate, initialAgentId = '' }) => {
   const [threads, setThreads] = useState<AIConversation[]>([]);
   const [activeThreadId, setActiveThreadId] = useState<string | null>(null);
   const [messages, setMessages] = useState<AIMessage[]>([]);
   const [lastCitations, setLastCitations] = useState<RagCitationItem[]>([]);
   const [prompt, setPrompt] = useState('');
   const [deepAnalysis, setDeepAnalysis] = useState(false);
-  const [selectedAgentId, setSelectedAgentId] = useState('');
+  const [selectedAgentId, setSelectedAgentId] = useState(initialAgentId);
   const [sending, setSending] = useState(false);
   const [serviceNotice, setServiceNotice] = useState<string | null>(null);
   const [emergencyBanner, setEmergencyBanner] = useState<string | null>(null);
