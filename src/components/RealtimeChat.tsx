@@ -63,6 +63,13 @@ import { ProtectedAttachment } from './ProtectedAttachment';
 
 export type InboxFilter = 'all' | 'ai' | 'direct' | 'group';
 
+// Unified conversation type as specified in requirements
+type ActiveConversation =
+  | { type: 'human'; id: string }
+  | { type: 'group'; id: string }
+  | { type: 'ai'; id: string; agentId?: string }
+  | null;
+
 interface RealtimeChatProps {
   profile: PublicProfile;
   onNavigate: (tab: ActiveTab) => void;
@@ -116,8 +123,17 @@ export const RealtimeChat: React.FC<RealtimeChatProps> = ({
 }) => {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [aiThreads, setAiThreads] = useState<AIConversation[]>([]);
-  const [activeAIThreadId, setActiveAIThreadId] = useState<string | null>(null);
-  const [showAssistant, setShowAssistant] = useState(false);
+
+  // Unified conversation state - single source of truth
+  const [activeConversation, setActiveConversation] = useState<ActiveConversation>(() => {
+    if (activeConversationId) {
+      const conv = conversations.find((c) => c.id === activeConversationId);
+      if (conv) {
+        return { type: conv.type === 'group' ? 'group' : 'human', id: conv.id };
+      }
+    }
+    return null;
+  });
 
   const [inboxFilter, setInboxFilter] = useState<InboxFilter>('all');
   const [conversationSearch, setConversationSearch] = useState('');
@@ -142,29 +158,53 @@ export const RealtimeChat: React.FC<RealtimeChatProps> = ({
   const [showReportModal, setShowReportModal] = useState(false);
   const [reportText, setReportText] = useState('');
 
-  // Keep UI consistent when external module (e.g., SupportGroups) sets activeConversationId
+  // Sync with external activeConversationId (e.g., from SupportGroups)
   useEffect(() => {
     if (activeConversationId) {
-      setShowAssistant(false);
-      setActiveAIThreadId(null);
+      const conv = conversations.find((c) => c.id === activeConversationId);
+      if (conv) {
+        setActiveConversation({ type: conv.type === 'group' ? 'group' : 'human', id: conv.id });
+      }
+    } else if (activeConversation?.type === 'human' || activeConversation?.type === 'group') {
+      // External cleared the conversation
+      setActiveConversation(null);
     }
-  }, [activeConversationId]);
+  }, [activeConversationId, conversations]);
 
-  const activeConversation = useMemo(
-    () => conversations.find((c) => c.id === activeConversationId) ?? null,
-    [conversations, activeConversationId],
+  // Notify parent when human/group conversation changes
+  useEffect(() => {
+    if (activeConversation?.type === 'human' || activeConversation?.type === 'group') {
+      onSelectConversation(activeConversation.id);
+    } else if (activeConversation === null) {
+      onSelectConversation(null);
+    }
+  }, [activeConversation, onSelectConversation]);
+
+  const activeHumanConversation = useMemo(
+    () => {
+      if (activeConversation?.type !== 'human' && activeConversation?.type !== 'group') return null;
+      return conversations.find((c) => c.id === activeConversation.id) ?? null;
+    },
+    [conversations, activeConversation],
   );
 
   const activeAIThread = useMemo(
-    () => aiThreads.find((t) => t.id === activeAIThreadId) ?? null,
-    [aiThreads, activeAIThreadId],
+    () => {
+      if (activeConversation?.type !== 'ai') return null;
+      return aiThreads.find((t) => t.id === activeConversation.id) ?? null;
+    },
+    [aiThreads, activeConversation],
   );
 
   const activeAIProfile = useMemo(
-    () =>
-      findSpecialistAgent(selectedAgentId)
-      ?? findSpecialistAgent(inferSpecialistIdFromTitle(activeAIThread?.title)),
-    [selectedAgentId, activeAIThread?.title],
+    () => {
+      if (activeConversation?.type !== 'ai') return null;
+      return (
+        findSpecialistAgent(activeConversation.agentId ?? '')
+        ?? findSpecialistAgent(inferSpecialistIdFromTitle(activeAIThread?.title))
+      );
+    },
+    [activeConversation, activeAIThread?.title],
   );
 
   const availableDirectUsers = useMemo(
@@ -173,16 +213,16 @@ export const RealtimeChat: React.FC<RealtimeChatProps> = ({
   );
 
   const activeDirectPartner = useMemo(() => {
-    if (!activeConversation || activeConversation.type !== 'direct') return null;
-    const otherUid = activeConversation.participantUids.find((id) => id !== profile.uid);
+    if (!activeHumanConversation || activeHumanConversation.type !== 'direct') return null;
+    const otherUid = activeHumanConversation.participantUids.find((id) => id !== profile.uid);
     if (!otherUid) return null;
     return directoryUsers.find((u) => u.uid === otherUid) ?? null;
-  }, [activeConversation, directoryUsers, profile.uid]);
+  }, [activeHumanConversation, directoryUsers, profile.uid]);
 
   const activeGroupMeta = useMemo(() => {
-    if (!activeConversation || activeConversation.type !== 'group' || !activeConversation.groupId) return null;
-    return groups.find((g) => g.id === activeConversation.groupId) ?? null;
-  }, [activeConversation, groups]);
+    if (!activeHumanConversation || activeHumanConversation.type !== 'group' || !activeHumanConversation.groupId) return null;
+    return groups.find((g) => g.id === activeHumanConversation.groupId) ?? null;
+  }, [activeHumanConversation, groups]);
 
   // Real-time listener for user's AI & specialist threads
   useEffect(() => {
@@ -206,13 +246,13 @@ export const RealtimeChat: React.FC<RealtimeChatProps> = ({
 
   // Real-time listener for active human DM or group conversation messages
   useEffect(() => {
-    if (!activeConversationId) {
+    if (!activeHumanConversation) {
       setMessages([]);
       return;
     }
 
     const msgQuery = query(
-      collection(db, 'conversations', activeConversationId, 'messages'),
+      collection(db, 'conversations', activeHumanConversation.id, 'messages'),
       orderBy('createdAt', 'asc'),
       limit(120),
     );
@@ -227,15 +267,15 @@ export const RealtimeChat: React.FC<RealtimeChatProps> = ({
           })),
         );
       },
-      (err) => handleFirestoreError(err, OperationType.LIST, `conversations/${activeConversationId}/messages`),
+      (err) => handleFirestoreError(err, OperationType.LIST, `conversations/${activeHumanConversation.id}/messages`),
     );
 
-    updateDoc(doc(db, 'conversations', activeConversationId, 'members', profile.uid), {
+    updateDoc(doc(db, 'conversations', activeHumanConversation.id, 'members', profile.uid), {
       unreadCount: 0,
     }).catch(() => undefined);
 
     return unsub;
-  }, [activeConversationId, profile.uid]);
+  }, [activeHumanConversation, profile.uid]);
 
   // Unified list combining human DMs, support groups, general AI, and 11 specialist threads
   const unifiedInboxItems = useMemo(() => {
@@ -311,10 +351,8 @@ export const RealtimeChat: React.FC<RealtimeChatProps> = ({
 
   const openAIThread = (thread: AIConversation) => {
     const inferredAgent = inferSpecialistIdFromTitle(thread.title);
-    setActiveAIThreadId(thread.id);
+    setActiveConversation({ type: 'ai', id: thread.id, agentId: inferredAgent });
     setSelectedAgentId(inferredAgent);
-    setShowAssistant(true);
-    onSelectConversation(null);
     setShowNewModal(false);
     setNewModalError(null);
   };
@@ -323,9 +361,8 @@ export const RealtimeChat: React.FC<RealtimeChatProps> = ({
     setNewModalError(null);
     setCreatingChat(true);
     try {
-      const normalizedTargetId = agentId === 'orientacao-geral' ? 'helena' : agentId;
-
-      if (!normalizedTargetId) {
+      // Empty string = general assistant (Helena)
+      if (!agentId) {
         const existingGeneral = aiThreads.find(
           (t) =>
             inferSpecialistIdFromTitle(t.title) === ''
@@ -336,28 +373,25 @@ export const RealtimeChat: React.FC<RealtimeChatProps> = ({
           return;
         }
         const threadId = await createAIConversation(profile.uid, 'Assistente geral');
-        setActiveAIThreadId(threadId);
+        setActiveConversation({ type: 'ai', id: threadId, agentId: '' });
         setSelectedAgentId('');
-        setShowAssistant(true);
-        onSelectConversation(null);
         setShowNewModal(false);
         return;
       }
 
+      // Specialist agent
       const existingSpecialist = aiThreads.find(
-        (t) => inferSpecialistIdFromTitle(t.title) === normalizedTargetId,
+        (t) => inferSpecialistIdFromTitle(t.title) === agentId,
       );
       if (existingSpecialist) {
         openAIThread(existingSpecialist);
         return;
       }
 
-      const title = buildSpecialistThreadTitle(normalizedTargetId);
+      const title = buildSpecialistThreadTitle(agentId);
       const threadId = await createAIConversation(profile.uid, title);
-      setActiveAIThreadId(threadId);
-      setSelectedAgentId(normalizedTargetId);
-      setShowAssistant(true);
-      onSelectConversation(null);
+      setActiveConversation({ type: 'ai', id: threadId, agentId });
+      setSelectedAgentId(agentId);
       setShowNewModal(false);
     } catch (error) {
       setNewModalError(
@@ -380,9 +414,7 @@ export const RealtimeChat: React.FC<RealtimeChatProps> = ({
         otherUid: target.uid,
         otherName: target.displayName,
       });
-      setShowAssistant(false);
-      setActiveAIThreadId(null);
-      onSelectConversation(convId);
+      setActiveConversation({ type: 'human', id: convId });
       setShowNewModal(false);
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
@@ -406,9 +438,7 @@ export const RealtimeChat: React.FC<RealtimeChatProps> = ({
         myUid: profile.uid,
         myName: profile.displayName,
       });
-      setShowAssistant(false);
-      setActiveAIThreadId(null);
-      onSelectConversation(conversationId);
+      setActiveConversation({ type: 'group', id: conversationId });
       setShowNewModal(false);
       setStatusFeedback(null);
     } catch (error) {
@@ -452,7 +482,7 @@ export const RealtimeChat: React.FC<RealtimeChatProps> = ({
 
   const handleSend = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!activeConversationId || (!draft.trim() && !attachmentUrl)) return;
+    if (!activeHumanConversation || (!draft.trim() && !attachmentUrl)) return;
     const bodyText = draft.trim() || `Anexo: ${attachmentName}`;
 
     const screenRes = await authFetch('/api/moderation/screen', {
@@ -465,9 +495,9 @@ export const RealtimeChat: React.FC<RealtimeChatProps> = ({
       return;
     }
 
-    const shouldCallAgent = activeConversation?.type === 'group' && Boolean(selectedAgentId) && Boolean(draft.trim());
+    const shouldCallAgent = activeHumanConversation?.type === 'group' && Boolean(selectedAgentId) && Boolean(draft.trim());
     await sendChatMessage({
-      conversationId: activeConversationId,
+      conversationId: activeHumanConversation?.id ?? '',
       senderUid: profile.uid,
       senderName: profile.displayName,
       body: bodyText,
@@ -507,7 +537,7 @@ export const RealtimeChat: React.FC<RealtimeChatProps> = ({
           ? `${answerBody}\n\nFontes consultadas:\n${sourceLines.join('\n')}`
           : answerBody;
         await sendChatMessage({
-          conversationId: activeConversationId,
+          conversationId: activeHumanConversation?.id ?? '',
           senderUid: profile.uid,
           senderName: profile.displayName,
           body: messageBody,
@@ -526,8 +556,8 @@ export const RealtimeChat: React.FC<RealtimeChatProps> = ({
   };
 
   const handleBlockOther = async () => {
-    if (!activeConversation || activeConversation.type !== 'direct') return;
-    const otherUid = activeConversation.participantUids.find((id) => id !== profile.uid);
+    if (!activeHumanConversation || activeHumanConversation.type !== 'direct') return;
+    const otherUid = activeHumanConversation.participantUids.find((id) => id !== profile.uid);
     if (!otherUid) return;
     const otherUser = directoryUsers.find((u) => u.uid === otherUid);
     await blockUser(profile.uid, otherUid, otherUser?.displayName || 'Usuário');
@@ -536,11 +566,11 @@ export const RealtimeChat: React.FC<RealtimeChatProps> = ({
 
   const handleReportConversation = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!activeConversationId || reportText.trim().length < 3) return;
+    if (!activeHumanConversation || reportText.trim().length < 3) return;
     await createReport({
       reporterUid: profile.uid,
       targetType: 'message',
-      targetId: activeConversationId,
+      targetId: activeHumanConversation.id,
       reason: reportText,
     });
     setShowReportModal(false);
@@ -552,15 +582,14 @@ export const RealtimeChat: React.FC<RealtimeChatProps> = ({
     if (!activeAIThread) return;
     const idToDelete = activeAIThread.id;
     await deleteAIConversation(idToDelete);
-    setActiveAIThreadId(null);
-    setShowAssistant(false);
+    setActiveConversation(null);
     setShowDetailsDrawer(false);
   };
 
-  const hasActiveThread = Boolean(activeConversationId || showAssistant);
+  const hasActiveThread = Boolean(activeConversation);
 
   const renderDetailsContent = () => {
-    if (showAssistant) {
+    if (activeConversation?.type === 'ai') {
       return (
         <div className="p-4 space-y-5 text-xs">
           <div className="text-center space-y-2 pt-2">
@@ -647,17 +676,17 @@ export const RealtimeChat: React.FC<RealtimeChatProps> = ({
       );
     }
 
-    if (activeConversation) {
-      const isGroup = activeConversation.type === 'group';
+    if (activeHumanConversation) {
+      const isGroup = activeHumanConversation.type === 'group';
       return (
         <div className="p-4 space-y-5 text-xs">
           <div className="text-center space-y-2 pt-2">
             <div className="w-14 h-14 mx-auto rounded-2xl bg-[#E7F3F0] dark:bg-[#193029] text-[#1E6B5C] dark:text-[#4DB69F] flex items-center justify-center text-lg font-semibold">
-              {isGroup ? <Users className="w-6 h-6" /> : activeConversation.title.trim().charAt(0).toUpperCase()}
+              {isGroup ? <Users className="w-6 h-6" /> : activeHumanConversation.title.trim().charAt(0).toUpperCase()}
             </div>
             <div>
               <h4 className="text-sm font-semibold text-[#14201C] dark:text-[#EDF2EF] break-words">
-                {activeConversation.title}
+                {activeHumanConversation.title}
               </h4>
               <p className="text-xs text-[#6B7B74] dark:text-[#84968F]">
                 {isGroup
@@ -692,7 +721,7 @@ export const RealtimeChat: React.FC<RealtimeChatProps> = ({
             <div className="flex justify-between gap-2">
               <span>Participantes</span>
               <span className="font-medium text-[#14201C] dark:text-[#EDF2EF] tabular-nums">
-                {activeGroupMeta?.memberCount ?? activeConversation.participantUids.length}
+                {activeGroupMeta?.memberCount ?? activeHumanConversation.participantUids.length}
               </span>
             </div>
             <div className="flex justify-between gap-2">
@@ -925,8 +954,8 @@ export const RealtimeChat: React.FC<RealtimeChatProps> = ({
               const conv = isAI ? null : entry.item;
 
               const selected = isAI
-                ? showAssistant && aiThread?.id === activeAIThreadId
-                : !showAssistant && conv?.id === activeConversationId;
+                ? activeConversation?.type === 'ai' && aiThread?.id === activeConversation.id
+                : activeConversation?.type !== 'ai' && conv?.id === activeConversation?.id;
 
               const inferredAgent = isAI ? findSpecialistAgent(inferSpecialistIdFromTitle(aiThread!.title)) : null;
               const title = isAI ? aiThread!.title : conv!.title;
@@ -953,9 +982,7 @@ export const RealtimeChat: React.FC<RealtimeChatProps> = ({
                     if (isAI && aiThread) {
                       openAIThread(aiThread);
                     } else if (conv) {
-                      setShowAssistant(false);
-                      setActiveAIThreadId(null);
-                      onSelectConversation(conv.id);
+                      setActiveConversation({ type: conv.type === 'group' ? 'group' : 'human', id: conv.id });
                     }
                   }}
                   className={`w-full text-left px-3.5 py-3 transition-colors ${
@@ -1015,34 +1042,36 @@ export const RealtimeChat: React.FC<RealtimeChatProps> = ({
           hasActiveThread ? 'flex' : 'hidden lg:flex'
         }`}
       >
-        {showAssistant ? (
+        {activeConversation?.type === 'ai' ? (
           <AIAssistantView
             profile={profile}
             embedded
-            activeThreadId={activeAIThreadId}
+            activeThreadId={activeConversation.id}
             activeThreadTitle={activeAIThread?.title}
-            initialAgentId={selectedAgentId}
+            initialAgentId={activeConversation.agentId ?? ''}
             onAgentChange={setSelectedAgentId}
             onActiveThreadChange={(id) => {
-              setActiveAIThreadId(id);
-              if (!id) setShowAssistant(false);
+              if (id) {
+                setActiveConversation((prev) => prev?.type === 'ai' ? { ...prev, id } : null);
+              } else {
+                setActiveConversation(null);
+              }
             }}
             onBackToList={() => {
-              setShowAssistant(false);
-              setActiveAIThreadId(null);
+              setActiveConversation(null);
             }}
             onToggleDetails={() => setShowDetailsDrawer((v) => !v)}
             showDetailsToggle
             externalPrepTrigger={prepTrigger}
             onNavigate={(tab) => {
               if (tab === 'chat') {
-                setShowAssistant(false);
+                setActiveConversation(null);
               } else {
                 onNavigate(tab);
               }
             }}
           />
-        ) : !activeConversation ? (
+        ) : !activeHumanConversation ? (
           <div className="flex-1 flex flex-col items-center justify-center p-8 text-center space-y-4">
             <div className="w-14 h-14 rounded-2xl bg-[#E7F3F0] dark:bg-[#193029] text-[#1E6B5C] dark:text-[#4DB69F] flex items-center justify-center">
               <MessageSquare className="w-7 h-7" />
@@ -1074,7 +1103,7 @@ export const RealtimeChat: React.FC<RealtimeChatProps> = ({
               <div className="flex items-center gap-2.5 min-w-0">
                 <button
                   type="button"
-                  onClick={() => onSelectConversation(null)}
+                  onClick={() => setActiveConversation(null)}
                   aria-label="Voltar para lista de conversas"
                   className="lg:hidden min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl border border-[#DDE5E1] dark:border-[#24332D] hover:bg-[#EFF3F1] dark:hover:bg-[#192420] shrink-0"
                 >
@@ -1082,10 +1111,10 @@ export const RealtimeChat: React.FC<RealtimeChatProps> = ({
                 </button>
                 <div className="min-w-0">
                   <h3 className="text-sm font-semibold truncate text-[#14201C] dark:text-[#EDF2EF]">
-                    {activeConversation.title}
+                    {activeHumanConversation?.title}
                   </h3>
                   <p className="text-xs text-[#6B7B74] dark:text-[#84968F] truncate">
-                    {activeConversation.type === 'group'
+                    {activeHumanConversation?.type === 'group'
                       ? 'Chat do grupo · pessoas e agentes sob demanda'
                       : 'Conversa privada protegida'}
                   </p>
@@ -1103,7 +1132,7 @@ export const RealtimeChat: React.FC<RealtimeChatProps> = ({
                     className="min-h-[38px] pl-8 pr-3 py-1 rounded-xl bg-[#F6F8F7] dark:bg-[#0D1311] border border-[#DDE5E1] dark:border-[#24332D] text-xs w-36 md:w-44"
                   />
                 </div>
-                {activeConversation.type === 'direct' && (
+                {activeHumanConversation?.type === 'direct' && (
                   <button
                     type="button"
                     onClick={() => void handleBlockOther()}
@@ -1189,7 +1218,7 @@ export const RealtimeChat: React.FC<RealtimeChatProps> = ({
                               type="button"
                               onClick={() =>
                                 void toggleMessageReaction(
-                                  activeConversation.id,
+                                  activeHumanConversation?.id ?? '',
                                   msg.id,
                                   msg.reactions ?? [],
                                   'acolher',
@@ -1246,7 +1275,7 @@ export const RealtimeChat: React.FC<RealtimeChatProps> = ({
                 </div>
               )}
 
-              {activeConversation.type === 'group' && (
+              {activeHumanConversation?.type === 'group' && (
                 <div className="flex flex-wrap items-center gap-2">
                   <label className="inline-flex items-center gap-2 text-xs font-medium text-[#4A5A54] dark:text-[#A3B5AE]">
                     <Sparkles className="w-4 h-4 text-[#5B47B0] dark:text-[#C5B8FF]" />
