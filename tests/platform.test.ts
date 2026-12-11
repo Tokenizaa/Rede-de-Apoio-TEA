@@ -463,7 +463,7 @@ test('Orquestração: especialistas leem contribuições dos colegas, conversam 
 
   const assistant = new AIAssistantService(provider, new RagEngine());
   const reply = await assistant.chat({
-    userMessage: 'A escola não oferece adaptação e quero entender meus direitos pela LBI.',
+    userMessage: 'A escola não aceita a prancha de CAA e quero entender meus direitos pela LBI.',
   });
 
   assert.ok(reply.answer.length > 0);
