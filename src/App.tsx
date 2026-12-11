@@ -84,7 +84,7 @@ export default function App() {
   const [role, setRole] = useState<UserRole>('caregiver');
   const [bootstrapping, setBootstrapping] = useState(false);
 
-  const [activeTab, setActiveTab] = useState<ActiveTab>('community');
+  const [activeTab, setActiveTab] = useState<ActiveTab>('chat');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [notifDrawerOpen, setNotifDrawerOpen] = useState(false);
 
@@ -391,7 +391,7 @@ export default function App() {
         <div className="flex flex-col items-center gap-3 w-full">
           <button
             type="button"
-            onClick={() => setActiveTab('community')}
+            onClick={() => setActiveTab('chat')}
             title="Rede de Apoio TEA"
             aria-label="Rede de Apoio TEA — Ir para Comunidade"
             className="w-10 h-10 rounded-xl bg-white text-[#0B251F] flex items-center justify-center font-display font-bold text-sm shadow-xs"
