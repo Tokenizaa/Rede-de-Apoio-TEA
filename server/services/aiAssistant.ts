@@ -177,8 +177,9 @@ export class AIAssistantService {
     }
 
     // Helena sempre consolida, inclusive quando só um especialista foi necessário.
+    const safetyOverride = successful.some((item) => item.agent.id === 'seguranca-protecao');
     let answer = successful[0].content;
-    const finalPersonaPrompt = params.requestedAgentId && params.requestedAgentId !== 'helena'
+    const finalPersonaPrompt = safetyOverride || (params.requestedAgentId && params.requestedAgentId !== 'helena')
       ? `${successful[0].agent.systemPrompt}\n\nVocê recebeu a discussão interna como parecerista responsável. Escreva diretamente para a família na sua própria voz, com orientação clara e didática. Não diga que é Helena.`
       : COORDINATOR_AGENT.systemPrompt;
     try {
@@ -202,7 +203,6 @@ export class AIAssistantService {
       // Fallback seguro: entrega a contribuição inicial mais relevante sem alegar síntese concluída.
     }
 
-    const safetyOverride = successful.some((item) => item.agent.id === 'seguranca-protecao');
     const respondingAgent = safetyOverride
       ? { id: 'seguranca-protecao', name: 'Daniel' }
       : params.requestedAgentId && params.requestedAgentId !== 'helena'
