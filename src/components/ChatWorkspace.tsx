@@ -140,18 +140,6 @@ export const ChatWorkspace: React.FC<Props> = ({ profile, onNavigate, conversati
   return (
     <div className="h-full min-h-0 w-full flex overflow-hidden rounded-none border-0 bg-[#EFEAE2] dark:bg-[#0B141A] font-[Segoe_UI,Helvetica,Arial,sans-serif]">
 
-      <nav aria-label="Navegação do chat" className="hidden md:flex w-[60px] shrink-0 flex-col items-center justify-between bg-[#F0F2F5] dark:bg-[#202C33] border-r border-[#DDE3E7] dark:border-[#34434B] py-3">
-        <div className="flex flex-col items-center gap-3">
-          <button title="Conversas" aria-label="Conversas" className="w-10 h-10 rounded-full bg-[#D9FDD3] text-[#008069] flex items-center justify-center"><MessageCircle size={20}/></button>
-          <button title="Grupos de apoio" aria-label="Grupos de apoio" onClick={()=>onNavigate('groups')} className="w-10 h-10 rounded-full text-[#54656D] hover:bg-black/5 flex items-center justify-center"><Users size={19}/></button>
-          <button title="Eventos" aria-label="Eventos" onClick={()=>onNavigate('events')} className="w-10 h-10 rounded-full text-[#54656D] hover:bg-black/5 flex items-center justify-center"><CalendarDays size={19}/></button>
-          <button title="Comunidade" aria-label="Comunidade" onClick={()=>onNavigate('community')} className="w-10 h-10 rounded-full text-[#54656D] hover:bg-black/5 flex items-center justify-center"><MessageCircle size={19}/></button>
-        </div>
-        <div className="flex flex-col items-center gap-3">
-          <button title="Alternar tema" aria-label="Alternar tema" onClick={()=>{document.documentElement.classList.toggle('dark');setDark(v=>!v);}} className="w-10 h-10 rounded-full text-[#54656D] flex items-center justify-center">{dark?<Sun size={19}/>:<Moon size={19}/>}</button>
-          <button title="Configurações" aria-label="Configurações" onClick={()=>onNavigate('profile')} className="w-10 h-10 rounded-full text-[#54656D] flex items-center justify-center"><Settings size={19}/></button>
-        </div>
-      </nav>
       <aside className={`w-full sm:w-[360px] xl:w-[400px] shrink-0 flex-col border-r border-[#DDE5E1] dark:border-[#24332D] ${active ? 'hidden lg:flex' : 'flex'}`}>
         <div className="h-[60px] px-4 flex items-center justify-between bg-[#F0F2F5] dark:bg-[#202C33] border-b border-[#DDE3E7] dark:border-[#34434B]">
           <h2 className="text-[20px] font-bold tracking-[-.4px] text-[#111B21] dark:text-[#E9EDEF]">Conversas</h2>
