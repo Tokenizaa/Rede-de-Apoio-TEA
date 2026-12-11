@@ -96,6 +96,7 @@ export default function App() {
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [activeConversationId, setActiveConversationId] = useState<string | null>(null);
   const [directoryUsers, setDirectoryUsers] = useState<PublicProfile[]>([]);
+  const [directoryUsersError, setDirectoryUsersError] = useState<string | null>(null);
   const [blockedUids, setBlockedUids] = useState<Set<string>>(new Set());
   const [contents, setContents] = useState<EducationalContent[]>([]);
   const [favoriteLibIds, setFavoriteLibIds] = useState<Set<string>>(new Set());
@@ -144,7 +145,15 @@ export default function App() {
         setPrivateProfile(res.privateProfile);
         setRole(res.role);
         const usersList = await listPublicProfiles();
-        if (!cancelled) setDirectoryUsers(usersList);
+        if (!cancelled) {
+          setDirectoryUsers(usersList);
+          setDirectoryUsersError(null);
+        }
+      } catch (error) {
+        console.error('Falha ao carregar diretório de membros:', error);
+        if (!cancelled) {
+          setDirectoryUsersError(error instanceof Error ? error.message : String(error));
+        }
       } finally {
         if (!cancelled) setBootstrapping(false);
       }
@@ -530,6 +539,7 @@ export default function App() {
               profile={publicProfile}
               conversations={conversations}
               directoryUsers={directoryUsers}
+              directoryUsersError={directoryUsersError}
               blockedUids={blockedUids}
               onlineUids={socket.onlineUids}
               wsConnected={socket.connected}
