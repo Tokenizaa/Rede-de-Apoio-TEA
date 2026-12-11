@@ -1,12 +1,14 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Ban,
+  Bot,
   Flag,
   Paperclip,
   Plus,
   Reply,
   Search,
   Send,
+  Sparkles,
   ShieldAlert,
   Smile,
   Users,
@@ -52,6 +54,20 @@ interface RealtimeChatProps {
   }) => void;
 }
 
+const CHAT_AGENTS = [
+  { id: 'helena', name: 'Helena', specialty: 'Orientadora geral' },
+  { id: 'direitos-legislacao', name: 'Marina', specialty: 'Direitos e legislação' },
+  { id: 'educacao-inclusiva', name: 'Rafael', specialty: 'Educação inclusiva' },
+  { id: 'comunicacao-caa', name: 'Clara', specialty: 'Comunicação e CAA' },
+  { id: 'desenvolvimento-aprendizagem', name: 'Miguel', specialty: 'Desenvolvimento' },
+  { id: 'saude-terapias', name: 'Beatriz', specialty: 'Saúde e terapias' },
+  { id: 'assistencia-social', name: 'Joana', specialty: 'Assistência social' },
+  { id: 'acolhimento-familiar', name: 'Lívia', specialty: 'Acolhimento familiar' },
+  { id: 'conhecimento-cientifico', name: 'André', specialty: 'Evidências científicas' },
+  { id: 'rede-servicos', name: 'Camila', specialty: 'Rede de apoio e serviços' },
+  { id: 'seguranca-protecao', name: 'Daniel', specialty: 'Segurança e proteção' },
+] as const;
+
 export const RealtimeChat: React.FC<RealtimeChatProps> = ({
   profile,
   conversations,
@@ -67,7 +83,10 @@ export const RealtimeChat: React.FC<RealtimeChatProps> = ({
 }) => {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [draft, setDraft] = useState('');
+  const [selectedAgentId, setSelectedAgentId] = useState('');
+  const [callingAgent, setCallingAgent] = useState(false);
   const [historySearch, setHistorySearch] = useState('');
+  const [conversationSearch, setConversationSearch] = useState('');
   const [replyTo, setReplyTo] = useState<ChatMessage | null>(null);
   const [attachmentUrl, setAttachmentUrl] = useState('');
   const [attachmentName, setAttachmentName] = useState('');
@@ -116,6 +135,15 @@ export const RealtimeChat: React.FC<RealtimeChatProps> = ({
 
     return unsub;
   }, [activeConversationId, profile.uid]);
+
+  const filteredConversations = useMemo(() => {
+    const term = conversationSearch.trim().toLowerCase();
+    if (!term) return conversations;
+    return conversations.filter((conversation) =>
+      conversation.title.toLowerCase().includes(term) ||
+      conversation.lastMessagePreview.toLowerCase().includes(term),
+    );
+  }, [conversations, conversationSearch]);
 
   const filteredMessages = useMemo(() => {
     const q = historySearch.trim().toLowerCase();
@@ -182,6 +210,7 @@ export const RealtimeChat: React.FC<RealtimeChatProps> = ({
       return;
     }
 
+    const shouldCallAgent = activeConversation?.type === 'group' && Boolean(selectedAgentId) && Boolean(draft.trim());
     const msgId = await sendChatMessage({
       conversationId: activeConversationId,
       senderUid: profile.uid,
@@ -207,6 +236,47 @@ export const RealtimeChat: React.FC<RealtimeChatProps> = ({
     setAttachmentUrl('');
     setAttachmentName('');
     setStatusFeedback(screen.emergencyGuidance ?? null);
+
+    if (shouldCallAgent) {
+      setCallingAgent(true);
+      try {
+        const agentResponse = await authFetch('/api/ai/group-chat', {
+          method: 'POST',
+          body: JSON.stringify({ message: bodyText, agentId: selectedAgentId }),
+        });
+        const data = await agentResponse.json();
+        if (!agentResponse.ok) {
+          setStatusFeedback(data.error || 'O agente não conseguiu responder agora. Sua mensagem já foi enviada ao grupo.');
+          return;
+        }
+
+        const respondingAgentId = data.respondingAgent?.id || selectedAgentId;
+        const answerBody = String(data.answer || 'Não foi possível gerar uma resposta completa.');
+        const sourceLines = Array.isArray(data.citations)
+          ? data.citations.slice(0, 4).map((citation: { title?: string; sourceName?: string }) =>
+              citation.title ? `• ${citation.title}${citation.sourceName ? ` — ${citation.sourceName}` : ''}` : '',
+            ).filter(Boolean)
+          : [];
+        const messageBody = sourceLines.length > 0
+          ? `${answerBody}\n\nFontes consultadas:\n${sourceLines.join('\n')}`
+          : answerBody;
+        await sendChatMessage({
+          conversationId: activeConversationId,
+          senderUid: profile.uid,
+          senderName: profile.displayName,
+          body: messageBody,
+          agentId: respondingAgentId,
+        });
+        if (data.emergencyGuidance) setStatusFeedback(data.emergencyGuidance);
+        else if (data.fallbackUsed) setStatusFeedback('O agente respondeu usando o modelo de contingência.');
+      } catch (error) {
+        setStatusFeedback(error instanceof Error
+          ? `Sua mensagem foi enviada, mas o agente não respondeu: ${error.message}`
+          : 'Sua mensagem foi enviada, mas o agente não respondeu.');
+      } finally {
+        setCallingAgent(false);
+      }
+    }
   };
 
   const handleStartDirect = async (target: PublicProfile) => {
@@ -250,10 +320,10 @@ export const RealtimeChat: React.FC<RealtimeChatProps> = ({
   }, [activeConversation, onlineUids, profile.uid]);
 
   return (
-    <div className="bg-white dark:bg-[#141D1A] border border-[#DDE5E1] dark:border-[#24332D] rounded-2xl overflow-hidden grid grid-cols-1 lg:grid-cols-12 min-h-[620px]">
+    <div className="bg-[#f0f2f5] dark:bg-[#111b21] border border-[#d8dde1] dark:border-[#26343d] rounded-xl overflow-hidden grid grid-cols-1 lg:grid-cols-[340px_minmax(0,1fr)] h-[min(78vh,860px)] min-h-[620px] shadow-sm">
       {/* Left Conversations List */}
       <aside
-        className={`lg:col-span-4 border-b lg:border-b-0 lg:border-r border-[#DDE5E1] dark:border-[#24332D] flex flex-col ${
+        className={`border-b lg:border-b-0 lg:border-r border-[#d8dde1] dark:border-[#26343d] bg-white dark:bg-[#111b21] flex flex-col min-h-0 ${
           activeConversationId ? 'hidden lg:flex' : 'flex'
         }`}
       >
@@ -274,8 +344,15 @@ export const RealtimeChat: React.FC<RealtimeChatProps> = ({
           </button>
         </div>
 
-        <div className="flex-1 overflow-y-auto divide-y divide-[#DDE5E1] dark:divide-[#24332D]">
-          {conversations.length === 0 ? (
+        <div className="px-3 py-2 border-b border-[#e9edef] dark:border-[#26343d]">
+          <div className="relative">
+            <Search className="w-4 h-4 text-[#667781] absolute left-3 top-1/2 -translate-y-1/2" />
+            <input value={conversationSearch} onChange={(e) => setConversationSearch(e.target.value)} placeholder="Pesquisar conversas" className="w-full h-9 pl-9 pr-3 rounded-lg bg-[#f0f2f5] dark:bg-[#202c33] text-sm text-[#3b4a54] dark:text-[#e9edef] placeholder:text-[#667781] outline-none" />
+          </div>
+        </div>
+
+        <div className="flex-1 overflow-y-auto">
+          {filteredConversations.length === 0 ? (
             <div className="p-6 text-center space-y-2">
               <p className="text-sm font-medium">Nenhuma conversa aberta</p>
               <p className="text-xs text-[#4A5A54] dark:text-[#A3B5AE]">
@@ -283,7 +360,7 @@ export const RealtimeChat: React.FC<RealtimeChatProps> = ({
               </p>
             </div>
           ) : (
-            conversations.map((conv) => {
+            filteredConversations.map((conv) => {
               const selected = conv.id === activeConversationId;
               const isOtherOnline =
                 conv.type === 'direct' &&
@@ -293,21 +370,24 @@ export const RealtimeChat: React.FC<RealtimeChatProps> = ({
                   key={conv.id}
                   type="button"
                   onClick={() => onSelectConversation(conv.id)}
-                  className={`w-full text-left p-4 transition-colors ${
+                  className={`w-full text-left px-3 py-3 transition-colors border-b border-[#f0f2f5] dark:border-[#202c33] ${
                     selected
-                      ? 'bg-[#EFF3F1] dark:bg-[#192420]'
-                      : 'hover:bg-[#F6F8F7] dark:hover:bg-[#0D1311]'
+                      ? 'bg-[#f0f2f5] dark:bg-[#2a3942]'
+                      : 'hover:bg-[#f5f6f6] dark:hover:bg-[#202c33]'
                   }`}
                 >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-sm font-semibold truncate">{conv.title}</span>
-                    <span className="text-[11px] text-[#6B7B74] dark:text-[#84968F] whitespace-nowrap">
-                      {conv.type === 'group' ? 'Grupo' : isOtherOnline ? 'Online' : 'Privada'}
-                    </span>
+                  <div className="flex items-center gap-3">
+                    <div className="w-12 h-12 shrink-0 rounded-full bg-[#dfe8e5] dark:bg-[#35464f] text-[#31594f] dark:text-[#d7e5df] flex items-center justify-center text-base font-semibold">{conv.title.trim().charAt(0).toUpperCase()}</div>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-sm font-semibold truncate text-[#111b21] dark:text-[#e9edef]">{conv.title}</span>
+                        <span className="text-[11px] text-[#6B7B74] dark:text-[#84968F] whitespace-nowrap">
+                          {conv.type === 'group' ? 'Grupo' : isOtherOnline ? 'Online' : 'Privada'}
+                        </span>
+                      </div>
+                      <p className="text-xs text-[#667781] dark:text-[#8696a0] truncate mt-1">{conv.lastMessagePreview || (conv.type === "group" ? "Grupo de apoio" : "Inicie uma conversa")}</p>
+                    </div>
                   </div>
-                  <p className="text-xs text-[#4A5A54] dark:text-[#A3B5AE] truncate mt-1">
-                    {conv.lastMessagePreview}
-                  </p>
                 </button>
               );
             })
@@ -317,7 +397,7 @@ export const RealtimeChat: React.FC<RealtimeChatProps> = ({
 
       {/* Right Active Thread */}
       <section
-        className={`lg:col-span-8 flex flex-col ${
+        className={`flex flex-col min-h-0 bg-[#efeae2] dark:bg-[#0b141a] ${
           activeConversationId ? 'flex' : 'hidden lg:flex'
         }`}
       >
@@ -345,7 +425,7 @@ export const RealtimeChat: React.FC<RealtimeChatProps> = ({
                   <h3 className="text-sm font-semibold truncate">{activeConversation.title}</h3>
                   <p className="text-xs text-[#6B7B74] dark:text-[#84968F]">
                     {activeConversation.type === 'group'
-                      ? 'Chat do grupo de apoio'
+                      ? 'Chat do grupo · pessoas e agentes sob demanda'
                       : otherParticipantOnline
                         ? 'Online agora'
                         : 'Conversa privada protegida'}
@@ -393,20 +473,24 @@ export const RealtimeChat: React.FC<RealtimeChatProps> = ({
             )}
 
             {/* Messages List */}
-            <div className="flex-1 overflow-y-auto p-4 space-y-3 max-h-[420px]">
+            <div className="flex-1 min-h-0 overflow-y-auto px-5 py-5 space-y-3 bg-[#efeae2] dark:bg-[#0b141a]">
               {filteredMessages.map((msg) => {
-                const isMine = msg.senderUid === profile.uid;
+                const isAgentReply = Boolean(msg.agentId);
+                const agent = CHAT_AGENTS.find((item) => item.id === msg.agentId);
+                const isMine = msg.senderUid === profile.uid && !isAgentReply;
                 return (
                   <div key={msg.id} className={`flex flex-col ${isMine ? 'items-end' : 'items-start'}`}>
                     <div
                       className={`max-w-[85%] sm:max-w-[75%] rounded-2xl px-4 py-2.5 space-y-1.5 ${
                         isMine
                           ? 'bg-[#1E6B5C] text-white'
-                          : 'bg-[#EFF3F1] dark:bg-[#192420] text-[#14201C] dark:text-[#EDF2EF]'
+                          : isAgentReply
+                            ? 'bg-[#F0EDFF] dark:bg-[#211D35] text-[#282044] dark:text-[#E9E3FF] border border-[#D9D0FF] dark:border-[#393052]'
+                            : 'bg-[#EFF3F1] dark:bg-[#192420] text-[#14201C] dark:text-[#EDF2EF]'
                       }`}
                     >
                       <div className="flex items-center justify-between gap-4 text-[11px] opacity-80">
-                        <span className="font-semibold">{msg.senderName}</span>
+                        <span className="font-semibold">{isAgentReply ? <><Bot className="w-3.5 h-3.5 inline mr-1" />{agent?.name || 'Agente IA'} <span className="font-normal">· IA solicitada por {msg.senderName}</span></> : msg.senderName}</span>
                         <div className="flex items-center gap-1.5">
                           <button
                             type="button"
@@ -471,7 +555,7 @@ export const RealtimeChat: React.FC<RealtimeChatProps> = ({
             {/* Composer */}
             <form
               onSubmit={handleSend}
-              className="p-4 border-t border-[#DDE5E1] dark:border-[#24332D] space-y-2"
+              className="px-4 py-3 border-t border-[#e9edef] dark:border-[#26343d] bg-[#f0f2f5] dark:bg-[#202c33] space-y-2"
             >
               {replyTo && (
                 <div className="flex items-center justify-between px-3 py-1.5 rounded-lg bg-[#EFF3F1] dark:bg-[#192420] text-xs">
@@ -480,6 +564,35 @@ export const RealtimeChat: React.FC<RealtimeChatProps> = ({
                     Cancelar
                   </button>
                 </div>
+              )}
+              {activeConversation.type === 'group' && (
+                <div className="flex flex-wrap items-center gap-2">
+                  <label className="inline-flex items-center gap-2 text-xs font-medium text-[#4A5A54] dark:text-[#A3B5AE]">
+                    <Sparkles className="w-4 h-4 text-[#7562C7]" />
+                    Responder com agente
+                    <select
+                      value={selectedAgentId}
+                      onChange={(e) => setSelectedAgentId(e.target.value)}
+                      disabled={callingAgent}
+                      className="min-h-[36px] max-w-[220px] px-2.5 rounded-lg bg-[#F6F8F7] dark:bg-[#0D1311] border border-[#DDE5E1] dark:border-[#393052] text-xs"
+                    >
+                      <option value="">Somente pessoas</option>
+                      {CHAT_AGENTS.map((agent) => (
+                        <option key={agent.id} value={agent.id}>{agent.name} — {agent.specialty}</option>
+                      ))}
+                    </select>
+                  </label>
+                  {selectedAgentId && (
+                    <span className="text-[11px] text-[#7562C7] dark:text-[#B9AAFF]">
+                      A resposta será publicada neste grupo. Só a mensagem enviada será compartilhada com a IA; o histórico anterior não é enviado.
+                    </span>
+                  )}
+                </div>
+              )}
+              {callingAgent && (
+                <p className="text-xs text-[#7562C7] dark:text-[#B9AAFF] flex items-center gap-1.5">
+                  <Sparkles className="w-3.5 h-3.5 animate-pulse" /> O agente está preparando uma resposta para o grupo...
+                </p>
               )}
               {attachmentName && (
                 <div className="flex items-center justify-between px-3 py-1.5 rounded-lg bg-[#EFF3F1] dark:bg-[#192420] text-xs">
@@ -513,11 +626,12 @@ export const RealtimeChat: React.FC<RealtimeChatProps> = ({
                   value={draft}
                   onChange={(e) => handleDraftChange(e.target.value)}
                   placeholder="Digite sua mensagem..."
-                  className="flex-1 min-h-[44px] px-3.5 py-2 rounded-xl bg-[#F6F8F7] dark:bg-[#0D1311] border border-[#DDE5E1] dark:border-[#24332D] text-sm"
+                  className="flex-1 min-h-[44px] px-5 py-2 rounded-full bg-white dark:bg-[#2a3942] border border-transparent text-sm text-[#111b21] dark:text-[#e9edef] placeholder:text-[#667781]"
                 />
                 <button
                   type="submit"
-                  className="min-h-[44px] px-4 py-2 rounded-xl bg-[#1E6B5C] hover:bg-[#175549] text-white text-sm font-medium inline-flex items-center gap-1.5"
+                  disabled={callingAgent}
+                  className="min-h-[44px] min-w-[44px] px-4 py-2 rounded-full bg-[#00a884] hover:bg-[#008f70] disabled:opacity-50 text-white text-sm font-medium inline-flex items-center justify-center gap-1.5"
                 >
                   <Send className="w-4 h-4" />
                   <span className="hidden sm:inline">Enviar</span>

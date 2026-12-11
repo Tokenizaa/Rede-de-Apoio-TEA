@@ -165,6 +165,13 @@ test('CENÁRIO D: Isolamento de dados, autenticação obrigatória e proteção 
     const unauthRes = await fetch(`${baseUrl}/api/auth/me`);
     assert.equal(unauthRes.status, 401);
 
+    const unauthGroupAgent = await fetch(`${baseUrl}/api/ai/group-chat`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ message: 'Ajude o grupo', agentId: 'helena' }),
+    });
+    assert.equal(unauthGroupAgent.status, 401);
+
     // Usuário comum tentando acessar rota administrativa -> 403
     const forbiddenAdmin = await fetch(`${baseUrl}/api/ai/admin/status`, {
       headers: { Authorization: 'Bearer regular-user-token' },
@@ -474,4 +481,51 @@ test('Orquestração: especialistas leem contribuições dos colegas, conversam 
   assert.ok(observedMessages.some((messages) => messages.some((message) => message.content.includes('CONVERSA ENTRE COLEGAS'))));
   assert.ok(observedMessages.some((messages) => messages.some((message) => message.content.includes('CONVERSA COMPLETA ENTRE ESPECIALISTAS'))));
   assert.ok(observedMessages.some((messages) => messages.some((message) => message.content.includes('Você é Helena'))));
+});
+
+test('Chat em grupo: invocação explícita preserva a identidade do especialista escolhido', async () => {
+  const observed: Array<Array<{ role: string; content: string }>> = [];
+  const provider = new AIProviderService({
+    apiKey: 'nvapi-test-key',
+    config: { maxRetries: 0 },
+    fetchImpl: async (_url, init) => {
+      const payload = JSON.parse(String(init?.body)) as {
+        model: string;
+        messages: Array<{ role: string; content: string }>;
+      };
+      observed.push(payload.messages);
+      return makeJsonResponse(200, {
+        model: payload.model,
+        choices: [{ message: { content: 'Use recursos de comunicação acessível e respeite a forma de expressão da pessoa.' } }],
+        usage: { prompt_tokens: 12, completion_tokens: 20 },
+      });
+    },
+  });
+
+  const assistant = new AIAssistantService(provider, new RagEngine());
+  const reply = await assistant.chat({
+    userMessage: 'Como posso apoiar uma pessoa que usa prancha?',
+    requestedAgentId: 'comunicacao-caa',
+  });
+
+  assert.equal(reply.respondingAgent.id, 'comunicacao-caa');
+  assert.equal(reply.respondingAgent.name, 'Clara');
+  assert.ok(reply.answer.length > 0);
+  assert.ok(observed.some((messages) => messages.some((message) => message.content.includes('Você é Clara'))));
+});
+
+test('Chat em grupo: agente de proteção tem prioridade sobre agente solicitado', () => {
+  const routed = routeSpecialistAgents(
+    'Há uma situação de abuso e preciso proteger uma criança.',
+    3,
+    'comunicacao-caa',
+  );
+  assert.equal(routed.length, 1);
+  assert.equal(routed[0].id, 'seguranca-protecao');
+});
+
+test('Chat em grupo: regras restringem respostas de agentes a salas de grupo e IDs conhecidos', () => {
+  const rules = fs.readFileSync(path.resolve(process.cwd(), 'firestore.rules'), 'utf-8');
+  assert.match(rules, /data\.agentId in \['helena', 'direitos-legislacao'/);
+  assert.match(rules, /!\('agentId' in incoming\(\)\) \|\| get\([\s\S]*?\.data\.type == 'group'/);
 });
