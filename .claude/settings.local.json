@@ -8,7 +8,18 @@
       "Bash(npm install:*)",
       "Bash(set NODE_ENV=test:*)",
       "Bash(git:*)",
-      "Bash(npm test:*)"
+      "Bash(npm test:*)",
+      "Bash(curl:*)",
+      "Bash(npx firebase:*)",
+      "Bash(java:*)",
+      "Bash(winget install:*)",
+      "Bash(export:*)",
+      "Bash(PATH=\"/c/Program Files/Eclipse Adoptium/jdk-21.0.13.10002-hotspot/bin:/c/Program Files/nodejs:/usr/bin:/bin\" node_modules/.bin/firebase emulators:start:*)",
+      "Bash(taskkill:*)",
+      "Bash(PATH=\"/c/Program Files/Eclipse Adoptium/jdk-21.0.13.10002-hotspot/bin:/c/Program Files/nodejs:/usr/bin:/bin\" timeout 60 node_modules/.bin/firebase emulators:start:*)",
+      "Bash(netstat:*)",
+      "Bash(PATH=\"/c/Program Files/Eclipse Adoptium/jdk-21.0.13.10002-hotspot/bin:/c/Program Files/nodejs:/usr/bin:/bin\" FIRESTORE_EMULATOR_HOST=localhost:8080 FIREBASE_AUTH_EMULATOR_HOST=localhost:9099 npx tsx:*)",
+      "Bash(PATH=\"/c/Program Files/Eclipse Adoptium/jdk-21.0.13.10002-hotspot/bin:/c/Program Files/nodejs:/usr/bin:/bin\" FIRESTORE_EMULATOR_HOST=localhost:8080 FIREBASE_AUTH_EMULATOR_HOST=localhost:9099 timeout 60 npm run:*)"
     ]
   }
 }
