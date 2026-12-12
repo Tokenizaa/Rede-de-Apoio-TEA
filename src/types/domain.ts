@@ -102,12 +102,27 @@ export interface GroupMember {
   joinedAt?: unknown;
 }
 
+export interface ConversationMemorySummary {
+  mainGoal: string;
+  contextNotes?: string[];
+  guidanceGiven?: string[];
+  openQuestions?: string[];
+  nextSteps?: string[];
+  participatingAgentIds?: string[];
+  autoSummonMuted?: boolean;
+  pendingSuggestedAgentId?: string;
+  updatedAt?: string;
+}
+
 export interface Conversation {
   id: string;
   type: 'direct' | 'group';
   title: string;
   groupId?: string;
   participantUids: string[];
+  agentIds?: string[];
+  memorySummary?: ConversationMemorySummary;
+  summonLog?: string[];
   createdBy: string;
   lastMessagePreview: string;
   lastMessageAt?: unknown;
@@ -207,6 +222,8 @@ export interface AIConversation {
   id: string;
   ownerUid: string;
   title: string;
+  memorySummary?: ConversationMemorySummary;
+  summonLog?: string[];
   updatedAt?: unknown;
   createdAt?: unknown;
 }

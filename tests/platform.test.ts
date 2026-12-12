@@ -19,7 +19,12 @@ import {
   saveValidatedBase64Upload,
 } from '../server/services/uploads.ts';
 import { ModelRouter } from '../server/services/nvidia/ModelRouter.ts';
-import { COORDINATOR_AGENT, SPECIALIST_AGENTS, routeSpecialistAgents } from '../server/services/agents/specialistAgents.ts';
+import {
+  COORDINATOR_AGENT,
+  detectSummonedAgentIds,
+  routeSpecialistAgents,
+  SPECIALIST_AGENTS,
+} from '../server/services/agents/specialistAgents.ts';
 import { AIAssistantService } from '../server/services/aiAssistant.ts';
 
 function makeJsonResponse(status: number, body: unknown): Response {
@@ -591,4 +596,75 @@ test('Integridade Firestore, unificação do chat sem WebSocket/aba separada e a
     assert.ok(fs.existsSync(path.resolve(process.cwd(), asset)), `Artefato PWA ausente: ${asset}`);
   }
 });
+
+test('Colaboração multiagente visível: detectSummonedAgentIds e turnos sequenciais na mesma conversa', async () => {
+  const summoned = detectSummonedAgentIds('Helena, pode chamar a @Marina e convidar o Rafael para opinar?');
+  assert.deepEqual(summoned, ['helena', 'direitos-legislacao', 'educacao-inclusiva']);
+
+  const observedSystemPrompts: string[] = [];
+  const provider = new AIProviderService({
+    apiKey: 'nvapi-test-key',
+    config: { maxRetries: 0 },
+    fetchImpl: async (_url, init) => {
+      const payload = JSON.parse(String(init?.body)) as {
+        model: string;
+        messages: Array<{ role: string; content: string }>;
+      };
+      const sys = payload.messages[0]?.content ?? '';
+      observedSystemPrompts.push(sys);
+      const isHelena = sys.includes('Você é Helena');
+      return makeJsonResponse(200, {
+        model: payload.model,
+        choices: [
+          {
+            message: {
+              content: isHelena
+                ? 'Acolho sua dúvida e convido a Marina (Direitos) para detalhar o amparo legal agora.'
+                : 'Pela Lei Berenice Piana e LBI, a pessoa autista tem direitos assegurados.',
+            },
+          },
+        ],
+        usage: { prompt_tokens: 18, completion_tokens: 22 },
+      });
+    },
+  });
+
+  const assistant = new AIAssistantService(provider, new RagEngine());
+  const reply = await assistant.collaborateInConversation({
+    userMessage: 'Helena, chame a @Marina para responder comigo nesta conversa.',
+    requestedAgentId: 'helena',
+    activeAgentIds: ['helena', 'direitos-legislacao'],
+  });
+
+  assert.ok(Array.isArray(reply.agentTurns));
+  assert.equal(reply.agentTurns?.length, 2);
+  assert.equal(reply.agentTurns?.[0].agentId, 'helena');
+  assert.equal(reply.agentTurns?.[1].agentId, 'direitos-legislacao');
+  assert.equal(reply.agentTurns?.[1].agentName, 'Marina');
+  assert.match(observedSystemPrompts[1], /MENSAGENS JÁ PUBLICADAS PELOS COLEGAS NESTE TURNO/);
+  assert.match(observedSystemPrompts[1], /Marina/);
+
+  const safetyReply = await assistant.collaborateInConversation({
+    userMessage: 'Há risco de violência e agressão contra uma criança, preciso proteger.',
+    requestedAgentId: 'comunicacao-caa',
+  });
+  assert.equal(safetyReply.agentTurns?.length, 1);
+  assert.equal(safetyReply.agentTurns?.[0].agentId, 'seguranca-protecao');
+  assert.equal(safetyReply.agentTurns?.[0].agentName, 'Daniel');
+});
+
+test('Conversas unificadas: regras do Firestore e shell principal preservam convite humano + múltiplos agentes', () => {
+  const rules = fs.readFileSync(path.resolve(process.cwd(), 'firestore.rules'), 'utf-8');
+  assert.match(rules, /'agentIds' in data/);
+  assert.match(rules, /incoming\(\)\.participantUids\.hasAll\(existing\(\)\.participantUids\)/);
+  assert.match(rules, /request\.auth\.uid in get\([\s\S]*?conversations\/\$\(conversationId\)\)\.data\.participantUids/);
+
+  const appText = fs.readFileSync(path.resolve(process.cwd(), 'src/App.tsx'), 'utf-8');
+  assert.match(appText, /onThreadOpenChange=\{setChatThreadOpen\}/);
+  assert.match(appText, /Administração/);
+  assert.match(appText, /Comunidade/);
+  assert.match(appText, /Grupos/);
+  assert.match(appText, /PWAInstallButton/);
+});
+
 

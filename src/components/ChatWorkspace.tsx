@@ -1,14 +1,77 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowLeft, Bot, MessageCircle, Plus, Search, Send, Users, X, CalendarDays, Settings, Sun, Moon } from 'lucide-react';
-import { collection, limit, onSnapshot, orderBy, query, where } from 'firebase/firestore';
-import { buildSpecialistThreadTitle, findSpecialistAgent, inferSpecialistIdFromTitle, SPECIALIST_AGENT_CATALOG } from '../constants/agents';
-import { db, handleFirestoreError, OperationType, authFetch, readApiResponse } from '../lib/firebase';
-import { createAIConversation, createOrOpenDirectConversation, createOrOpenGroupConversation, sendChatMessage } from '../services/firestoreService';
-import type { ActiveTab, AIConversation, ChatMessage, Conversation, PublicProfile, SupportGroup } from '../types/domain';
+import {
+  ArrowLeft,
+  Ban,
+  BookOpen,
+  Check,
+  CheckCircle2,
+  ClipboardList,
+  Copy,
+  Flag,
+  Info,
+  MessageCircle,
+  Paperclip,
+  Plus,
+  Reply,
+  Search,
+  Send,
+  Smile,
+  Sparkles,
+  Trash2,
+  UserPlus,
+  Users,
+  X,
+} from 'lucide-react';
+import {
+  collection,
+  deleteDoc,
+  doc,
+  limit,
+  onSnapshot,
+  orderBy,
+  query,
+  updateDoc,
+  where,
+} from 'firebase/firestore';
+import {
+  buildSpecialistThreadTitle,
+  findSpecialistAgent,
+  inferSpecialistIdFromTitle,
+  SPECIALIST_AGENT_CATALOG,
+} from '../constants/agents';
+import { authFetch, db, handleFirestoreError, OperationType, readApiResponse } from '../lib/firebase';
+import {
+  addParticipantToConversation,
+  blockUser,
+  createOrOpenDirectConversation,
+  createOrOpenGroupConversation,
+  createReport,
+  createUnifiedConversation,
+  ensureConversationMember,
+  saveConversationMemory,
+  sendChatMessage,
+  toggleMessageReaction,
+  updateConversationAgents,
+} from '../services/firestoreService';
+import type {
+  ActiveTab,
+  AIConversation,
+  ChatMessage,
+  Conversation,
+  ConversationMemorySummary,
+  PublicProfile,
+  RagCitationItem,
+  SupportGroup,
+} from '../types/domain';
+import { AgentAvatar } from './AgentAvatar';
+import { ProtectedAttachment } from './ProtectedAttachment';
 import { WhatsAppAIThread } from './WhatsAppAIThread';
 
 type ActiveChat = { type: 'ai' | 'human' | 'group'; id: string; agentId?: string; title?: string } | null;
-type NewMode = 'agents' | 'people' | 'groups';
+type NewMode = 'agents' | 'people' | 'groups' | 'mixed';
+type InboxFilter = 'all' | 'agents' | 'people' | 'groups';
+
+const QUICK_EMOJIS = ['❤️', '👍', '🤗', '🙏', '👏', '✨', '😊', '💬'];
 
 interface Props {
   profile: PublicProfile;
@@ -21,189 +84,2067 @@ interface Props {
   syncActive: boolean;
   activeConversationId: string | null;
   onSelectConversation: (id: string | null) => void;
+  onThreadOpenChange?: (isOpen: boolean) => void;
 }
 
 function millis(value: unknown): number {
-  if (value && typeof value === 'object' && 'toMillis' in value && typeof (value as {toMillis:()=>number}).toMillis === 'function') return (value as {toMillis:()=>number}).toMillis();
-  if (typeof value === 'string' || typeof value === 'number') return new Date(value).getTime() || 0;
+  if (value && typeof value === 'object' && 'toMillis' in value && typeof (value as { toMillis: () => number }).toMillis === 'function') {
+    return (value as { toMillis: () => number }).toMillis();
+  }
+  if (typeof value === 'string' || typeof value === 'number') {
+    return new Date(value).getTime() || 0;
+  }
   return 0;
 }
+
 function timeLabel(value: unknown): string {
   const ms = millis(value);
   if (!ms) return '';
   const date = new Date(ms);
   return date.toDateString() === new Date().toDateString()
-    ? date.toLocaleTimeString('pt-BR', {hour:'2-digit', minute:'2-digit'})
-    : date.toLocaleDateString('pt-BR', {day:'2-digit', month:'2-digit'});
+    ? date.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })
+    : date.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' });
 }
 
-export const ChatWorkspace: React.FC<Props> = ({ profile, onNavigate, conversations, groups, directoryUsers, blockedUids, syncActive, activeConversationId, onSelectConversation }) => {
+function detectExplicitAgentMention(text: string): boolean {
+  const normalized = text
+    .toLocaleLowerCase('pt-BR')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '');
+  if (/@(helena|marina|rafael|clara|miguel|beatriz|joana|livia|andre|camila|daniel)\b/.test(normalized)) {
+    return true;
+  }
+  return /\b(chamar|chame|convidar|convide|falar com|ouvir)\s+(a\s+|o\s+)?(helena|marina|rafael|clara|miguel|beatriz|joana|livia|andre|camila|daniel)\b/.test(
+    normalized,
+  );
+}
+
+export const ChatWorkspace: React.FC<Props> = ({
+  profile,
+  onNavigate,
+  conversations,
+  groups,
+  directoryUsers,
+  directoryUsersError,
+  blockedUids,
+  syncActive,
+  activeConversationId,
+  onSelectConversation,
+  onThreadOpenChange,
+}) => {
   const [threads, setThreads] = useState<AIConversation[]>([]);
   const [active, setActive] = useState<ActiveChat>(null);
   const [search, setSearch] = useState('');
-  const [filter, setFilter] = useState('all');
-  const [dark, setDark] = useState(document.documentElement.classList.contains('dark'));
-  const [draft, setDraft] = useState('');
-  const [sending, setSending] = useState(false);
+  const [filter, setFilter] = useState<InboxFilter>('all');
   const [notice, setNotice] = useState('');
   const [newOpen, setNewOpen] = useState(false);
   const [newMode, setNewMode] = useState<NewMode>('agents');
   const [newSearch, setNewSearch] = useState('');
   const [creating, setCreating] = useState(false);
-  const listRef = useRef<HTMLDivElement>(null);
-  const endRef = useRef<HTMLDivElement>(null);
+
+  // Mixed conversation creation state
+  const [mixedTitle, setMixedTitle] = useState('');
+  const [mixedUserUids, setMixedUserUids] = useState<string[]>([]);
+  const [mixedAgentIds, setMixedAgentIds] = useState<string[]>(['helena']);
 
   useEffect(() => {
     const q = query(collection(db, 'ai_conversations'), where('ownerUid', '==', profile.uid), limit(50));
-    return onSnapshot(q, snap => setThreads(snap.docs.map(d => ({id:d.id, ...d.data()} as AIConversation)).sort((a,b)=>millis(b.updatedAt)-millis(a.updatedAt))), err => handleFirestoreError(err, OperationType.LIST, 'ai_conversations'));
+    return onSnapshot(
+      q,
+      (snap) =>
+        setThreads(
+          snap.docs
+            .map((d) => ({ id: d.id, ...d.data() } as AIConversation))
+            .sort((a, b) => millis(b.updatedAt) - millis(a.updatedAt)),
+        ),
+      (err) => handleFirestoreError(err, OperationType.LIST, 'ai_conversations'),
+    );
   }, [profile.uid]);
 
   useEffect(() => {
     if (!activeConversationId) return;
-    const conv = conversations.find(c => c.id === activeConversationId);
-    if (conv) setActive({type: conv.type === 'group' ? 'group' : 'human', id: conv.id});
+    const conv = conversations.find((c) => c.id === activeConversationId);
+    if (conv) {
+      setActive({ type: conv.type === 'group' ? 'group' : 'human', id: conv.id, title: conv.title });
+    }
   }, [activeConversationId, conversations]);
 
   useEffect(() => {
-    if (active?.type === 'human' || active?.type === 'group') onSelectConversation(active.id);
-    else onSelectConversation(null);
-  }, [active, onSelectConversation]);
+    if (active?.type === 'human' || active?.type === 'group') {
+      onSelectConversation(active.id);
+    } else if (!active || active.type === 'ai') {
+      onSelectConversation(null);
+    }
+    onThreadOpenChange?.(Boolean(active));
+  }, [active, onSelectConversation, onThreadOpenChange]);
 
-  const activeHuman = active && active.type !== 'ai' ? conversations.find(c=>c.id===active.id) ?? null : null;
-  const activeThread = active?.type === 'ai' ? threads.find(t=>t.id===active.id) ?? null : null;
-  const agentId = active?.type === 'ai' ? (active.agentId || inferSpecialistIdFromTitle(activeThread?.title)) : '';
+  const activeHuman = active && active.type !== 'ai'
+    ? conversations.find((c) => c.id === active.id) ?? null
+    : null;
+  const activeThread = active?.type === 'ai'
+    ? threads.find((t) => t.id === active.id) ?? null
+    : null;
+  const legacyAgentId = active?.type === 'ai'
+    ? active.agentId || inferSpecialistIdFromTitle(activeThread?.title)
+    : '';
+
   const visibleConversations = useMemo(() => {
-    const combined = [
-      ...conversations.filter(c=>!blockedUids.has(c.participantUids.find(uid=>uid!==profile.uid) || '')).map(c=>({kind:'human' as const,id:c.id,title:c.title,preview:c.lastMessagePreview,updated:c.lastMessageAt,item:c})),
-      ...threads.map(t=>({kind:'ai' as const,id:t.id,title:t.title,preview:findSpecialistAgent(inferSpecialistIdFromTitle(t.title))?.specialty || 'Assistente geral',updated:t.updatedAt,item:t}))
-    ].sort((a,b)=>millis(b.updated)-millis(a.updated));
-    const term=search.trim().toLowerCase();
-    return combined.filter(c=>(!term || c.title.toLowerCase().includes(term) || c.preview.toLowerCase().includes(term)) && (filter==='all' || (filter==='groups' && c.kind==='human' && c.item.type==='group') || (filter==='favorites' && c.kind==='ai') || (filter==='people' && c.kind==='human' && c.item.type!=='group')));
+    const unified = conversations
+      .filter((c) => {
+        if (c.type === 'direct' && c.participantUids.length === 2) {
+          const otherUid = c.participantUids.find((uid) => uid !== profile.uid);
+          if (otherUid && blockedUids.has(otherUid)) return false;
+        }
+        return true;
+      })
+      .map((c) => {
+        const hasAgents = Boolean(c.agentIds?.length);
+        const isOnlySelfAndAgents = c.participantUids.length === 1 && hasAgents && !c.groupId;
+        const peopleCount = c.participantUids.length;
+        const agentsCount = c.agentIds?.length ?? 0;
+
+        let kindSummary = c.type === 'group' ? 'Grupo' : 'Privada';
+        if (c.groupId) {
+          kindSummary = `Grupo de apoio · ${peopleCount} pessoas${agentsCount ? ` · ${agentsCount} agentes` : ''}`;
+        } else if (isOnlySelfAndAgents) {
+          const firstAgent = findSpecialistAgent(c.agentIds?.[0]);
+          kindSummary = agentsCount > 1
+            ? `${agentsCount} agentes especialistas`
+            : firstAgent?.specialty || 'Agente especialista';
+        } else if (hasAgents || peopleCount > 2) {
+          kindSummary = `Compartilhada · ${peopleCount} pessoas${agentsCount ? ` · ${agentsCount} agentes` : ''}`;
+        }
+
+        return {
+          kind: 'human' as const,
+          id: c.id,
+          title: c.title,
+          preview: c.lastMessagePreview,
+          kindSummary,
+          isAgentFocused: isOnlySelfAndAgents || hasAgents,
+          isGroupItem: c.type === 'group' && !isOnlySelfAndAgents,
+          isDirectItem: c.type === 'direct' || peopleCount >= 2,
+          updated: c.lastMessageAt || c.createdAt,
+          item: c,
+        };
+      });
+
+    const legacyAi = threads.map((t) => {
+      const inferred = findSpecialistAgent(inferSpecialistIdFromTitle(t.title));
+      return {
+        kind: 'ai' as const,
+        id: t.id,
+        title: t.title,
+        preview: inferred?.specialty || 'Orientação com IA e Biblioteca',
+        kindSummary: inferred ? 'Especialista · Histórico privado' : 'Assistente geral · Histórico privado',
+        isAgentFocused: true,
+        isGroupItem: false,
+        isDirectItem: false,
+        updated: t.updatedAt || t.createdAt,
+        item: t,
+      };
+    });
+
+    const combined = [...unified, ...legacyAi].sort((a, b) => millis(b.updated) - millis(a.updated));
+    const term = search.trim().toLowerCase();
+
+    return combined.filter((entry) => {
+      const matchesTerm =
+        !term
+        || entry.title.toLowerCase().includes(term)
+        || entry.preview.toLowerCase().includes(term)
+        || entry.kindSummary.toLowerCase().includes(term);
+      if (!matchesTerm) return false;
+      if (filter === 'agents') return entry.isAgentFocused;
+      if (filter === 'people') return entry.isDirectItem;
+      if (filter === 'groups') return entry.isGroupItem;
+      return true;
+    });
   }, [conversations, threads, search, blockedUids, profile.uid, filter]);
 
-  const startAI = async (id='') => {
-    setCreating(true); setNotice('');
+  const startAgentConversation = async (agentId = '') => {
+    setCreating(true);
+    setNotice('');
     try {
-      const existing=threads.find(t=>inferSpecialistIdFromTitle(t.title)===id && (id || t.title.toLowerCase().includes('assistente geral')));
-      const title=existing?.title || (id ? buildSpecialistThreadTitle(id) : 'Assistente geral');
-      const threadId=existing?.id || await createAIConversation(profile.uid, title);
-      setActive({type:'ai',id:threadId,agentId:id,title});
-      setNewOpen(false); setNewSearch('');
-    } catch(e) { setNotice(e instanceof Error ? e.message : 'Não foi possível iniciar a conversa.'); }
-    finally { setCreating(false); }
+      const canonicalAgentId = agentId || 'helena';
+      const existingUnified = conversations.find(
+        (c) =>
+          !c.groupId
+          && c.participantUids.length === 1
+          && c.participantUids[0] === profile.uid
+          && c.agentIds?.includes(canonicalAgentId),
+      );
+      if (existingUnified) {
+        setActive({ type: 'group', id: existingUnified.id, title: existingUnified.title });
+        setNewOpen(false);
+        setNewSearch('');
+        return;
+      }
+
+      const agent = findSpecialistAgent(canonicalAgentId);
+      const title = agent ? buildSpecialistThreadTitle(agent.id) : 'Helena — Orientação geral';
+      const convId = await createUnifiedConversation({
+        myUid: profile.uid,
+        myName: profile.displayName,
+        title,
+        agentIds: [canonicalAgentId],
+        initialPreview: agent
+          ? `${agent.name} entrou na conversa (${agent.specialty})`
+          : 'Conversa com Helena iniciada',
+      });
+      setActive({ type: 'group', id: convId, title });
+      setNewOpen(false);
+      setNewSearch('');
+    } catch (e) {
+      setNotice(e instanceof Error ? e.message : 'Não foi possível iniciar a conversa com o agente.');
+    } finally {
+      setCreating(false);
+    }
   };
 
   const startDirect = async (person: PublicProfile) => {
-    setCreating(true); setNotice('');
+    setCreating(true);
+    setNotice('');
     try {
-      const id=await createOrOpenDirectConversation({myUid:profile.uid,myName:profile.displayName,otherUid:person.uid,otherName:person.displayName});
-      setActive({type:'human',id}); setNewOpen(false); setNewSearch('');
-    } catch(e) { setNotice(e instanceof Error ? e.message : 'Não foi possível abrir a conversa.'); }
-    finally { setCreating(false); }
+      const id = await createOrOpenDirectConversation({
+        myUid: profile.uid,
+        myName: profile.displayName,
+        otherUid: person.uid,
+        otherName: person.displayName,
+      });
+      setActive({ type: 'human', id });
+      setNewOpen(false);
+      setNewSearch('');
+    } catch (e) {
+      setNotice(e instanceof Error ? e.message : 'Não foi possível abrir a conversa.');
+    } finally {
+      setCreating(false);
+    }
   };
 
   const startGroup = async (group: SupportGroup) => {
-    setCreating(true); setNotice('');
+    setCreating(true);
+    setNotice('');
     try {
-      const id=await createOrOpenGroupConversation({groupId:group.id,groupName:group.name,myUid:profile.uid,myName:profile.displayName});
-      setActive({type:'group',id}); setNewOpen(false); setNewSearch('');
-    } catch(e) { setNotice(e instanceof Error ? e.message : 'Não foi possível abrir o grupo.'); }
-    finally { setCreating(false); }
+      const id = await createOrOpenGroupConversation({
+        groupId: group.id,
+        groupName: group.name,
+        myUid: profile.uid,
+        myName: profile.displayName,
+      });
+      setActive({ type: 'group', id });
+      setNewOpen(false);
+      setNewSearch('');
+    } catch (e) {
+      setNotice(e instanceof Error ? e.message : 'Não foi possível abrir o grupo.');
+    } finally {
+      setCreating(false);
+    }
   };
 
-  useEffect(() => {
-    const el=listRef.current;
-    if (el && el.scrollHeight-el.scrollTop-el.clientHeight<180) endRef.current?.scrollIntoView({behavior:'smooth'});
-  }, [draft]);
-
-  const send = async (event: React.FormEvent) => {
-    event.preventDefault();
-    if (!activeHuman || !draft.trim() || sending) return;
-    const body=draft.trim();
-    setSending(true); setNotice('');
+  const startMixedConversation = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (mixedUserUids.length === 0 && mixedAgentIds.length === 0) {
+      setNotice('Selecione pelo menos uma pessoa ou um agente especialista.');
+      return;
+    }
+    setCreating(true);
+    setNotice('');
     try {
-      const moderation=await authFetch('/api/moderation/screen',{method:'POST',body:JSON.stringify({text:body})});
-      const result=await readApiResponse<{allowed?:boolean;reasons?:string[];emergencyGuidance?:string}>(moderation);
-      if (!moderation.ok || !result.allowed) { setNotice(result.reasons?.[0] || 'Não foi possível enviar esta mensagem.'); return; }
-      await sendChatMessage({conversationId:activeHuman.id,senderUid:profile.uid,senderName:profile.displayName,body});
-      setDraft('');
-      setNotice(result.emergencyGuidance || '');
-    } catch(e) { setNotice(e instanceof Error ? e.message : 'Falha ao enviar mensagem.'); }
-    finally { setSending(false); }
+      const selectedUsers = directoryUsers.filter((u) => mixedUserUids.includes(u.uid));
+      const agentNames = mixedAgentIds
+        .map((id) => findSpecialistAgent(id)?.name)
+        .filter(Boolean) as string[];
+      const autoTitle =
+        mixedTitle.trim()
+        || [
+          ...selectedUsers.slice(0, 2).map((u) => u.displayName.split(' ')[0]),
+          ...agentNames.slice(0, 2),
+        ].join(', ')
+        || 'Conversa compartilhada';
+
+      const convId = await createUnifiedConversation({
+        myUid: profile.uid,
+        myName: profile.displayName,
+        title: autoTitle,
+        participantUsers: selectedUsers.map((u) => ({ uid: u.uid, displayName: u.displayName })),
+        agentIds: mixedAgentIds,
+        initialPreview: 'Sala compartilhada criada',
+      });
+      setActive({ type: 'group', id: convId, title: autoTitle });
+      setNewOpen(false);
+      setMixedTitle('');
+      setMixedUserUids([]);
+      setMixedAgentIds(['helena']);
+    } catch (err) {
+      setNotice(err instanceof Error ? err.message : 'Não foi possível criar a conversa compartilhada.');
+    } finally {
+      setCreating(false);
+    }
   };
 
-  const people = directoryUsers.filter(u=>u.uid!==profile.uid && !blockedUids.has(u.uid) && (!newSearch || u.displayName.toLowerCase().includes(newSearch.toLowerCase())));
-  const availableGroups = groups.filter(g=>!newSearch || g.name.toLowerCase().includes(newSearch.toLowerCase()));
-  const agents = SPECIALIST_AGENT_CATALOG.filter(a=>!newSearch || a.name.toLowerCase().includes(newSearch.toLowerCase()) || a.specialty.toLowerCase().includes(newSearch.toLowerCase()));
-  const selected = (id:string, kind:'ai'|'human') => active?.id===id && active.type===kind;
+  const people = directoryUsers.filter(
+    (u) =>
+      u.uid !== profile.uid
+      && !blockedUids.has(u.uid)
+      && (!newSearch || u.displayName.toLowerCase().includes(newSearch.toLowerCase())),
+  );
+  const availableGroups = groups.filter(
+    (g) => !newSearch || g.name.toLowerCase().includes(newSearch.toLowerCase()) || g.category.toLowerCase().includes(newSearch.toLowerCase()),
+  );
+  const agents = SPECIALIST_AGENT_CATALOG.filter(
+    (a) =>
+      !newSearch
+      || a.name.toLowerCase().includes(newSearch.toLowerCase())
+      || a.specialty.toLowerCase().includes(newSearch.toLowerCase()),
+  );
+
+  const selected = (id: string, kind: 'ai' | 'human') =>
+    kind === 'ai' ? active?.type === 'ai' && active.id === id : active?.type !== 'ai' && active?.id === id;
 
   return (
-    <div className="h-full min-h-0 w-full flex overflow-hidden rounded-none border-0 bg-[#EFEAE2] dark:bg-[#0B141A] font-[Segoe_UI,Helvetica,Arial,sans-serif]">
-
-      <aside className={`w-full sm:w-[360px] xl:w-[400px] shrink-0 flex-col border-r border-[#DDE5E1] dark:border-[#24332D] ${active ? 'hidden lg:flex' : 'flex'}`}>
-        <div className="h-[60px] px-4 flex items-center justify-between bg-[#F0F2F5] dark:bg-[#202C33] border-b border-[#DDE3E7] dark:border-[#34434B]">
-          <h2 className="text-[20px] font-bold tracking-[-.4px] text-[#111B21] dark:text-[#E9EDEF]">Conversas</h2>
-          <div className="flex items-center gap-2">
-            <button type="button" title="Seu perfil" onClick={()=>onNavigate('profile')} className="w-8 h-8 rounded-full overflow-hidden bg-[#DCE8E2]"><img src={profile.avatarUrl || '/src/assets/images/avatar_community_host_1796960603004.jpg'} alt="Perfil" className="w-full h-full object-cover"/></button>
-            <button onClick={()=>{setNewMode('agents');setNewOpen(true);setNewSearch('');}} className="w-9 h-9 rounded-full text-[#54656D] hover:bg-black/5 flex items-center justify-center" aria-label="Nova conversa"><Plus size={21}/></button>
+    <div className="h-full min-h-0 w-full flex overflow-hidden rounded-none border-0 bg-[#EFEAE2] dark:bg-[#0B141A]">
+      {/* Left Column: Conversation List */}
+      <aside
+        className={`w-full lg:w-[350px] xl:w-[390px] shrink-0 flex-col bg-white dark:bg-[#111B21] border-r border-[#DDE3E7] dark:border-[#24332D] ${
+          active ? 'hidden lg:flex' : 'flex'
+        }`}
+      >
+        <div className="h-[60px] px-4 flex items-center justify-between bg-[#F0F2F5] dark:bg-[#202C33] border-b border-[#DDE3E7] dark:border-[#34434B] shrink-0">
+          <div className="min-w-0">
+            <h2 className="text-[19px] font-bold tracking-[-0.02em] text-[#111B21] dark:text-[#E9EDEF] truncate">
+              Conversas
+            </h2>
+            <p className="text-[11px] text-[#667781] dark:text-[#8696A0]">
+              {syncActive ? 'Tempo real ativo' : 'Cache local'}
+            </p>
+          </div>
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              title="Seu perfil"
+              aria-label="Abrir seu perfil"
+              onClick={() => onNavigate('profile')}
+              className="w-10 h-10 rounded-full overflow-hidden bg-[#DCE8E2] border border-[#DDE3E7] dark:border-[#34434B]"
+            >
+              <img
+                src={profile.avatarUrl || '/src/assets/images/avatar_community_host_1796960603004.jpg'}
+                alt="Perfil"
+                referrerPolicy="no-referrer"
+                className="w-full h-full object-cover"
+              />
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setNewMode('agents');
+                setNotice('');
+                setNewSearch('');
+                setNewOpen(true);
+              }}
+              className="min-h-[40px] px-3 rounded-xl bg-[#008069] hover:bg-[#006B58] text-white text-xs font-medium inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors"
+              aria-label="Nova conversa"
+            >
+              <Plus size={17} />
+              <span>Nova</span>
+            </button>
           </div>
         </div>
-        <div className="px-3 pt-2 pb-2 border-b border-[#E9EDEF] dark:border-[#263238]"><div className="relative"><Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-[#6B7B74]"/><input value={search} onChange={e=>setSearch(e.target.value)} placeholder="Pesquisar" className="w-full h-9 rounded-lg bg-[#F0F2F5] dark:bg-[#202C33] pl-9 pr-3 text-[13px] outline-none placeholder:text-[#667781]"/></div></div>
-        <div className="px-3 py-2 flex items-center gap-2 border-b border-[#E9EDEF] dark:border-[#263238] overflow-x-auto">{['Tudo','Agentes','Pessoas','Grupos'].map((v,i)=><button key={v} onClick={()=>setFilter(['all','favorites','people','groups'][i])} className={'shrink-0 rounded-full px-3 py-1.5 text-[12px] font-medium border '+(filter===['all','favorites','people','groups'][i]?'bg-[#D9FDD3] text-[#176B42] border-transparent dark:bg-[#164D3B] dark:text-[#D9FDD3]':'border-[#D8E0E4] text-[#54656D] dark:border-[#34434B] dark:text-[#B4C0C6]')}>{v}</button>)}</div><div className="flex-1 overflow-y-auto">
-          {visibleConversations.map(c=><button key={c.id} onClick={()=>setActive(c.kind==='ai'?{type:'ai',id:c.id,agentId:inferSpecialistIdFromTitle(c.title),title:c.title}:{type:c.item.type==='group'?'group':'human',id:c.id,title:c.title})} className={`w-full flex items-center gap-3 px-3 py-3 text-left hover:bg-[#F5F6F6] dark:hover:bg-[#1B2923] border-b border-[#EFF3F1] dark:border-[#24332D] ${selected(c.id,c.kind)?'bg-[#E8F3EF] dark:bg-[#193029]':''}`}>
-            <div className={`w-12 h-12 shrink-0 rounded-full flex items-center justify-center font-semibold ${c.kind==='ai'?'bg-[#E5F1ED] text-[#1E6B5C]':'bg-[#E9EFEA] text-[#28473E]'}`}>{c.kind==='ai'?<Bot size={21}/>:c.item.type==='group'?<Users size={21}/>:directoryUsers.find(u=>u.uid!==profile.uid&&c.item.participantUids.includes(u.uid))?.avatarUrl?<img src={directoryUsers.find(u=>u.uid!==profile.uid&&c.item.participantUids.includes(u.uid))?.avatarUrl} alt="" className="w-full h-full object-cover"/>:c.title.slice(0,1).toUpperCase()}</div>
-            <div className="min-w-0 flex-1"><div className="flex justify-between gap-2"><span className="font-medium text-[14px] truncate">{c.title}</span><span className="text-[11px] text-[#6B7B74]">{timeLabel(c.updated)}</span></div><p className="text-[13px] text-[#667781] truncate mt-1">{c.preview || 'Toque para conversar'}</p></div>
-          </button>)}
-          {!visibleConversations.length && <div className="p-8 text-center text-sm text-[#6B7B74]">Nenhuma conversa ainda.<br/>Toque em + para começar.</div>}
+
+        <div className="px-3 pt-2.5 pb-2 border-b border-[#E9EDEF] dark:border-[#263238] space-y-2 shrink-0">
+          <div className="relative">
+            <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-[#667781]" />
+            <input
+              type="search"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Pesquisar conversas, pessoas ou agentes"
+              className="w-full h-10 rounded-xl bg-[#F0F2F5] dark:bg-[#202C33] pl-9 pr-3 text-[13px] text-[#111B21] dark:text-[#E9EDEF] outline-none placeholder:text-[#667781]"
+            />
+          </div>
+
+          <div className="grid grid-cols-4 gap-1 p-1 rounded-xl bg-[#F0F2F5] dark:bg-[#202C33]">
+            {(
+              [
+                { id: 'all' as InboxFilter, label: 'Tudo' },
+                { id: 'agents' as InboxFilter, label: 'Agentes' },
+                { id: 'people' as InboxFilter, label: 'Pessoas' },
+                { id: 'groups' as InboxFilter, label: 'Grupos' },
+              ]
+            ).map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setFilter(tab.id)}
+                className={`min-h-[32px] rounded-lg text-[12px] font-medium transition-colors whitespace-nowrap ${
+                  filter === tab.id
+                    ? 'bg-white dark:bg-[#111B21] text-[#008069] dark:text-[#4DB69F] shadow-2xs'
+                    : 'text-[#54656D] dark:text-[#AEBAC1]'
+                }`}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div className="flex-1 min-h-0 overflow-y-auto divide-y divide-[#EFF3F1] dark:divide-[#202C33]">
+          {visibleConversations.map((c) => {
+            const partnerAvatar =
+              c.kind === 'human' && c.item.participantUids.length === 2 && !c.item.groupId
+                ? directoryUsers.find((u) => u.uid !== profile.uid && c.item.participantUids.includes(u.uid))?.avatarUrl
+                : undefined;
+            const isAgentRoom = c.kind === 'ai' || (c.kind === 'human' && c.item.participantUids.length === 1 && Boolean(c.item.agentIds?.length));
+            const primaryAgentId =
+              c.kind === 'ai'
+                ? inferSpecialistIdFromTitle(c.title) || 'helena'
+                : c.item.agentIds?.[0] || 'helena';
+
+            return (
+              <button
+                key={`${c.kind}:${c.id}`}
+                type="button"
+                onClick={() =>
+                  setActive(
+                    c.kind === 'ai'
+                      ? { type: 'ai', id: c.id, agentId: inferSpecialistIdFromTitle(c.title), title: c.title }
+                      : { type: c.item.type === 'group' ? 'group' : 'human', id: c.id, title: c.title },
+                  )
+                }
+                className={`w-full flex items-center gap-3 px-3.5 py-3 text-left transition-colors ${
+                  selected(c.id, c.kind)
+                    ? 'bg-[#E9F5F1] dark:bg-[#192B25]'
+                    : 'hover:bg-[#F5F6F6] dark:hover:bg-[#1B2923]'
+                }`}
+              >
+                {isAgentRoom ? (
+                  <AgentAvatar agentId={primaryAgentId} size="lg" />
+                ) : (
+                  <div
+                    className={`w-11 h-11 shrink-0 rounded-full overflow-hidden flex items-center justify-center font-semibold text-sm ${
+                      c.kind === 'human' && c.item.type === 'group'
+                        ? 'bg-[#E7F3F0] dark:bg-[#193029] text-[#1E6B5C] dark:text-[#4DB69F]'
+                        : 'bg-[#E9EFEA] dark:bg-[#24332D] text-[#28473E] dark:text-[#CDE0D8]'
+                    }`}
+                  >
+                    {c.kind === 'human' && c.item.type === 'group' ? (
+                      <Users size={20} />
+                    ) : partnerAvatar ? (
+                      <img src={partnerAvatar} alt="" referrerPolicy="no-referrer" className="w-full h-full object-cover" />
+                    ) : (
+                      c.title.slice(0, 1).toUpperCase()
+                    )}
+                  </div>
+                )}
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-semibold text-[14px] text-[#111B21] dark:text-[#E9EDEF] truncate">
+                      {c.title}
+                    </span>
+                    <span className="text-[11px] text-[#667781] dark:text-[#8696A0] tabular-nums shrink-0">
+                      {timeLabel(c.updated)}
+                    </span>
+                  </div>
+                  <p className="text-[13px] text-[#54656D] dark:text-[#AEBAC1] truncate mt-0.5">
+                    {c.preview || 'Toque para conversar'}
+                  </p>
+                  <p className="text-[11px] text-[#008069] dark:text-[#4DB69F] truncate mt-0.5">
+                    {c.kindSummary}
+                  </p>
+                </div>
+              </button>
+            );
+          })}
+
+          {!visibleConversations.length && (
+            <div className="p-8 text-center text-sm text-[#667781] dark:text-[#AEBAC1] space-y-2">
+              <p>Nenhuma conversa encontrada.</p>
+              <button
+                type="button"
+                onClick={() => {
+                  setNewMode('agents');
+                  setNewOpen(true);
+                }}
+                className="min-h-[40px] px-4 rounded-xl bg-[#008069] text-white text-xs font-medium"
+              >
+                Iniciar primeira conversa
+              </button>
+            </div>
+          )}
         </div>
       </aside>
 
-      <section className={`flex-1 min-w-0 min-h-0 flex-col bg-[#EFEAE2] dark:bg-[#0B141A] ${active?'flex':'hidden lg:flex'}`}>
-        {active?.type==='ai' ? <WhatsAppAIThread threadId={active.id} threadTitle={activeThread?.title || active.title} agentId={agentId} onBack={()=>setActive(null)}/> :
-        activeHuman ? <HumanThread key={activeHuman.id} conversation={activeHuman} profile={profile} directoryUsers={directoryUsers} draft={draft} setDraft={setDraft} sending={sending} onSend={send} notice={notice} messagesRef={listRef} endRef={endRef} onBack={()=>setActive(null)}/> :
-        <div className="flex-1 flex flex-col items-center justify-center text-center p-8"><div className="w-16 h-16 rounded-full bg-[#E2EFE9] text-[#1E6B5C] flex items-center justify-center mb-4"><MessageCircle size={30}/></div><h3 className="font-semibold text-lg">Rede de Apoio</h3><p className="text-sm text-[#6B7B74] mt-1">Selecione uma conversa ou comece uma nova.</p><button onClick={()=>setNewOpen(true)} className="mt-4 px-4 py-2 rounded-lg bg-[#1E6B5C] text-white text-sm">Nova conversa</button></div>}
+      {/* Right Column: Active Thread (Unified OR Legacy AI) */}
+      <section className={`flex-1 min-w-0 min-h-0 flex-col bg-[#EFEAE2] dark:bg-[#0B141A] ${active ? 'flex' : 'hidden lg:flex'}`}>
+        {active?.type === 'ai' ? (
+          <WhatsAppAIThread
+            profile={profile}
+            threadId={active.id}
+            threadTitle={activeThread?.title || active.title}
+            agentId={legacyAgentId}
+            threadMemorySummary={activeThread?.memorySummary}
+            threadSummonLog={activeThread?.summonLog}
+            directoryUsers={directoryUsers}
+            blockedUids={blockedUids}
+            onBack={() => setActive(null)}
+            onNavigate={onNavigate}
+            onPromotedToUnified={(newConvId) => setActive({ type: 'group', id: newConvId })}
+            onDeletedThread={() => setActive(null)}
+          />
+        ) : activeHuman ? (
+          <UnifiedConversationThread
+            key={activeHuman.id}
+            conversation={activeHuman}
+            profile={profile}
+            directoryUsers={directoryUsers}
+            groups={groups}
+            blockedUids={blockedUids}
+            onNavigate={onNavigate}
+            onBack={() => setActive(null)}
+          />
+        ) : (
+          <div className="flex-1 flex flex-col items-center justify-center text-center p-8">
+            <div className="w-16 h-16 rounded-full bg-[#E2EFE9] dark:bg-[#193029] text-[#008069] dark:text-[#4DB69F] flex items-center justify-center mb-4">
+              <MessageCircle size={30} />
+            </div>
+            <h3 className="font-semibold text-lg text-[#111B21] dark:text-[#E9EDEF]">
+              Central unificada de conversas
+            </h3>
+            <p className="text-sm text-[#54656D] dark:text-[#AEBAC1] mt-1.5 max-w-md leading-relaxed">
+              Selecione uma conversa ao lado ou comece um atendimento com Helena, um dos 10 especialistas, outro responsável ou uma sala compartilhada com pessoas e agentes juntos.
+            </p>
+            <div className="mt-5 flex flex-wrap items-center justify-center gap-2.5">
+              <button
+                type="button"
+                onClick={() => void startAgentConversation('helena')}
+                disabled={creating}
+                className="min-h-[44px] px-4 py-2 rounded-xl bg-[#008069] hover:bg-[#006B58] text-white text-sm font-medium inline-flex items-center gap-2"
+              >
+                <Sparkles size={16} />
+                Falar com Helena
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setNewMode('agents');
+                  setNotice('');
+                  setNewOpen(true);
+                }}
+                className="min-h-[44px] px-4 py-2 rounded-xl bg-white dark:bg-[#202C33] border border-[#DDE3E7] dark:border-[#34434B] text-[#111B21] dark:text-[#E9EDEF] text-sm font-medium inline-flex items-center gap-2"
+              >
+                <Plus size={16} />
+                Nova conversa
+              </button>
+            </div>
+          </div>
+        )}
       </section>
 
-      {newOpen && <div className="fixed inset-0 z-50 bg-black/40 flex items-end sm:items-center justify-center p-0 sm:p-4" onClick={()=>setNewOpen(false)}>
-        <div className="w-full sm:max-w-md bg-white dark:bg-[#141D1A] rounded-t-2xl sm:rounded-2xl p-4 shadow-xl" onClick={e=>e.stopPropagation()}>
-          <div className="flex items-center justify-between mb-3"><h3 className="font-semibold">Nova conversa</h3><button onClick={()=>setNewOpen(false)} aria-label="Fechar"><X size={20}/></button></div>
-          <div className="grid grid-cols-3 gap-1 p-1 rounded-lg bg-[#F1F5F3] dark:bg-[#0D1311] mb-3">
-            {(['agents','people','groups'] as NewMode[]).map(m=><button key={m} onClick={()=>setNewMode(m)} className={`py-2 rounded-md text-xs font-medium ${newMode===m?'bg-white dark:bg-[#26362F] shadow-sm':''}`}>{m==='agents'?'Agentes':m==='people'?'Pessoas':'Grupos'}</button>)}
+      {/* New Conversation Modal */}
+      {newOpen && (
+        <div
+          className="fixed inset-0 z-50 bg-black/45 flex items-end sm:items-center justify-center p-0 sm:p-4"
+          onClick={() => setNewOpen(false)}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="nova-conversa-modal-title"
+            className="w-full sm:max-w-lg bg-white dark:bg-[#202C33] rounded-t-2xl sm:rounded-2xl p-5 shadow-xl max-h-[90dvh] flex flex-col"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between mb-3 shrink-0">
+              <div>
+                <h3 id="nova-conversa-modal-title" className="font-semibold text-base text-[#111B21] dark:text-[#E9EDEF]">
+                  Nova conversa
+                </h3>
+                <p className="text-xs text-[#667781] dark:text-[#AEBAC1]">
+                  Tudo abre aqui dentro, com opção de adicionar pessoas e agentes juntos.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setNewOpen(false)}
+                aria-label="Fechar"
+                className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-full hover:bg-black/5"
+              >
+                <X size={20} />
+              </button>
+            </div>
+
+            <div className="grid grid-cols-4 gap-1 p-1 rounded-xl bg-[#F0F2F5] dark:bg-[#111B21] mb-3 shrink-0">
+              {(
+                [
+                  { id: 'agents' as NewMode, label: 'Agentes' },
+                  { id: 'people' as NewMode, label: 'Pessoas' },
+                  { id: 'groups' as NewMode, label: 'Grupos' },
+                  { id: 'mixed' as NewMode, label: 'Mista' },
+                ]
+              ).map((m) => (
+                <button
+                  key={m.id}
+                  type="button"
+                  onClick={() => {
+                    setNewMode(m.id);
+                    setNotice('');
+                  }}
+                  className={`min-h-[36px] rounded-lg text-xs font-medium transition-colors ${
+                    newMode === m.id
+                      ? 'bg-white dark:bg-[#2A3942] text-[#008069] dark:text-[#4DB69F] shadow-2xs'
+                      : 'text-[#54656D] dark:text-[#AEBAC1]'
+                  }`}
+                >
+                  {m.label}
+                </button>
+              ))}
+            </div>
+
+            {newMode !== 'mixed' && (
+              <input
+                autoFocus
+                value={newSearch}
+                onChange={(e) => setNewSearch(e.target.value)}
+                placeholder="Pesquisar..."
+                className="w-full h-10 px-3 rounded-xl bg-[#F0F2F5] dark:bg-[#111B21] text-sm outline-none mb-2 shrink-0"
+              />
+            )}
+
+            <div className="flex-1 min-h-0 overflow-y-auto space-y-1">
+              {newMode === 'agents' && (
+                <>
+                  {agents.map((a) => (
+                    <button
+                      key={a.id}
+                      type="button"
+                      disabled={creating}
+                      onClick={() => void startAgentConversation(a.id)}
+                      className="w-full p-3 text-left rounded-xl hover:bg-[#F5F6F6] dark:hover:bg-[#2A3942] flex items-start gap-3 transition-colors"
+                    >
+                      <AgentAvatar agentId={a.id} size="md" className="mt-0.5" />
+                      <div className="min-w-0 flex-1">
+                        <p className="text-sm font-semibold text-[#111B21] dark:text-[#E9EDEF]">
+                          {a.name} · <span className="font-medium text-[#008069] dark:text-[#4DB69F]">{a.specialty}</span>
+                        </p>
+                        <p className="text-xs text-[#667781] dark:text-[#AEBAC1] line-clamp-2 mt-0.5">
+                          {a.description}
+                        </p>
+                      </div>
+                    </button>
+                  ))}
+                </>
+              )}
+
+              {newMode === 'people' && (
+                <>
+                  {directoryUsersError ? (
+                    <p className="p-3 text-xs text-red-600">{directoryUsersError}</p>
+                  ) : people.length === 0 ? (
+                    <p className="p-4 text-xs text-center text-[#667781] dark:text-[#AEBAC1]">
+                      Nenhum membro com e-mail verificado encontrado.
+                    </p>
+                  ) : (
+                    people.map((p) => (
+                      <button
+                        key={p.uid}
+                        type="button"
+                        disabled={creating}
+                        onClick={() => void startDirect(p)}
+                        className="w-full min-h-[48px] p-3 text-left rounded-xl hover:bg-[#F5F6F6] dark:hover:bg-[#2A3942] flex items-center justify-between gap-2"
+                      >
+                        <span className="text-sm font-medium text-[#111B21] dark:text-[#E9EDEF] truncate">
+                          {p.displayName}
+                        </span>
+                        <span className="text-xs font-medium text-[#008069] dark:text-[#4DB69F] shrink-0">
+                          Conversar
+                        </span>
+                      </button>
+                    ))
+                  )}
+                </>
+              )}
+
+              {newMode === 'groups' && (
+                <>
+                  {availableGroups.length === 0 ? (
+                    <p className="p-4 text-xs text-center text-[#667781] dark:text-[#AEBAC1]">
+                      Nenhum grupo disponível no momento.
+                    </p>
+                  ) : (
+                    availableGroups.map((g) => (
+                      <button
+                        key={g.id}
+                        type="button"
+                        disabled={creating}
+                        onClick={() => void startGroup(g)}
+                        className="w-full p-3 text-left rounded-xl hover:bg-[#F5F6F6] dark:hover:bg-[#2A3942]"
+                      >
+                        <p className="text-sm font-semibold text-[#111B21] dark:text-[#E9EDEF]">{g.name}</p>
+                        <p className="text-xs text-[#667781] dark:text-[#AEBAC1]">
+                          {g.category} · {g.visibility === 'public' ? 'Entrada aberta' : 'Mediante aprovação'}
+                        </p>
+                      </button>
+                    ))
+                  )}
+                </>
+              )}
+
+              {newMode === 'mixed' && (
+                <form onSubmit={(e) => void startMixedConversation(e)} className="space-y-4 pt-1">
+                  <div>
+                    <label className="block text-xs font-medium text-[#54656D] dark:text-[#AEBAC1] mb-1">
+                      Nome da conversa compartilhada (opcional)
+                    </label>
+                    <input
+                      value={mixedTitle}
+                      onChange={(e) => setMixedTitle(e.target.value)}
+                      placeholder="Ex.: Organização PEI + Direitos"
+                      className="w-full h-10 px-3 rounded-xl bg-[#F0F2F5] dark:bg-[#111B21] text-sm outline-none"
+                    />
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <p className="text-xs font-semibold text-[#111B21] dark:text-[#E9EDEF]">
+                      1. Pessoas da comunidade ({mixedUserUids.length} selecionadas)
+                    </p>
+                    <div className="max-h-36 overflow-y-auto rounded-xl border border-[#DDE3E7] dark:border-[#34434B] divide-y divide-[#EFF3F1] dark:divide-[#2A3942]">
+                      {people.length === 0 ? (
+                        <p className="p-3 text-xs text-[#667781] dark:text-[#AEBAC1]">
+                          Você pode criar agora e convidar outras pessoas depois.
+                        </p>
+                      ) : (
+                        people.map((u) => {
+                          const checked = mixedUserUids.includes(u.uid);
+                          return (
+                            <label
+                              key={u.uid}
+                              className="flex items-center justify-between px-3 py-2 text-xs cursor-pointer hover:bg-[#F5F6F6] dark:hover:bg-[#2A3942]"
+                            >
+                              <span className="truncate font-medium text-[#111B21] dark:text-[#E9EDEF]">
+                                {u.displayName}
+                              </span>
+                              <input
+                                type="checkbox"
+                                checked={checked}
+                                onChange={() =>
+                                  setMixedUserUids((prev) =>
+                                    checked ? prev.filter((id) => id !== u.uid) : [...prev, u.uid],
+                                  )
+                                }
+                              />
+                            </label>
+                          );
+                        })
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <p className="text-xs font-semibold text-[#111B21] dark:text-[#E9EDEF]">
+                      2. Agentes especialistas ({mixedAgentIds.length} selecionados)
+                    </p>
+                    <div className="max-h-44 overflow-y-auto rounded-xl border border-[#DDE3E7] dark:border-[#34434B] divide-y divide-[#EFF3F1] dark:divide-[#2A3942]">
+                      {SPECIALIST_AGENT_CATALOG.map((agent) => {
+                        const checked = mixedAgentIds.includes(agent.id);
+                        return (
+                          <label
+                            key={agent.id}
+                            className="flex items-center justify-between gap-2 px-3 py-2 text-xs cursor-pointer hover:bg-[#F5F6F6] dark:hover:bg-[#2A3942]"
+                          >
+                            <span className="flex items-center gap-2 min-w-0 text-[#111B21] dark:text-[#E9EDEF]">
+                              <AgentAvatar agentId={agent.id} size="xs" />
+                              <span className="truncate">
+                                <strong>{agent.name}</strong> · {agent.specialty}
+                              </span>
+                            </span>
+                            <input
+                              type="checkbox"
+                              checked={checked}
+                              onChange={() =>
+                                setMixedAgentIds((prev) =>
+                                  checked ? prev.filter((id) => id !== agent.id) : [...prev, agent.id],
+                                )
+                              }
+                            />
+                          </label>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  <button
+                    type="submit"
+                    disabled={creating}
+                    className="w-full min-h-[44px] rounded-xl bg-[#008069] hover:bg-[#006B58] disabled:opacity-50 text-white text-sm font-medium"
+                  >
+                    {creating ? 'Criando sala...' : 'Criar conversa compartilhada'}
+                  </button>
+                </form>
+              )}
+            </div>
+
+            {notice && <p className="text-xs text-red-600 mt-2 shrink-0">{notice}</p>}
+            {creating && newMode !== 'mixed' && (
+              <p className="text-xs text-[#667781] mt-2 shrink-0">Abrindo conversa...</p>
+            )}
           </div>
-          <input autoFocus value={newSearch} onChange={e=>setNewSearch(e.target.value)} placeholder="Buscar..." className="w-full h-10 px-3 rounded-lg bg-[#F1F5F3] dark:bg-[#0D1311] text-sm outline-none mb-2"/>
-          <div className="max-h-[55dvh] overflow-y-auto">
-            {newMode==='agents' && <><button disabled={creating} onClick={()=>void startAI('')} className="w-full p-3 text-left rounded-lg hover:bg-[#F1F5F3] flex items-center gap-3"><Bot size={20}/><span className="text-sm">Assistente geral</span></button>{agents.map(a=><button key={a.id} disabled={creating} onClick={()=>void startAI(a.id)} className="w-full p-3 text-left rounded-lg hover:bg-[#F1F5F3] dark:hover:bg-[#1B2923]"><p className="text-sm font-medium">{a.name}</p><p className="text-xs text-[#6B7B74]">{a.specialty}</p></button>)}</>}
-            {newMode==='people' && people.map(p=><button key={p.uid} disabled={creating} onClick={()=>void startDirect(p)} className="w-full p-3 text-left rounded-lg hover:bg-[#F1F5F3] text-sm">{p.displayName}</button>)}
-            {newMode==='groups' && availableGroups.map(g=><button key={g.id} disabled={creating} onClick={()=>void startGroup(g)} className="w-full p-3 text-left rounded-lg hover:bg-[#F1F5F3] text-sm"><p className="font-medium">{g.name}</p><p className="text-xs text-[#6B7B74]">{g.category}</p></button>)}
-          </div>
-          {notice && <p className="text-xs text-red-600 mt-2">{notice}</p>}
-          {creating && <p className="text-xs text-[#6B7B74] mt-2">Abrindo conversa...</p>}
         </div>
-      </div>}
+      )}
     </div>
   );
 };
 
-function HumanThread({conversation,profile,directoryUsers,draft,setDraft,sending,onSend,notice,messagesRef,endRef,onBack}:{conversation:Conversation;profile:PublicProfile;directoryUsers:PublicProfile[];draft:string;setDraft:(v:string)=>void;sending:boolean;onSend:(e:React.FormEvent)=>void;notice:string;messagesRef:React.RefObject<HTMLDivElement|null>;endRef:React.RefObject<HTMLDivElement|null>;onBack:()=>void}) {
-  const [messages,setMessages]=useState<ChatMessage[]>([]);
-  const [searchOpen,setSearchOpen]=useState(false);
-  const [searchTerm,setSearchTerm]=useState('');
-  const otherProfile=directoryUsers.find(u=>u.uid!==profile.uid&&conversation.participantUids.includes(u.uid));
-  const filteredMessages=messages.filter(m=>!searchTerm.trim()||m.body.toLowerCase().includes(searchTerm.trim().toLowerCase()));
-  useEffect(()=>{
-    const q=query(collection(db,'conversations',conversation.id,'messages'),orderBy('createdAt','asc'),limit(120));
-    return onSnapshot(q,snap=>setMessages(snap.docs.map(d=>({id:d.id,...d.data()} as ChatMessage))),err=>handleFirestoreError(err,OperationType.LIST,`conversations/${conversation.id}/messages`));
-  },[conversation.id]);
-  useEffect(()=>{endRef.current?.scrollIntoView({behavior:'smooth'});},[messages.length,endRef]);
-  return <div className="flex-1 min-h-0 flex flex-col">
-    <header className="h-[62px] shrink-0 px-3 sm:px-5 bg-[#F0F2F5] dark:bg-[#202C33] border-b border-[#DDE3E7] dark:border-[#34434B] flex items-center gap-3"><button onClick={onBack} className="lg:hidden" aria-label="Voltar"><ArrowLeft size={20}/></button><div className="w-10 h-10 rounded-full overflow-hidden shrink-0 bg-[#DCE8E2] text-[#008069] flex items-center justify-center">{conversation.type==='group'?<Users size={19}/>:otherProfile?.avatarUrl?<img src={otherProfile.avatarUrl} alt="" className="w-full h-full object-cover"/>:conversation.title.slice(0,1).toUpperCase()}</div><div className="min-w-0 flex-1"><p className="font-medium text-[15px] text-[#111B21] dark:text-[#E9EDEF] truncate">{conversation.title}</p><p className="text-xs text-[#667781] dark:text-[#AEBAC1]">{conversation.type==='group'?'Grupo de apoio':'Conversa privada'}</p></div><button type="button" onClick={()=>setSearchOpen(v=>!v)} aria-label="Pesquisar mensagens" title="Pesquisar mensagens" className="w-9 h-9 rounded-full text-[#54656D] hover:bg-black/5 flex items-center justify-center"><Search size={19}/></button></header>
-    {searchOpen && <div className="h-12 shrink-0 px-4 flex items-center gap-2 bg-white dark:bg-[#202C33] border-b border-[#DDE3E7] dark:border-[#34434B]"><Search size={16} className="text-[#667781]"/><input autoFocus value={searchTerm} onChange={e=>setSearchTerm(e.target.value)} placeholder="Pesquisar nesta conversa" className="flex-1 min-w-0 text-sm bg-transparent outline-none"/><button type="button" onClick={()=>{setSearchTerm('');setSearchOpen(false);}} aria-label="Fechar pesquisa" className="text-[#667781] text-xl">×</button></div>}
-    <div ref={messagesRef} className="flex-1 min-h-0 overflow-y-auto p-3 sm:px-6 sm:py-5 space-y-2.5" style={{backgroundImage:'radial-gradient(rgba(80,70,55,.055) .7px, transparent .7px)',backgroundSize:'18px 18px'}}>
-      {!messages.length && <p className="text-center text-xs text-[#6B7B74] mt-8">Esta conversa está vazia. Envie a primeira mensagem.</p>}
-      {filteredMessages.map(m=>{const mine=m.senderUid===profile.uid && !m.agentId;return <div key={m.id} className={`flex ${mine?'justify-end':'justify-start'}`}><div className={`max-w-[88%] sm:max-w-[68%] rounded-[8px] px-2.5 py-1.5 shadow-[0_1px_1px_rgba(0,0,0,.12)] ${mine?'bg-[#D9FDD3] text-[#111B21] rounded-tr-[2px]':'bg-white dark:bg-[#202C33] rounded-tl-[2px]'}`}>{!mine&&<p className="text-[11px] font-semibold text-[#1E6B5C] mb-1">{m.agentId?findSpecialistAgent(m.agentId)?.name || 'Agente':m.senderName}</p>}<p className="text-[14px] leading-[1.45] whitespace-pre-wrap break-words">{m.body}</p><p className="text-[10px] text-right text-[#6B7B74] mt-1">{timeLabel(m.createdAt)}</p></div></div>})}
-      <div ref={endRef}/>
-    </div>
-    {notice && <p className="px-4 py-2 text-xs text-amber-700 bg-amber-50 dark:bg-amber-950/30">{notice}</p>}
-    <form onSubmit={onSend} className="px-3 sm:px-5 py-2.5 bg-[#F0F2F5] dark:bg-[#202C33] border-t border-[#DDE3E7] dark:border-[#34434B] flex items-center gap-2"><textarea value={draft} onChange={e=>setDraft(e.target.value)} onKeyDown={e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();(e.currentTarget.form as HTMLFormElement)?.requestSubmit();}}} rows={1} placeholder="Digite uma mensagem" className="flex-1 resize-none max-h-28 min-h-11 rounded-full bg-white dark:bg-[#2A3942] px-4 py-3 text-sm outline-none"/><button disabled={sending||!draft.trim()} className="w-11 h-11 rounded-full bg-[#00A884] text-white disabled:opacity-40 flex items-center justify-center" aria-label="Enviar"><Send size={18}/></button></form>
-  </div>;
+interface UnifiedThreadProps {
+  conversation: Conversation;
+  profile: PublicProfile;
+  directoryUsers: PublicProfile[];
+  groups: SupportGroup[];
+  blockedUids: Set<string>;
+  onNavigate: (tab: ActiveTab) => void;
+  onBack: () => void;
 }
+
+const UnifiedConversationThread: React.FC<UnifiedThreadProps> = ({
+  conversation,
+  profile,
+  directoryUsers,
+  groups,
+  blockedUids,
+  onNavigate,
+  onBack,
+}) => {
+  const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [draft, setDraft] = useState('');
+  const [sending, setSending] = useState(false);
+  const [callingAgent, setCallingAgent] = useState(false);
+  const [notice, setNotice] = useState('');
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [searchTerm, setSearchTerm] = useState('');
+  const [replyTo, setReplyTo] = useState<ChatMessage | null>(null);
+  const [attachmentUrl, setAttachmentUrl] = useState('');
+  const [attachmentName, setAttachmentName] = useState('');
+  const [emojiOpen, setEmojiOpen] = useState(false);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+
+  const [participantsModalOpen, setParticipantsModalOpen] = useState(false);
+  const [participantSearch, setParticipantSearch] = useState('');
+  const [detailsDrawerOpen, setDetailsDrawerOpen] = useState(false);
+  const [reportModalOpen, setReportModalOpen] = useState(false);
+  const [reportText, setReportText] = useState('');
+  const [prepOpen, setPrepOpen] = useState(false);
+  const [prepSpecialty, setPrepSpecialty] = useState('Neuropediatria');
+  const [prepObs, setPrepObs] = useState('');
+
+  // Default responder selection: if room has active agents or is agent-started, default to 'auto';
+  // if pure human room/group, default to '' (people only) unless user selects an agent or mentions @Nome.
+  const [selectedAgentMode, setSelectedAgentMode] = useState<string>(() => {
+    if (conversation.agentIds?.length && !conversation.groupId) {
+      return conversation.agentIds.length === 1 ? conversation.agentIds[0] : 'auto';
+    }
+    return '';
+  });
+
+  const listRef = useRef<HTMLDivElement>(null);
+  const endRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (conversation.agentIds?.length && !conversation.groupId && selectedAgentMode === '') {
+      setSelectedAgentMode(conversation.agentIds.length === 1 ? conversation.agentIds[0] : 'auto');
+    }
+  }, [conversation.id, conversation.agentIds, conversation.groupId]);
+
+  useEffect(() => {
+    void ensureConversationMember({
+      conversationId: conversation.id,
+      uid: profile.uid,
+      displayName: profile.displayName,
+    });
+    const q = query(
+      collection(db, 'conversations', conversation.id, 'messages'),
+      orderBy('createdAt', 'asc'),
+      limit(150),
+    );
+    const unsub = onSnapshot(
+      q,
+      (snap) => setMessages(snap.docs.map((d) => ({ id: d.id, ...d.data() } as ChatMessage))),
+      (err) => handleFirestoreError(err, OperationType.LIST, `conversations/${conversation.id}/messages`),
+    );
+
+    updateDoc(doc(db, 'conversations', conversation.id, 'members', profile.uid), {
+      unreadCount: 0,
+    }).catch(() => undefined);
+
+    return unsub;
+  }, [conversation.id, profile.uid, profile.displayName]);
+
+  useEffect(() => {
+    const el = listRef.current;
+    if (!el) return;
+    const distance = el.scrollHeight - el.scrollTop - el.clientHeight;
+    if (distance < 260) {
+      endRef.current?.scrollIntoView({ behavior: 'smooth' });
+    }
+  }, [messages.length, callingAgent]);
+
+  const otherProfile =
+    conversation.type === 'direct' && conversation.participantUids.length === 2
+      ? directoryUsers.find((u) => u.uid !== profile.uid && conversation.participantUids.includes(u.uid))
+      : undefined;
+
+  const groupMeta = conversation.groupId
+    ? groups.find((g) => g.id === conversation.groupId) ?? null
+    : null;
+
+  const activeAgentIds = useMemo(
+    () => Array.from(new Set(conversation.agentIds ?? [])),
+    [conversation.agentIds],
+  );
+
+  const participantProfiles = useMemo(
+    () =>
+      conversation.participantUids.map((uid) => {
+        if (uid === profile.uid) return profile;
+        return (
+          directoryUsers.find((u) => u.uid === uid) ?? {
+            uid,
+            displayName: 'Participante',
+            presenceVisible: true,
+            showCity: false,
+            onboardingCompleted: true,
+          }
+        );
+      }),
+    [conversation.participantUids, directoryUsers, profile],
+  );
+
+  const invitableUsers = useMemo(() => {
+    const q = participantSearch.trim().toLowerCase();
+    return directoryUsers.filter(
+      (u) =>
+        !conversation.participantUids.includes(u.uid)
+        && !blockedUids.has(u.uid)
+        && (!q || u.displayName.toLowerCase().includes(q)),
+    );
+  }, [directoryUsers, conversation.participantUids, blockedUids, participantSearch]);
+
+  const filteredMessages = useMemo(() => {
+    const q = searchTerm.trim().toLowerCase();
+    return messages.filter((m) => {
+      if (blockedUids.has(m.senderUid) && !m.agentId) return false;
+      if (!q) return true;
+      return m.body.toLowerCase().includes(q) || m.senderName.toLowerCase().includes(q);
+    });
+  }, [messages, blockedUids, searchTerm]);
+
+  const headerSubtitle = useMemo(() => {
+    const parts: string[] = [];
+    if (groupMeta) {
+      parts.push(groupMeta.category || 'Grupo de apoio');
+    }
+    parts.push(`${conversation.participantUids.length} ${conversation.participantUids.length === 1 ? 'pessoa' : 'pessoas'}`);
+    if (activeAgentIds.length > 0) {
+      const names = activeAgentIds
+        .map((id) => findSpecialistAgent(id)?.name)
+        .filter(Boolean)
+        .slice(0, 3)
+        .join(', ');
+      parts.push(names ? `Agentes: ${names}` : `${activeAgentIds.length} agentes`);
+    } else if (conversation.type === 'direct') {
+      parts.push('tempo real');
+    }
+    return parts.join(' · ');
+  }, [groupMeta, conversation.participantUids.length, conversation.type, activeAgentIds]);
+
+  const handleAttachment = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setNotice('');
+    try {
+      const reader = new FileReader();
+      const base64Data = await new Promise<string>((resolve, reject) => {
+        reader.onload = () => resolve(String(reader.result));
+        reader.onerror = reject;
+        reader.readAsDataURL(file);
+      });
+      const res = await authFetch('/api/uploads', {
+        method: 'POST',
+        body: JSON.stringify({
+          base64Data,
+          mimeType: file.type,
+          fileName: file.name,
+        }),
+      });
+      const data = await readApiResponse<{ url?: string; originalName?: string; error?: string }>(res);
+      if (res.ok && data.url) {
+        setAttachmentUrl(data.url);
+        setAttachmentName(data.originalName || file.name);
+      } else {
+        setNotice(data.error || 'Erro ao enviar anexo.');
+      }
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : 'Falha ao enviar anexo.');
+    } finally {
+      e.target.value = '';
+    }
+  };
+
+  const invokeAgentsForMessage = async (promptText: string, overrideAgentId?: string) => {
+    const explicitMode = overrideAgentId ?? selectedAgentMode;
+    const requestedAgentId = explicitMode || 'auto';
+    setCallingAgent(true);
+
+    try {
+      if (conversation.type === 'direct') {
+        const nextAgents = Array.from(
+          new Set([
+            ...activeAgentIds,
+            requestedAgentId === 'auto' ? 'helena' : requestedAgentId,
+          ]),
+        );
+        await updateConversationAgents({
+          conversationId: conversation.id,
+          agentIds: nextAgents,
+          promoteToGroup: true,
+        });
+      }
+
+      const historyPayload = messages.slice(-16).map((m) => ({
+        role: (m.agentId ? 'assistant' : 'user') as 'user' | 'assistant',
+        content: m.agentId
+          ? `${findSpecialistAgent(m.agentId)?.name || 'Agente'}: ${m.body}`
+          : `${m.senderName}: ${m.body}`,
+      }));
+
+      const response = await authFetch('/api/ai/group-chat', {
+        method: 'POST',
+        body: JSON.stringify({
+          message: promptText,
+          agentId: requestedAgentId,
+          activeAgentIds,
+          history: historyPayload,
+          collaborative: true,
+          memorySummary: conversation.memorySummary,
+        }),
+      });
+
+      const data = await readApiResponse<{
+        error?: string;
+        answer?: string;
+        citations?: RagCitationItem[];
+        respondingAgent?: { id?: string; name?: string };
+        agentTurns?: Array<{ agentId: string; agentName: string; specialty: string; content: string }>;
+        summonedAgentIds?: string[];
+        updatedMemorySummary?: ConversationMemorySummary;
+        summonEvents?: Array<{ agentName: string; status: string; reason: string; timestamp: string }>;
+        emergencyGuidance?: string;
+        fallbackUsed?: boolean;
+      }>(response);
+
+      if (!response.ok) {
+        setNotice(data.error || 'O agente não conseguiu responder agora. Sua mensagem já foi enviada.');
+        return;
+      }
+
+      const citations = Array.isArray(data.citations) ? data.citations : [];
+      const sourceLines = citations
+        .slice(0, 4)
+        .map((c) => (c.title ? `• ${c.title}${c.sourceName ? ` — ${c.sourceName}` : ''}` : ''))
+        .filter(Boolean);
+
+      const turns = Array.isArray(data.agentTurns) && data.agentTurns.length > 0
+        ? data.agentTurns
+        : [
+            {
+              agentId: data.respondingAgent?.id || (requestedAgentId === 'auto' ? 'helena' : requestedAgentId),
+              agentName: data.respondingAgent?.name || 'Helena',
+              specialty: '',
+              content: String(data.answer || 'Não foi possível gerar uma resposta completa.'),
+            },
+          ];
+
+      for (let i = 0; i < turns.length; i += 1) {
+        const turn = turns[i];
+        const canonicalId = turn.agentId === 'orientacao-geral' ? 'helena' : turn.agentId;
+        const bodyWithSources =
+          i === turns.length - 1 && sourceLines.length > 0
+            ? `${turn.content}\n\nFontes consultadas:\n${sourceLines.join('\n')}`
+            : turn.content;
+
+        await sendChatMessage({
+          conversationId: conversation.id,
+          senderUid: profile.uid,
+          senderName: profile.displayName,
+          body: bodyWithSources,
+          agentId: canonicalId,
+        });
+      }
+
+      const newlyJoined = Array.from(
+        new Set([
+          ...activeAgentIds,
+          ...turns.map((t) => (t.agentId === 'orientacao-geral' ? 'helena' : t.agentId)),
+        ]),
+      );
+      if (newlyJoined.some((id) => !activeAgentIds.includes(id))) {
+        await updateConversationAgents({
+          conversationId: conversation.id,
+          agentIds: newlyJoined,
+          promoteToGroup: conversation.type === 'direct',
+        });
+      }
+
+      if (data.updatedMemorySummary || data.summonEvents?.length) {
+        const newLogEntries = (data.summonEvents ?? []).map(
+          (ev) => `${ev.agentName} (${ev.status}): ${ev.reason}`,
+        );
+        await saveConversationMemory({
+          conversationId: conversation.id,
+          memorySummary: data.updatedMemorySummary,
+          existingSummonLog: conversation.summonLog,
+          newSummonEntries: newLogEntries,
+        });
+      }
+
+      if (data.updatedMemorySummary?.autoSummonMuted && selectedAgentMode === 'auto') {
+        setSelectedAgentMode(data.respondingAgent?.id || 'helena');
+      }
+
+      const failedSummon = data.summonEvents?.find((ev) => ev.status === 'failed');
+      if (data.emergencyGuidance) {
+        setNotice(data.emergencyGuidance);
+      } else if (failedSummon) {
+        setNotice(`${failedSummon.agentName} não conseguiu entrar agora; os demais participantes responderam normalmente.`);
+      } else if (data.fallbackUsed) {
+        setNotice('O agente respondeu usando o modelo de contingência.');
+      }
+    } catch (error) {
+      setNotice(
+        error instanceof Error
+          ? `Sua mensagem foi enviada, mas o agente não respondeu: ${error.message}`
+          : 'Sua mensagem foi enviada, mas o agente não respondeu.',
+      );
+    } finally {
+      setCallingAgent(false);
+    }
+  };
+
+  const handleSend = async (event?: React.FormEvent) => {
+    event?.preventDefault();
+    if (sending || callingAgent || (!draft.trim() && !attachmentUrl)) return;
+    const bodyText = draft.trim() || `Anexo: ${attachmentName}`;
+
+    setSending(true);
+    setNotice('');
+    try {
+      const moderation = await authFetch('/api/moderation/screen', {
+        method: 'POST',
+        body: JSON.stringify({ text: bodyText }),
+      });
+      const result = await readApiResponse<{ allowed?: boolean; reasons?: string[]; emergencyGuidance?: string }>(moderation);
+      if (!moderation.ok || !result.allowed) {
+        setNotice(result.reasons?.[0] || 'Não foi possível enviar esta mensagem.');
+        return;
+      }
+
+      await sendChatMessage({
+        conversationId: conversation.id,
+        senderUid: profile.uid,
+        senderName: profile.displayName,
+        body: bodyText,
+        replyToId: replyTo?.id,
+        replyToPreview: replyTo?.body,
+        attachmentUrl: attachmentUrl || undefined,
+        attachmentName: attachmentName || undefined,
+      });
+
+      const shouldInvokeAgent =
+        Boolean(draft.trim()) && (Boolean(selectedAgentMode) || detectExplicitAgentMention(bodyText));
+
+      setDraft('');
+      setReplyTo(null);
+      setAttachmentUrl('');
+      setAttachmentName('');
+      setEmojiOpen(false);
+      if (result.emergencyGuidance) setNotice(result.emergencyGuidance);
+
+      if (shouldInvokeAgent) {
+        await invokeAgentsForMessage(bodyText);
+      }
+    } catch (e) {
+      setNotice(e instanceof Error ? e.message : 'Falha ao enviar mensagem.');
+    } finally {
+      setSending(false);
+    }
+  };
+
+  const handleInvitePerson = async (target: PublicProfile) => {
+    setNotice('');
+    try {
+      const nextTitle =
+        conversation.type === 'direct' && !conversation.groupId
+          ? `${conversation.title}, ${target.displayName.split(' ')[0]}`.slice(0, 120)
+          : undefined;
+      await addParticipantToConversation({
+        conversationId: conversation.id,
+        targetUid: target.uid,
+        targetName: target.displayName,
+        nextTitle,
+        agentIds: activeAgentIds,
+      });
+      setNotice(`${target.displayName} foi adicionado(a) à conversa.`);
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : 'Não foi possível convidar o participante.');
+    }
+  };
+
+  const handleToggleAgentInRoom = async (agentId: string) => {
+    setNotice('');
+    const exists = activeAgentIds.includes(agentId);
+    const nextIds = exists
+      ? activeAgentIds.filter((id) => id !== agentId)
+      : [...activeAgentIds, agentId];
+    try {
+      await updateConversationAgents({
+        conversationId: conversation.id,
+        agentIds: nextIds,
+        promoteToGroup: conversation.type === 'direct',
+      });
+      if (!exists && selectedAgentMode === '') {
+        setSelectedAgentMode('auto');
+      }
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : 'Não foi possível atualizar os agentes da conversa.');
+    }
+  };
+
+  const handleDeleteMessage = async (messageId: string) => {
+    try {
+      await deleteDoc(doc(db, 'conversations', conversation.id, 'messages', messageId));
+      setConfirmDeleteId(null);
+      setNotice('Mensagem excluída.');
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : 'Não foi possível excluir a mensagem.');
+    }
+  };
+
+  const handlePrepConsultation = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!prepObs.trim()) return;
+    setPrepOpen(false);
+    const userPrompt = `Organizar dúvidas para consulta com ${prepSpecialty}: ${prepObs.trim()}`;
+    setPrepObs('');
+    setCallingAgent(true);
+    try {
+      await sendChatMessage({
+        conversationId: conversation.id,
+        senderUid: profile.uid,
+        senderName: profile.displayName,
+        body: userPrompt,
+      });
+      const res = await authFetch('/api/ai/prep-consultation', {
+        method: 'POST',
+        body: JSON.stringify({ specialty: prepSpecialty, observations: userPrompt }),
+      });
+      const data = await readApiResponse<{ answer?: string; error?: string; respondingAgent?: { id?: string } }>(res);
+      if (res.ok && data.answer) {
+        if (conversation.type === 'direct') {
+          await updateConversationAgents({
+            conversationId: conversation.id,
+            agentIds: Array.from(new Set([...activeAgentIds, 'saude-terapias'])),
+            promoteToGroup: true,
+          });
+        }
+        await sendChatMessage({
+          conversationId: conversation.id,
+          senderUid: profile.uid,
+          senderName: profile.displayName,
+          body: data.answer,
+          agentId: data.respondingAgent?.id === 'orientacao-geral' ? 'helena' : data.respondingAgent?.id || 'helena',
+        });
+      } else {
+        setNotice(data.error || 'Não foi possível gerar o roteiro agora.');
+      }
+    } catch (err) {
+      setNotice(err instanceof Error ? err.message : 'Falha ao gerar roteiro.');
+    } finally {
+      setCallingAgent(false);
+    }
+  };
+
+  return (
+    <div className="flex-1 min-h-0 flex relative">
+      {/* Main Chat Column */}
+      <div className="flex-1 min-w-0 min-h-0 flex flex-col">
+        <header className="h-[62px] shrink-0 px-3 sm:px-5 bg-[#F0F2F5] dark:bg-[#202C33] border-b border-[#DDE3E7] dark:border-[#34434B] flex items-center gap-2.5">
+          <button
+            type="button"
+            onClick={onBack}
+            className="lg:hidden min-h-[44px] min-w-[44px] rounded-full flex items-center justify-center text-[#54656D] dark:text-[#AEBAC1] hover:bg-black/5"
+            aria-label="Voltar"
+          >
+            <ArrowLeft size={20} />
+          </button>
+
+          {conversation.participantUids.length === 1 && activeAgentIds.length > 0 ? (
+            <AgentAvatar agentId={activeAgentIds[0]} size="md" />
+          ) : (
+            <div className="w-10 h-10 rounded-full overflow-hidden shrink-0 bg-[#DCE8E2] dark:bg-[#193029] text-[#008069] dark:text-[#4DB69F] flex items-center justify-center font-semibold">
+              {conversation.type === 'group' ? (
+                <Users size={19} />
+              ) : otherProfile?.avatarUrl ? (
+                <img src={otherProfile.avatarUrl} alt="" referrerPolicy="no-referrer" className="w-full h-full object-cover" />
+              ) : (
+                conversation.title.slice(0, 1).toUpperCase()
+              )}
+            </div>
+          )}
+
+          <div className="min-w-0 flex-1">
+            <p className="font-medium text-[15px] text-[#111B21] dark:text-[#E9EDEF] truncate">
+              {conversation.title}
+            </p>
+            <p className="text-[12px] text-[#667781] dark:text-[#AEBAC1] truncate">
+              {headerSubtitle}
+            </p>
+          </div>
+
+          <div className="flex items-center gap-1 shrink-0">
+            <button
+              type="button"
+              onClick={() => setSearchOpen((v) => !v)}
+              aria-label="Pesquisar mensagens"
+              title="Pesquisar mensagens"
+              className="min-h-[40px] min-w-[40px] rounded-full text-[#54656D] dark:text-[#AEBAC1] hover:bg-black/5 flex items-center justify-center"
+            >
+              <Search size={18} />
+            </button>
+            <button
+              type="button"
+              onClick={() => setParticipantsModalOpen(true)}
+              aria-label="Adicionar pessoas ou agentes"
+              title="Adicionar pessoas ou agentes"
+              className="min-h-[40px] px-2.5 rounded-full text-[#008069] dark:text-[#4DB69F] hover:bg-black/5 flex items-center gap-1.5 text-xs font-medium"
+            >
+              <UserPlus size={18} />
+              <span className="hidden md:inline">Participantes</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setDetailsDrawerOpen((v) => !v)}
+              aria-label="Detalhes da conversa"
+              title="Detalhes da conversa"
+              className="min-h-[40px] min-w-[40px] rounded-full text-[#54656D] dark:text-[#AEBAC1] hover:bg-black/5 flex items-center justify-center"
+            >
+              <Info size={18} />
+            </button>
+          </div>
+        </header>
+
+        {searchOpen && (
+          <div className="h-12 shrink-0 px-4 flex items-center gap-2 bg-white dark:bg-[#202C33] border-b border-[#DDE3E7] dark:border-[#34434B]">
+            <Search size={16} className="text-[#667781]" />
+            <input
+              autoFocus
+              value={searchTerm}
+              onChange={(e) => setSearchTerm(e.target.value)}
+              placeholder="Pesquisar nesta conversa"
+              className="flex-1 min-w-0 text-sm bg-transparent outline-none text-[#111B21] dark:text-[#E9EDEF]"
+            />
+            <button
+              type="button"
+              onClick={() => {
+                setSearchTerm('');
+                setSearchOpen(false);
+              }}
+              aria-label="Fechar pesquisa"
+              className="min-h-[36px] min-w-[36px] flex items-center justify-center text-[#667781]"
+            >
+              <X size={18} />
+            </button>
+          </div>
+        )}
+
+        <div
+          ref={listRef}
+          className="flex-1 min-h-0 overflow-y-auto p-3 sm:px-6 sm:py-4 space-y-2.5"
+          style={{
+            backgroundImage: 'radial-gradient(rgba(80,70,55,.055) .7px, transparent .7px)',
+            backgroundSize: '18px 18px',
+          }}
+        >
+          {!messages.length && (
+            <div className="max-w-lg mx-auto mt-6 px-5 py-4 rounded-xl bg-[#FFF7D6] dark:bg-[#182229] text-center shadow-xs space-y-2">
+              <p className="text-[13px] leading-5 text-[#54656D] dark:text-[#C5CDD2]">
+                Esta conversa reúne pessoas e agentes especialistas no mesmo histórico. Envie uma mensagem ou use o botão Participantes para convidar alguém ou chamar outro especialista.
+              </p>
+            </div>
+          )}
+
+          {filteredMessages.map((m) => {
+            const isAgent = Boolean(m.agentId);
+            const agentMeta = findSpecialistAgent(m.agentId);
+            const mine = m.senderUid === profile.uid && !isAgent;
+            return (
+              <div key={m.id} className={`flex ${mine ? 'justify-end' : 'justify-start'}`}>
+                <div
+                  className={`group max-w-[90%] sm:max-w-[70%] rounded-xl px-3 py-2 shadow-[0_1px_1px_rgba(0,0,0,.12)] space-y-1.5 ${
+                    mine
+                      ? 'bg-[#D9FDD3] dark:bg-[#005C4B] text-[#111B21] dark:text-[#E9EDEF] rounded-tr-xs'
+                      : 'bg-white dark:bg-[#202C33] text-[#111B21] dark:text-[#E9EDEF] rounded-tl-xs'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-3 text-[11px]">
+                    {!mine ? (
+                      <span className="flex items-center gap-1.5 font-semibold text-[#008069] dark:text-[#53BDEB] min-w-0 truncate">
+                        {isAgent && <AgentAvatar agentId={m.agentId} size="xs" />}
+                        <span className="truncate">
+                          {isAgent
+                            ? `${agentMeta?.name || 'Agente'} · ${agentMeta?.specialty || 'Especialista'}`
+                            : m.senderName}
+                          {isAgent && conversation.participantUids.length > 1 && (
+                            <span className="font-normal text-[#667781] dark:text-[#AEBAC1]">
+                              {' '}· solicitada por {m.senderName}
+                            </span>
+                          )}
+                        </span>
+                      </span>
+                    ) : (
+                      <span />
+                    )}
+
+                    <div className="flex items-center gap-1 opacity-75 group-hover:opacity-100 transition-opacity shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => setReplyTo(m)}
+                        aria-label="Responder mensagem"
+                        title="Responder"
+                        className="p-1 rounded hover:bg-black/5"
+                      >
+                        <Reply size={13} />
+                      </button>
+                      {['❤️', '👍', '🤗'].map((emoji) => (
+                        <button
+                          key={emoji}
+                          type="button"
+                          onClick={() =>
+                            void toggleMessageReaction(conversation.id, m.id, m.reactions ?? [], emoji)
+                          }
+                          aria-label={`Reagir com ${emoji}`}
+                          className="text-xs leading-none hover:scale-125 transition-transform px-0.5"
+                        >
+                          {emoji}
+                        </button>
+                      ))}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          void navigator.clipboard.writeText(m.body).then(
+                            () => setNotice('Mensagem copiada.'),
+                            () => setNotice('Não foi possível copiar neste navegador.'),
+                          );
+                        }}
+                        aria-label="Copiar mensagem"
+                        title="Copiar"
+                        className="p-1 rounded hover:bg-black/5"
+                      >
+                        <Copy size={13} />
+                      </button>
+                      {mine && (
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDeleteId(m.id)}
+                          aria-label="Excluir minha mensagem"
+                          title="Excluir"
+                          className="p-1 rounded hover:text-red-600"
+                        >
+                          <Trash2 size={13} />
+                        </button>
+                      )}
+                    </div>
+                  </div>
+
+                  {m.replyToPreview && (
+                    <div className="text-xs px-2.5 py-1.5 rounded-lg bg-black/5 dark:bg-white/10 text-[#54656D] dark:text-[#C5CDD2] truncate">
+                      Em resposta a: {m.replyToPreview}
+                    </div>
+                  )}
+
+                  {confirmDeleteId === m.id && (
+                    <div className="flex items-center justify-between gap-3 rounded-lg bg-red-50 dark:bg-red-950/40 px-2.5 py-1.5 text-xs text-red-800 dark:text-red-200">
+                      <span>Excluir esta mensagem?</span>
+                      <span className="flex items-center gap-2">
+                        <button type="button" onClick={() => setConfirmDeleteId(null)} className="underline">
+                          Cancelar
+                        </button>
+                        <button type="button" onClick={() => void handleDeleteMessage(m.id)} className="font-semibold">
+                          Excluir
+                        </button>
+                      </span>
+                    </div>
+                  )}
+
+                  <p className="text-[14px] leading-[1.45] whitespace-pre-wrap break-words">{m.body}</p>
+
+                  {m.attachmentUrl && (
+                    <ProtectedAttachment
+                      url={m.attachmentUrl}
+                      name={m.attachmentName}
+                      alt={m.attachmentName || 'Anexo da mensagem'}
+                      compact
+                    />
+                  )}
+
+                  <div className="flex items-center justify-between gap-2 pt-0.5">
+                    <div className="flex flex-wrap items-center gap-1">
+                      {m.reactions?.map((reaction) => (
+                        <button
+                          key={reaction}
+                          type="button"
+                          onClick={() =>
+                            void toggleMessageReaction(conversation.id, m.id, m.reactions ?? [], reaction)
+                          }
+                          className="inline-flex items-center justify-center min-w-6 h-5 px-1.5 rounded-full bg-black/5 dark:bg-white/10 text-xs"
+                        >
+                          {reaction === 'acolher' ? '🤗' : reaction}
+                        </button>
+                      ))}
+                    </div>
+                    <div className="flex items-center gap-1 text-[10px] text-[#667781] dark:text-[#AEBAC1] tabular-nums ml-auto">
+                      <span>{timeLabel(m.createdAt)}</span>
+                      {mine && <CheckCircle2 size={11} aria-label="Mensagem enviada" />}
+                    </div>
+                  </div>
+                </div>
+              </div>
+            );
+          })}
+
+          {callingAgent && (
+            <div className="flex justify-start">
+              <div className="px-3.5 py-2 rounded-xl bg-white dark:bg-[#202C33] text-xs text-[#667781] dark:text-[#AEBAC1] shadow-xs">
+                Agente especialista preparando resposta na conversa…
+              </div>
+            </div>
+          )}
+          <div ref={endRef} />
+        </div>
+
+        {notice && (
+          <div className="px-4 py-2 text-xs text-amber-800 dark:text-amber-200 bg-amber-50 dark:bg-amber-950/40 flex items-center justify-between gap-2 shrink-0">
+            <span>{notice}</span>
+            <button type="button" onClick={() => setNotice('')} className="underline shrink-0">
+              Fechar
+            </button>
+          </div>
+        )}
+
+        <form
+          onSubmit={(e) => void handleSend(e)}
+          className="px-3 sm:px-5 py-2.5 bg-[#F0F2F5] dark:bg-[#202C33] border-t border-[#DDE3E7] dark:border-[#34434B] space-y-2 shrink-0"
+        >
+          {replyTo && (
+            <div className="flex items-center justify-between px-3 py-1.5 rounded-lg bg-white dark:bg-[#2A3942] text-xs">
+              <span className="truncate">
+                Respondendo a <strong>{replyTo.agentId ? findSpecialistAgent(replyTo.agentId)?.name : replyTo.senderName}</strong>: {replyTo.body}
+              </span>
+              <button type="button" onClick={() => setReplyTo(null)} className="underline ml-2 shrink-0">
+                Cancelar
+              </button>
+            </div>
+          )}
+
+          {attachmentName && (
+            <div className="flex items-center justify-between px-3 py-1.5 rounded-lg bg-white dark:bg-[#2A3942] text-xs">
+              <span className="truncate">Anexo pronto: {attachmentName}</span>
+              <button
+                type="button"
+                onClick={() => {
+                  setAttachmentUrl('');
+                  setAttachmentName('');
+                }}
+                className="text-red-600 ml-2 shrink-0"
+              >
+                Remover
+              </button>
+            </div>
+          )}
+
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <label className="inline-flex items-center gap-1.5 text-xs text-[#54656D] dark:text-[#AEBAC1]">
+              <Sparkles size={14} className="text-[#008069] dark:text-[#4DB69F] shrink-0" />
+              <span className="whitespace-nowrap">Agente:</span>
+              <select
+                value={selectedAgentMode}
+                onChange={(e) => setSelectedAgentMode(e.target.value)}
+                disabled={callingAgent}
+                className="h-8 max-w-[230px] px-2 rounded-lg bg-white dark:bg-[#2A3942] border border-[#DDE3E7] dark:border-[#34434B] text-xs text-[#111B21] dark:text-[#E9EDEF]"
+              >
+                <option value="">Somente pessoas (ou use @Nome)</option>
+                <option value="auto">Equipe automática (colaboração)</option>
+                {SPECIALIST_AGENT_CATALOG.map((agent) => (
+                  <option key={agent.id} value={agent.id}>
+                    {agent.name} — {agent.specialty}
+                  </option>
+                ))}
+              </select>
+            </label>
+
+            <button
+              type="button"
+              onClick={() => setPrepOpen(true)}
+              className="min-h-[32px] px-2.5 rounded-lg bg-white dark:bg-[#2A3942] border border-[#DDE3E7] dark:border-[#34434B] text-xs font-medium text-[#111B21] dark:text-[#E9EDEF] inline-flex items-center gap-1.5"
+            >
+              <ClipboardList size={14} className="text-[#008069] dark:text-[#4DB69F]" />
+              <span className="hidden sm:inline">Preparar consulta</span>
+              <span className="sm:hidden">Consulta</span>
+            </button>
+          </div>
+
+          {emojiOpen && (
+            <div className="flex items-center gap-1.5 px-2 py-1.5 rounded-xl bg-white dark:bg-[#2A3942] border border-[#DDE3E7] dark:border-[#34434B] w-fit">
+              {QUICK_EMOJIS.map((emoji) => (
+                <button
+                  key={emoji}
+                  type="button"
+                  onClick={() => setDraft((prev) => `${prev}${emoji}`)}
+                  className="w-8 h-8 rounded-lg hover:bg-[#F0F2F5] dark:hover:bg-[#111B21] text-base"
+                >
+                  {emoji}
+                </button>
+              ))}
+            </div>
+          )}
+
+          <div className="flex items-end gap-2">
+            <label
+              title="Anexar imagem ou PDF"
+              aria-label="Anexar arquivo"
+              className="w-11 h-11 shrink-0 rounded-full bg-white dark:bg-[#2A3942] text-[#54656D] dark:text-[#AEBAC1] flex items-center justify-center cursor-pointer hover:opacity-80"
+            >
+              <Paperclip size={18} />
+              <input
+                type="file"
+                accept="image/jpeg,image/png,image/webp,application/pdf"
+                onChange={(e) => void handleAttachment(e)}
+                className="sr-only"
+              />
+            </label>
+
+            <button
+              type="button"
+              onClick={() => setEmojiOpen((v) => !v)}
+              aria-label="Inserir emoji"
+              className="w-11 h-11 shrink-0 rounded-full bg-white dark:bg-[#2A3942] text-[#54656D] dark:text-[#AEBAC1] flex items-center justify-center hover:opacity-80"
+            >
+              <Smile size={18} />
+            </button>
+
+            <textarea
+              value={draft}
+              onChange={(e) => setDraft(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && !e.shiftKey) {
+                  e.preventDefault();
+                  void handleSend();
+                }
+              }}
+              rows={1}
+              placeholder="Digite uma mensagem"
+              className="flex-1 min-w-0 resize-none max-h-28 min-h-[44px] rounded-2xl bg-white dark:bg-[#2A3942] px-4 py-2.5 text-sm text-[#111B21] dark:text-[#E9EDEF] outline-none placeholder:text-[#667781] dark:placeholder:text-[#8696A0]"
+            />
+
+            <button
+              type="submit"
+              disabled={sending || callingAgent || (!draft.trim() && !attachmentUrl)}
+              className="w-11 h-11 shrink-0 rounded-full bg-[#00A884] hover:bg-[#008F72] text-white disabled:opacity-40 flex items-center justify-center transition-colors"
+              aria-label="Enviar"
+            >
+              <Send size={18} />
+            </button>
+          </div>
+        </form>
+      </div>
+
+      {/* Details Drawer */}
+      {detailsDrawerOpen && (
+        <aside className="fixed inset-0 z-50 bg-black/40 flex justify-end lg:static lg:inset-auto lg:bg-transparent lg:w-72 lg:border-l lg:border-[#DDE3E7] lg:dark:border-[#34434B]" onClick={() => setDetailsDrawerOpen(false)}>
+          <div
+            className="w-full max-w-xs lg:max-w-none bg-white dark:bg-[#111B21] h-full p-4 space-y-4 overflow-y-auto"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between pb-2 border-b border-[#EFF3F1] dark:border-[#24332D]">
+              <h3 className="text-sm font-semibold text-[#111B21] dark:text-[#E9EDEF]">Participantes e detalhes</h3>
+              <button type="button" onClick={() => setDetailsDrawerOpen(false)} aria-label="Fechar detalhes">
+                <X size={18} />
+              </button>
+            </div>
+
+            {groupMeta && (
+              <div className="p-3 rounded-xl bg-[#F6F8F7] dark:bg-[#202C33] text-xs space-y-1">
+                <p className="font-semibold text-[#111B21] dark:text-[#E9EDEF]">{groupMeta.name}</p>
+                <p className="text-[#54656D] dark:text-[#AEBAC1]">{groupMeta.description}</p>
+              </div>
+            )}
+
+            <div className="space-y-2">
+              <div className="flex items-center justify-between">
+                <p className="text-xs font-semibold text-[#54656D] dark:text-[#AEBAC1]">
+                  Pessoas ({participantProfiles.length})
+                </p>
+                <button
+                  type="button"
+                  onClick={() => setParticipantsModalOpen(true)}
+                  className="text-xs font-medium text-[#008069] dark:text-[#4DB69F]"
+                >
+                  + Convidar
+                </button>
+              </div>
+              <div className="space-y-1.5">
+                {participantProfiles.map((p) => (
+                  <div key={p.uid} className="flex items-center gap-2 text-xs text-[#111B21] dark:text-[#E9EDEF]">
+                    <span className="w-6 h-6 rounded-full bg-[#DCE8E2] dark:bg-[#193029] text-[#008069] dark:text-[#4DB69F] flex items-center justify-center font-semibold text-[11px] shrink-0">
+                      {p.displayName.slice(0, 1).toUpperCase()}
+                    </span>
+                    <span className="truncate">
+                      {p.displayName}{p.uid === profile.uid ? ' (você)' : ''}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            <div className="space-y-2 pt-2 border-t border-[#EFF3F1] dark:border-[#24332D]">
+              <div className="flex items-center justify-between">
+                <p className="text-xs font-semibold text-[#54656D] dark:text-[#AEBAC1]">
+                  Agentes na conversa ({activeAgentIds.length})
+                </p>
+                <button
+                  type="button"
+                  onClick={() => setParticipantsModalOpen(true)}
+                  className="text-xs font-medium text-[#008069] dark:text-[#4DB69F]"
+                >
+                  Gerenciar
+                </button>
+              </div>
+              {activeAgentIds.length === 0 ? (
+                <p className="text-xs text-[#667781] dark:text-[#AEBAC1]">
+                  Nenhum agente fixado. Use o seletor abaixo ou @Nome para chamar um especialista.
+                </p>
+              ) : (
+                <div className="space-y-2">
+                  {activeAgentIds.map((id) => {
+                    const agent = findSpecialistAgent(id);
+                    if (!agent) return null;
+                    return (
+                      <div key={id} className="flex items-center justify-between gap-2 text-xs">
+                        <span className="flex items-center gap-2 min-w-0 text-[#111B21] dark:text-[#E9EDEF]">
+                          <AgentAvatar agentId={agent.id} size="xs" />
+                          <span className="truncate">
+                            <strong>{agent.name}</strong> · {agent.specialty}
+                          </span>
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setSelectedAgentMode(agent.id);
+                            setDetailsDrawerOpen(false);
+                          }}
+                          className="text-[11px] text-[#008069] dark:text-[#4DB69F] shrink-0 font-medium"
+                        >
+                          Selecionar
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+
+            {conversation.memorySummary?.mainGoal && (
+              <div className="p-3 rounded-xl bg-[#F6F8F7] dark:bg-[#202C33] text-xs space-y-2 border border-[#DDE3E7] dark:border-[#34434B]">
+                <p className="font-semibold text-[#111B21] dark:text-[#E9EDEF]">Contexto e continuidade</p>
+                <p className="text-[#54656D] dark:text-[#AEBAC1]">
+                  <strong>Foco:</strong> {conversation.memorySummary.mainGoal}
+                </p>
+                {conversation.memorySummary.nextSteps?.length ? (
+                  <div>
+                    <p className="font-medium text-[#008069] dark:text-[#4DB69F]">Próximos passos:</p>
+                    <ul className="list-disc pl-4 space-y-0.5 text-[#54656D] dark:text-[#AEBAC1]">
+                      {conversation.memorySummary.nextSteps.slice(-3).map((step, idx) => (
+                        <li key={idx}>{step}</li>
+                      ))}
+                    </ul>
+                  </div>
+                ) : null}
+                {conversation.memorySummary.openQuestions?.length ? (
+                  <p className="text-[#54656D] dark:text-[#AEBAC1]">
+                    <strong>Ponto em aberto:</strong> {conversation.memorySummary.openQuestions[0]}
+                  </p>
+                ) : null}
+                {conversation.summonLog?.length ? (
+                  <details className="pt-1 border-t border-black/5 dark:border-white/10">
+                    <summary className="cursor-pointer font-medium text-[#54656D] dark:text-[#AEBAC1]">
+                      Registro de encaminhamentos ({conversation.summonLog.length})
+                    </summary>
+                    <ul className="mt-1 space-y-1 text-[11px] text-[#667781] dark:text-[#8696A0]">
+                      {conversation.summonLog.slice(-5).map((item, idx) => (
+                        <li key={idx}>• {item}</li>
+                      ))}
+                    </ul>
+                  </details>
+                ) : null}
+              </div>
+            )}
+
+            <div className="space-y-2 pt-3 border-t border-[#EFF3F1] dark:border-[#24332D]">
+              <button
+                type="button"
+                onClick={() => onNavigate('library')}
+                className="w-full min-h-[40px] px-3 rounded-xl border border-[#DDE3E7] dark:border-[#34434B] text-xs font-medium flex items-center gap-2 hover:bg-[#F5F6F6] dark:hover:bg-[#202C33]"
+              >
+                <BookOpen size={15} className="text-[#008069] dark:text-[#4DB69F]" />
+                <span>Abrir Biblioteca Confiável</span>
+              </button>
+              {conversation.groupId && (
+                <button
+                  type="button"
+                  onClick={() => onNavigate('groups')}
+                  className="w-full min-h-[40px] px-3 rounded-xl border border-[#DDE3E7] dark:border-[#34434B] text-xs font-medium flex items-center gap-2 hover:bg-[#F5F6F6] dark:hover:bg-[#202C33]"
+                >
+                  <Users size={15} className="text-[#008069] dark:text-[#4DB69F]" />
+                  <span>Ver página do grupo</span>
+                </button>
+              )}
+              {otherProfile && (
+                <button
+                  type="button"
+                  onClick={async () => {
+                    await blockUser(profile.uid, otherProfile.uid, otherProfile.displayName);
+                    setNotice('Usuário bloqueado.');
+                    setDetailsDrawerOpen(false);
+                  }}
+                  className="w-full min-h-[40px] px-3 rounded-xl border border-[#DDE3E7] dark:border-[#34434B] text-xs font-medium text-red-700 dark:text-red-300 flex items-center gap-2 hover:bg-red-50 dark:hover:bg-red-950/30"
+                >
+                  <Ban size={15} />
+                  <span>Bloquear participante</span>
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => {
+                  setDetailsDrawerOpen(false);
+                  setReportModalOpen(true);
+                }}
+                className="w-full min-h-[40px] px-3 rounded-xl border border-[#DDE3E7] dark:border-[#34434B] text-xs font-medium text-red-700 dark:text-red-300 flex items-center gap-2 hover:bg-red-50 dark:hover:bg-red-950/30"
+              >
+                <Flag size={15} />
+                <span>Denunciar conversa</span>
+              </button>
+            </div>
+          </div>
+        </aside>
+      )}
+
+      {/* Manage Participants & Agents Modal */}
+      {participantsModalOpen && (
+        <div
+          className="fixed inset-0 z-50 bg-black/45 flex items-end sm:items-center justify-center p-0 sm:p-4"
+          onClick={() => setParticipantsModalOpen(false)}
+        >
+          <div
+            className="w-full sm:max-w-lg bg-white dark:bg-[#202C33] rounded-t-2xl sm:rounded-2xl p-5 space-y-4 shadow-xl max-h-[88dvh] flex flex-col"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between shrink-0">
+              <div>
+                <h3 className="text-base font-semibold text-[#111B21] dark:text-[#E9EDEF]">
+                  Pessoas e agentes nesta conversa
+                </h3>
+                <p className="text-xs text-[#667781] dark:text-[#AEBAC1]">
+                  Convide responsáveis da comunidade ou inclua especialistas no mesmo histórico.
+                </p>
+              </div>
+              <button type="button" onClick={() => setParticipantsModalOpen(false)} aria-label="Fechar">
+                <X size={20} />
+              </button>
+            </div>
+
+            <input
+              value={participantSearch}
+              onChange={(e) => setParticipantSearch(e.target.value)}
+              placeholder="Filtrar pessoas ou especialistas..."
+              className="w-full h-10 px-3 rounded-xl bg-[#F0F2F5] dark:bg-[#111B21] text-sm outline-none shrink-0"
+            />
+
+            <div className="flex-1 min-h-0 overflow-y-auto space-y-4">
+              <div className="space-y-1.5">
+                <p className="text-xs font-semibold text-[#54656D] dark:text-[#AEBAC1]">
+                  Convidar pessoa da comunidade
+                </p>
+                <div className="rounded-xl border border-[#DDE3E7] dark:border-[#34434B] divide-y divide-[#EFF3F1] dark:divide-[#2A3942]">
+                  {invitableUsers.length === 0 ? (
+                    <p className="p-3 text-xs text-[#667781] dark:text-[#AEBAC1]">
+                      Todos os membros disponíveis já estão nesta conversa.
+                    </p>
+                  ) : (
+                    invitableUsers.map((u) => (
+                      <button
+                        key={u.uid}
+                        type="button"
+                        onClick={() => void handleInvitePerson(u)}
+                        className="w-full min-h-[44px] px-3 py-2 text-left flex items-center justify-between hover:bg-[#F5F6F6] dark:hover:bg-[#2A3942]"
+                      >
+                        <span className="text-sm font-medium text-[#111B21] dark:text-[#E9EDEF] truncate">
+                          {u.displayName}
+                        </span>
+                        <span className="text-xs font-semibold text-[#008069] dark:text-[#4DB69F] shrink-0">
+                          + Adicionar
+                        </span>
+                      </button>
+                    ))
+                  )}
+                </div>
+              </div>
+
+              <div className="space-y-1.5">
+                <p className="text-xs font-semibold text-[#54656D] dark:text-[#AEBAC1]">
+                  Agentes especialistas participantes
+                </p>
+                <div className="rounded-xl border border-[#DDE3E7] dark:border-[#34434B] divide-y divide-[#EFF3F1] dark:divide-[#2A3942]">
+                  {SPECIALIST_AGENT_CATALOG.filter(
+                    (a) =>
+                      !participantSearch
+                      || a.name.toLowerCase().includes(participantSearch.toLowerCase())
+                      || a.specialty.toLowerCase().includes(participantSearch.toLowerCase()),
+                  ).map((agent) => {
+                    const active = activeAgentIds.includes(agent.id);
+                    return (
+                      <div key={agent.id} className="px-3 py-2.5 flex items-center justify-between gap-3">
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <AgentAvatar agentId={agent.id} size="sm" />
+                          <div className="min-w-0">
+                            <p className="text-sm font-medium text-[#111B21] dark:text-[#E9EDEF] truncate">
+                              {agent.name} · {agent.specialty}
+                            </p>
+                            <p className="text-xs text-[#667781] dark:text-[#AEBAC1] truncate">
+                              {agent.description}
+                            </p>
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => void handleToggleAgentInRoom(agent.id)}
+                          className={`min-h-[34px] px-3 rounded-lg text-xs font-medium shrink-0 inline-flex items-center gap-1 ${
+                            active
+                              ? 'bg-[#D9FDD3] dark:bg-[#164D3B] text-[#006B58] dark:text-[#D9FDD3]'
+                              : 'bg-[#F0F2F5] dark:bg-[#2A3942] text-[#111B21] dark:text-[#E9EDEF]'
+                          }`}
+                        >
+                          {active ? (
+                            <>
+                              <Check size={14} /> Na sala
+                            </>
+                          ) : (
+                            '+ Incluir'
+                          )}
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Report Conversation Modal */}
+      {reportModalOpen && (
+        <div
+          className="fixed inset-0 z-50 bg-black/45 flex items-center justify-center p-4"
+          onClick={() => setReportModalOpen(false)}
+        >
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              if (reportText.trim().length < 3) return;
+              await createReport({
+                reporterUid: profile.uid,
+                targetType: 'message',
+                targetId: conversation.id,
+                reason: reportText,
+              });
+              setReportModalOpen(false);
+              setReportText('');
+              setNotice('Denúncia enviada para análise da moderação.');
+            }}
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md bg-white dark:bg-[#202C33] rounded-2xl p-5 space-y-4 shadow-xl"
+          >
+            <h3 className="text-base font-semibold text-[#111B21] dark:text-[#E9EDEF]">Denunciar conversa</h3>
+            <textarea
+              required
+              rows={3}
+              value={reportText}
+              onChange={(e) => setReportText(e.target.value)}
+              placeholder="Descreva o motivo para a moderação humana..."
+              className="w-full p-3 rounded-xl bg-[#F0F2F5] dark:bg-[#111B21] text-sm outline-none"
+            />
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setReportModalOpen(false)}
+                className="min-h-[40px] px-4 rounded-xl border border-[#DDE3E7] dark:border-[#34434B] text-sm"
+              >
+                Cancelar
+              </button>
+              <button type="submit" className="min-h-[40px] px-4 rounded-xl bg-red-600 text-white text-sm font-medium">
+                Enviar denúncia
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* Consultation Prep Modal */}
+      {prepOpen && (
+        <div className="fixed inset-0 z-50 bg-black/45 flex items-center justify-center p-4" onClick={() => setPrepOpen(false)}>
+          <form
+            onSubmit={(e) => void handlePrepConsultation(e)}
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md bg-white dark:bg-[#202C33] rounded-2xl p-5 space-y-4 shadow-xl"
+          >
+            <h3 className="text-base font-semibold text-[#111B21] dark:text-[#E9EDEF]">Organizar dúvidas para consulta</h3>
+            <select
+              value={prepSpecialty}
+              onChange={(e) => setPrepSpecialty(e.target.value)}
+              className="w-full h-11 px-3 rounded-xl bg-[#F0F2F5] dark:bg-[#2A3942] text-sm"
+            >
+              <option value="Neuropediatria">Neuropediatria</option>
+              <option value="Pediatria">Pediatria</option>
+              <option value="Fonoaudiologia">Fonoaudiologia</option>
+              <option value="Terapia Ocupacional">Terapia Ocupacional</option>
+              <option value="Psicologia">Psicologia</option>
+              <option value="Reunião Escolar / PEI">Reunião Escolar / PEI</option>
+            </select>
+            <textarea
+              required
+              rows={4}
+              value={prepObs}
+              onChange={(e) => setPrepObs(e.target.value)}
+              placeholder="Descreva situações do dia a dia sem dados identificáveis..."
+              className="w-full p-3 rounded-xl bg-[#F0F2F5] dark:bg-[#2A3942] text-sm outline-none"
+            />
+            <div className="flex justify-end gap-2">
+              <button type="button" onClick={() => setPrepOpen(false)} className="min-h-[40px] px-4 rounded-xl border border-[#DDE3E7] dark:border-[#34434B] text-sm">
+                Cancelar
+              </button>
+              <button type="submit" className="min-h-[40px] px-4 rounded-xl bg-[#00A884] text-white text-sm font-medium">
+                Gerar roteiro
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+    </div>
+  );
+};

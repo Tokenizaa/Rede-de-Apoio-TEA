@@ -2,7 +2,7 @@ import express from 'express';
 import dotenv from 'dotenv';
 import { requireAdmin, requireAuth, type AuthRequest } from './middleware/auth.ts';
 import { createRateLimiter } from './middleware/rateLimit.ts';
-import { aiAssistantService } from './services/aiAssistant.ts';
+import { aiAssistantService, sanitizeConversationMemorySummary } from './services/aiAssistant.ts';
 import { sanitizeText, screenContent } from './services/moderation.ts';
 import { aiProviderService } from './services/nvidia/AIProviderService.ts';
 import { AIUnavailableError, ProviderRequestError } from './services/nvidia/types.ts';
@@ -120,35 +120,53 @@ export function createApp() {
 
   // NVIDIA Nemotron Assistant endpoints
   app.post('/api/ai/chat', requireAuth, aiLimiter, async (req: AuthRequest, res) => {
-    const { message, history, taskKind, agentId } = req.body ?? {};
+    const { message, history, taskKind, agentId, collaborative, activeAgentIds, memorySummary } = req.body ?? {};
     if (typeof message !== 'string' || !message.trim()) {
       res.status(400).json({ error: 'Digite uma pergunta para o assistente.' });
       return;
     }
 
     const requestedAgentId = typeof agentId === 'string' && agentId.trim() ? agentId.trim() : undefined;
-    if (
-      requestedAgentId
-      && requestedAgentId !== 'helena'
-      && requestedAgentId !== 'orientacao-geral'
-      && !SPECIALIST_AGENTS.some((agent) => agent.id === requestedAgentId)
-    ) {
+    const isKnownRequestedAgent = !requestedAgentId
+      || requestedAgentId === 'auto'
+      || requestedAgentId === 'helena'
+      || requestedAgentId === 'orientacao-geral'
+      || SPECIALIST_AGENTS.some((agent) => agent.id === requestedAgentId);
+    if (!isKnownRequestedAgent) {
       res.status(400).json({ error: 'Agente especialista não reconhecido.' });
       return;
     }
+
+    const safeActiveAgentIds = Array.isArray(activeAgentIds)
+      ? activeAgentIds.filter((id): id is string =>
+          typeof id === 'string'
+          && (id === 'helena' || id === 'orientacao-geral' || SPECIALIST_AGENTS.some((a) => a.id === id)))
+      : undefined;
 
     try {
       const safeHistory = Array.isArray(history)
         ? history
             .filter((h) => h && (h.role === 'user' || h.role === 'assistant') && typeof h.content === 'string')
-            .slice(-8)
+            .slice(-16)
         : [];
-      const reply = await aiAssistantService.chat({
-        userMessage: message,
-        history: safeHistory,
-        requestedAgentId,
-        taskKind: taskKind === 'complex_analysis' ? 'complex_analysis' : 'general',
-      });
+      const safeMemory = sanitizeConversationMemorySummary(memorySummary);
+      const resolvedTaskKind = taskKind === 'complex_analysis' ? 'complex_analysis' : 'general';
+      const reply = collaborative
+        ? await aiAssistantService.collaborateInConversation({
+            userMessage: message,
+            history: safeHistory,
+            requestedAgentId,
+            activeAgentIds: safeActiveAgentIds,
+            taskKind: resolvedTaskKind,
+            memorySummary: safeMemory,
+          })
+        : await aiAssistantService.chat({
+            userMessage: message,
+            history: safeHistory,
+            requestedAgentId: requestedAgentId === 'auto' ? undefined : requestedAgentId,
+            taskKind: resolvedTaskKind,
+            memorySummary: safeMemory,
+          });
       res.json(reply);
     } catch (err: unknown) {
       if (err instanceof AIUnavailableError) {
@@ -170,17 +188,17 @@ export function createApp() {
     }
   });
 
-  // Group chat agent invocation: the authenticated participant explicitly sends one message to an agent.
-  // Group history is intentionally not forwarded; only the invoking message is processed by the AI provider.
+  // Group / unified conversation agent invocation with multi-agent visible collaboration
   app.post('/api/ai/group-chat', requireAuth, aiLimiter, async (req: AuthRequest, res) => {
-    const { message, agentId } = req.body ?? {};
-    if (typeof message !== 'string' || !message.trim() || message.length > 1800) {
-      res.status(400).json({ error: 'A mensagem deve conter entre 1 e 1.800 caracteres.' });
+    const { message, agentId, activeAgentIds, history, collaborative, memorySummary } = req.body ?? {};
+    if (typeof message !== 'string' || !message.trim() || message.length > 2400) {
+      res.status(400).json({ error: 'A mensagem deve conter entre 1 e 2.400 caracteres.' });
       return;
     }
 
     const requestedAgentId = typeof agentId === 'string' && agentId.trim() ? agentId.trim() : 'helena';
-    const isKnownAgent = requestedAgentId === 'helena'
+    const isKnownAgent = requestedAgentId === 'auto'
+      || requestedAgentId === 'helena'
       || requestedAgentId === 'orientacao-geral'
       || SPECIALIST_AGENTS.some((agent) => agent.id === requestedAgentId);
     if (!isKnownAgent) {
@@ -188,12 +206,36 @@ export function createApp() {
       return;
     }
 
+    const safeActiveAgentIds = Array.isArray(activeAgentIds)
+      ? activeAgentIds.filter((id): id is string =>
+          typeof id === 'string'
+          && (id === 'helena' || id === 'orientacao-geral' || SPECIALIST_AGENTS.some((a) => a.id === id)))
+      : undefined;
+
+    const safeHistory = Array.isArray(history)
+      ? history
+          .filter((h) => h && (h.role === 'user' || h.role === 'assistant') && typeof h.content === 'string')
+          .slice(-16)
+      : [];
+    const safeMemory = sanitizeConversationMemorySummary(memorySummary);
+
     try {
-      const reply = await aiAssistantService.chat({
-        userMessage: message,
-        requestedAgentId,
-        taskKind: 'general',
-      });
+      const reply = collaborative !== false
+        ? await aiAssistantService.collaborateInConversation({
+            userMessage: message,
+            history: safeHistory,
+            requestedAgentId,
+            activeAgentIds: safeActiveAgentIds,
+            taskKind: 'general',
+            memorySummary: safeMemory,
+          })
+        : await aiAssistantService.chat({
+            userMessage: message,
+            history: safeHistory,
+            requestedAgentId: requestedAgentId === 'auto' ? undefined : requestedAgentId,
+            taskKind: 'general',
+            memorySummary: safeMemory,
+          });
       res.json(reply);
     } catch (err: unknown) {
       if (err instanceof AIUnavailableError) {

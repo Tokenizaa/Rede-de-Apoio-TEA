@@ -4,9 +4,43 @@ import type { AITaskKind, ChatMessageInput, CompletionResponse } from './nvidia/
 import { ragEngine, type RagCitation, type RagEngine } from './rag/RagEngine.ts';
 import {
   COORDINATOR_AGENT,
+  detectAgentOptOutIntent,
+  detectSummonAcceptanceIntent,
+  detectSummonedAgentIds,
+  getAgentByCanonicalId,
+  getAgentSpecialty,
+  normalizeCanonicalAgentId,
   routeSpecialistAgents,
+  SPECIALIST_AGENTS,
   type SpecialistAgent,
 } from './agents/specialistAgents.ts';
+
+export interface ConversationMemorySummary {
+  mainGoal: string;
+  contextNotes: string[];
+  guidanceGiven: string[];
+  openQuestions: string[];
+  nextSteps: string[];
+  participatingAgentIds: string[];
+  autoSummonMuted?: boolean;
+  pendingSuggestedAgentId?: string;
+  updatedAt?: string;
+}
+
+export interface SummonEvent {
+  agentId: string;
+  agentName: string;
+  reason: string;
+  status: 'joined' | 'skipped_opt_out' | 'failed' | 'limit_reached';
+  timestamp: string;
+}
+
+export interface AgentVisibleTurn {
+  agentId: string;
+  agentName: string;
+  specialty: string;
+  content: string;
+}
 
 export interface AssistantReply {
   answer: string;
@@ -18,12 +52,182 @@ export interface AssistantReply {
   specialistsUsed: string[];
   emergencyGuidance?: string;
   respondingAgent: { id: string; name: string };
+  agentTurns?: AgentVisibleTurn[];
+  summonedAgentIds?: string[];
+  updatedMemorySummary?: ConversationMemorySummary;
+  summonEvents?: SummonEvent[];
 }
 
 interface AgentContribution {
   agent: SpecialistAgent;
   content: string;
   completion: CompletionResponse;
+}
+
+const MAX_AGENT_TURNS_PER_MESSAGE = 3;
+
+export function sanitizeConversationMemorySummary(raw: unknown): ConversationMemorySummary | undefined {
+  if (!raw || typeof raw !== 'object') return undefined;
+  const obj = raw as Record<string, unknown>;
+  const cleanStringList = (val: unknown, maxItems: number, maxLen: number): string[] => {
+    if (!Array.isArray(val)) return [];
+    const seen = new Set<string>();
+    const out: string[] = [];
+    for (const item of val) {
+      if (typeof item !== 'string') continue;
+      const clean = minimizePromptForExternalAI(item).slice(0, maxLen).trim();
+      if (clean && !seen.has(clean)) {
+        seen.add(clean);
+        out.push(clean);
+      }
+      if (out.length >= maxItems) break;
+    }
+    return out;
+  };
+
+  const mainGoal =
+    typeof obj.mainGoal === 'string'
+      ? minimizePromptForExternalAI(obj.mainGoal).slice(0, 220).trim()
+      : '';
+  const participatingAgentIds = Array.isArray(obj.participatingAgentIds)
+    ? Array.from(
+        new Set(
+          obj.participatingAgentIds
+            .filter((id): id is string => typeof id === 'string' && Boolean(id.trim()))
+            .map((id) => normalizeCanonicalAgentId(id.trim())),
+        ),
+      ).slice(0, 12)
+    : [];
+
+  return {
+    mainGoal,
+    contextNotes: cleanStringList(obj.contextNotes, 6, 180),
+    guidanceGiven: cleanStringList(obj.guidanceGiven, 5, 180),
+    openQuestions: cleanStringList(obj.openQuestions, 4, 180),
+    nextSteps: cleanStringList(obj.nextSteps, 5, 180),
+    participatingAgentIds,
+    autoSummonMuted: Boolean(obj.autoSummonMuted),
+    pendingSuggestedAgentId:
+      typeof obj.pendingSuggestedAgentId === 'string' && obj.pendingSuggestedAgentId.trim()
+        ? normalizeCanonicalAgentId(obj.pendingSuggestedAgentId.trim())
+        : undefined,
+    updatedAt: typeof obj.updatedAt === 'string' ? obj.updatedAt.slice(0, 40) : undefined,
+  };
+}
+
+function formatMemoryBlock(summary?: ConversationMemorySummary): string {
+  if (!summary) return '';
+  const lines: string[] = [];
+  if (summary.mainGoal) lines.push(`- Objetivo principal: ${summary.mainGoal}`);
+  if (summary.contextNotes.length > 0) {
+    lines.push(`- Fatos já informados pela família (NÃO pergunte novamente): ${summary.contextNotes.join(' | ')}`);
+  }
+  if (summary.guidanceGiven.length > 0) {
+    lines.push(`- Orientações já entregues anteriormente: ${summary.guidanceGiven.join(' | ')}`);
+  }
+  if (summary.openQuestions.length > 0) {
+    lines.push(`- Pontos ainda em aberto: ${summary.openQuestions.join(' | ')}`);
+  }
+  if (summary.nextSteps.length > 0) {
+    lines.push(`- Próximos passos combinados: ${summary.nextSteps.join(' | ')}`);
+  }
+  if (summary.autoSummonMuted) {
+    lines.push('- Preferência explícita do usuário: continuar apenas com o agente atual, sem chamar novos especialistas automaticamente.');
+  }
+  if (lines.length === 0) return '';
+  return `MEMÓRIA CONTÍNUA DA CONVERSA (USE PARA CONTINUIDADE, SEM REPETIR PERGUNTAS):\n${lines.join('\n')}`;
+}
+
+function extractFirstQuestion(text: string): string | null {
+  const sentences = text
+    .split(/(?<=[?!.])\s+/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+  const question = sentences.find((s) => s.endsWith('?') && s.length >= 10 && s.length <= 200);
+  return question ? minimizePromptForExternalAI(question).slice(0, 180) : null;
+}
+
+function extractActionSteps(text: string): string[] {
+  const lines = text
+    .split('\n')
+    .map((l) => l.trim().replace(/^[-•*\d.)]+\s*/, ''))
+    .filter((l) => l.length >= 16 && l.length <= 160 && !l.endsWith('?'));
+  const actionLike = lines.filter((l) =>
+    /\b(leve|peça|peca|solicite|agende|anote|compareça|compareca|procure|cadastre|organize|protocol|reúna|reuna|prepare|busque|acesse|registre)\b/i.test(
+      l,
+    ),
+  );
+  return (actionLike.length > 0 ? actionLike : lines.slice(0, 2))
+    .slice(0, 3)
+    .map((item) => minimizePromptForExternalAI(item).slice(0, 160));
+}
+
+function summarizeTurnSnippet(text: string): string {
+  const clean = minimizePromptForExternalAI(text).replace(/\s+/g, ' ').trim();
+  if (!clean) return '';
+  const firstSentence = clean.split(/(?<=[.!?])\s+/)[0] || clean;
+  return firstSentence.slice(0, 160);
+}
+
+function mergeUnique(existing: string[], additions: string[], maxItems: number): string[] {
+  const out = [...existing];
+  for (const item of additions) {
+    const trimmed = item.trim();
+    if (!trimmed) continue;
+    if (!out.some((x) => x.toLowerCase() === trimmed.toLowerCase())) {
+      out.push(trimmed);
+    }
+  }
+  return out.slice(-maxItems);
+}
+
+function updateMemoryFromInteraction(params: {
+  previous?: ConversationMemorySummary;
+  userMessage: string;
+  turns: AgentVisibleTurn[];
+  autoSummonMuted: boolean;
+  pendingSuggestedAgentId?: string;
+}): ConversationMemorySummary {
+  const prev = params.previous;
+  const safeQuestion = minimizePromptForExternalAI(params.userMessage).replace(/\s+/g, ' ').trim();
+  const mainGoal =
+    prev?.mainGoal && prev.mainGoal.length >= 12
+      ? prev.mainGoal
+      : safeQuestion.slice(0, 180);
+
+  const isGreetingOnly = /^(oi|olá|ola|bom dia|boa tarde|boa noite|tudo bem)[!?. ]*$/i.test(safeQuestion);
+  const newFacts =
+    !isGreetingOnly && safeQuestion.length >= 12
+      ? [safeQuestion.slice(0, 160)]
+      : [];
+
+  const newGuidance = params.turns
+    .map((t) => `${t.agentName}: ${summarizeTurnSnippet(t.content)}`)
+    .filter((s) => s.length > 12);
+
+  const extractedSteps = params.turns.flatMap((t) => extractActionSteps(t.content));
+  const lastTurnQuestion = params.turns.length > 0
+    ? extractFirstQuestion(params.turns[params.turns.length - 1].content)
+    : null;
+
+  const participatingAgentIds = Array.from(
+    new Set([
+      ...(prev?.participatingAgentIds ?? []),
+      ...params.turns.map((t) => normalizeCanonicalAgentId(t.agentId)),
+    ]),
+  ).slice(0, 12);
+
+  return {
+    mainGoal: mainGoal || 'Orientação contínua da família',
+    contextNotes: mergeUnique(prev?.contextNotes ?? [], newFacts, 6),
+    guidanceGiven: mergeUnique(prev?.guidanceGiven ?? [], newGuidance, 5),
+    openQuestions: lastTurnQuestion ? [lastTurnQuestion] : [],
+    nextSteps: mergeUnique(prev?.nextSteps ?? [], extractedSteps, 5),
+    participatingAgentIds,
+    autoSummonMuted: params.autoSummonMuted,
+    pendingSuggestedAgentId: params.pendingSuggestedAgentId,
+    updatedAt: new Date().toISOString(),
+  };
 }
 
 function buildDialogueContext(entries: AgentContribution[]): string {
@@ -49,6 +253,7 @@ export class AIAssistantService {
     taskKind?: AITaskKind;
     extraPublicContext?: string;
     requestedAgentId?: string;
+    memorySummary?: ConversationMemorySummary;
   }): Promise<AssistantReply> {
     const startedAt = Date.now();
     const cleanQuestion = sanitizeText(params.userMessage);
@@ -73,7 +278,7 @@ export class AIAssistantService {
       ? minimizePromptForExternalAI(params.extraPublicContext).slice(0, 2500)
       : '';
     const safeHistory: ChatMessageInput[] = (params.history ?? [])
-      .slice(-8)
+      .slice(-16)
       .map((message) => ({
         role: message.role,
         content: minimizePromptForExternalAI(message.content).slice(0, 1500),
@@ -89,7 +294,9 @@ export class AIAssistantService {
       3,
       isExplicitSpecialist ? params.requestedAgentId : undefined,
     );
+    const memoryBlock = formatMemoryBlock(params.memorySummary);
     const sharedContext = [
+      memoryBlock,
       `FONTES RECUPERADAS DA BIBLIOTECA CONFIÁVEL:\n${sourcesBlock}`,
       safeExtraContext ? `CONTEXTO PÚBLICO ADICIONAL:\n${safeExtraContext}` : '',
     ].filter(Boolean).join('\n\n');
@@ -130,7 +337,6 @@ export class AIAssistantService {
     let modelUsed = successful[0].completion.modelUsed;
 
     // Rodada de conversa: cada agente lê o que os colegas disseram e responde.
-    // A ordem é intencional para criar uma troca real, não apenas respostas paralelas.
     if (successful.length > 1) {
       for (let index = 1; index < successful.length; index += 1) {
         const current = successful[index];
@@ -192,7 +398,7 @@ export class AIAssistantService {
         messages: [
           {
             role: 'system',
-            content: `${finalPersonaPrompt}\n\nFONTES DA BIBLIOTECA:\n${sourcesBlock}\n\nCONTRIBUIÇÕES E CONVERSA ENTRE ESPECIALISTAS:\n${buildDialogueContext(dialogue)}\n\nConsolide as contribuições em uma única resposta didática. Resolva redundâncias, preserve divergências importantes, não acrescente fatos sem sustentação e não exponha a conversa interna.`,
+            content: `${finalPersonaPrompt}\n\n${memoryBlock ? `${memoryBlock}\n\n` : ''}FONTES DA BIBLIOTECA:\n${sourcesBlock}\n\nCONTRIBUIÇÕES E CONVERSA ENTRE ESPECIALISTAS:\n${buildDialogueContext(dialogue)}\n\nConsolide as contribuições em uma única resposta natural e prática. Evite listas genéricas do que você faz, não repita perguntas já respondidas, resolva redundâncias, preserve divergências importantes e indique no máximo 1 pergunta objetiva se faltar dado essencial.`,
           },
           ...safeHistory,
           { role: 'user', content: minimizedQuestion },
@@ -214,6 +420,20 @@ export class AIAssistantService {
         ? { id: successful[0].agent.id, name: successful[0].agent.name }
         : { id: 'helena', name: 'Helena' };
 
+    const updatedMemorySummary = updateMemoryFromInteraction({
+      previous: params.memorySummary,
+      userMessage: cleanQuestion,
+      turns: [
+        {
+          agentId: respondingAgent.id,
+          agentName: respondingAgent.name,
+          specialty: getAgentSpecialty(respondingAgent.id),
+          content: answer,
+        },
+      ],
+      autoSummonMuted: Boolean(params.memorySummary?.autoSummonMuted),
+    });
+
     return {
       answer,
       modelUsed,
@@ -223,6 +443,291 @@ export class AIAssistantService {
       hasSufficientContext: ragResult.hasSufficientContext,
       specialistsUsed: successful.map((item) => `${item.agent.name} — ${item.agent.role}`),
       respondingAgent,
+      updatedMemorySummary,
+      emergencyGuidance: screening.emergencyGuidance,
+    };
+  }
+
+  async collaborateInConversation(params: {
+    userMessage: string;
+    history?: Array<{ role: 'user' | 'assistant'; content: string }>;
+    requestedAgentId?: string;
+    activeAgentIds?: string[];
+    taskKind?: AITaskKind;
+    memorySummary?: ConversationMemorySummary;
+  }): Promise<AssistantReply> {
+    const startedAt = Date.now();
+    const cleanQuestion = sanitizeText(params.userMessage);
+    const screening = screenContent(cleanQuestion);
+
+    if (!screening.allowed) {
+      throw new Error(screening.reasons[0] || 'Mensagem não permitida pelas diretrizes de segurança.');
+    }
+
+    const ragResult = await this.rag.search(cleanQuestion, 4);
+    const minimizedQuestion = minimizePromptForExternalAI(cleanQuestion);
+    const sourcesBlock = ragResult.hasSufficientContext
+      ? ragResult.citations
+          .map(
+            (citation, index) =>
+              `[Fonte ${index + 1}] ${citation.title} (${citation.sourceName}${citation.technicalReviewer ? ` | Revisão: ${citation.technicalReviewer}` : ''})\nTrecho: ${citation.excerpt}`,
+          )
+          .join('\n\n')
+      : 'Nenhuma fonte específica da biblioteca foi encontrada com alta relevância. Informe essa limitação e não invente referências.';
+
+    const safeHistory: ChatMessageInput[] = (params.history ?? [])
+      .slice(-16)
+      .map((message) => ({
+        role: message.role,
+        content: minimizePromptForExternalAI(message.content).slice(0, 1400),
+      }));
+
+    const userOptedOut = detectAgentOptOutIntent(cleanQuestion);
+    const explicitlySummoned = detectSummonedAgentIds(cleanQuestion).map((id) =>
+      normalizeCanonicalAgentId(id),
+    );
+    const routedAgents = routeSpecialistAgents(cleanQuestion, 2);
+    const safetyOverride = routedAgents.some((a) => a.id === 'seguranca-protecao');
+    const requestedCanonical =
+      params.requestedAgentId && params.requestedAgentId !== 'auto'
+        ? normalizeCanonicalAgentId(params.requestedAgentId)
+        : '';
+
+    let nextAutoSummonMuted = Boolean(params.memorySummary?.autoSummonMuted);
+    if (userOptedOut) {
+      nextAutoSummonMuted = true;
+    } else if (explicitlySummoned.length > 0) {
+      nextAutoSummonMuted = false;
+    }
+
+    const summonEvents: SummonEvent[] = [];
+    const nowIso = new Date().toISOString();
+    const orderedTurnIds: string[] = [];
+    const pushTurnId = (id: string, reason?: string) => {
+      const canonical = normalizeCanonicalAgentId(id);
+      if (!canonical) return;
+      if (orderedTurnIds.includes(canonical)) return;
+      if (orderedTurnIds.length >= MAX_AGENT_TURNS_PER_MESSAGE) {
+        summonEvents.push({
+          agentId: canonical,
+          agentName: getAgentByCanonicalId(canonical).name,
+          reason: reason || 'Limite de turnos por mensagem atingido',
+          status: 'limit_reached',
+          timestamp: nowIso,
+        });
+        return;
+      }
+      orderedTurnIds.push(canonical);
+      if (reason) {
+        summonEvents.push({
+          agentId: canonical,
+          agentName: getAgentByCanonicalId(canonical).name,
+          reason,
+          status: 'joined',
+          timestamp: nowIso,
+        });
+      }
+    };
+
+    const acceptedSuggestion =
+      Boolean(params.memorySummary?.pendingSuggestedAgentId)
+      && detectSummonAcceptanceIntent(cleanQuestion);
+
+    if (safetyOverride) {
+      pushTurnId('seguranca-protecao', 'Prioridade máxima de proteção e salvaguarda');
+    } else if (userOptedOut) {
+      const stayWithId = requestedCanonical || 'helena';
+      pushTurnId(stayWithId);
+      for (const candidate of routedAgents) {
+        if (candidate.id !== 'orientacao-geral' && candidate.id !== stayWithId) {
+          summonEvents.push({
+            agentId: candidate.id,
+            agentName: candidate.name,
+            reason: 'Usuário optou por continuar sem novos agentes',
+            status: 'skipped_opt_out',
+            timestamp: nowIso,
+          });
+        }
+      }
+    } else {
+      if (requestedCanonical) {
+        pushTurnId(requestedCanonical);
+      }
+
+      if (acceptedSuggestion && params.memorySummary?.pendingSuggestedAgentId) {
+        if (orderedTurnIds.length === 0) pushTurnId('helena');
+        pushTurnId(
+          params.memorySummary.pendingSuggestedAgentId,
+          'Usuário confirmou convite ao especialista sugerido',
+        );
+      }
+
+      for (const summoned of explicitlySummoned) {
+        pushTurnId(summoned, 'Solicitação explícita na mensagem');
+      }
+
+      const isCoordinatorMode =
+        orderedTurnIds.length === 0
+        || requestedCanonical === 'helena'
+        || params.requestedAgentId === 'auto';
+
+      const nonGeneralRouted = routedAgents.filter((a) => a.id !== 'orientacao-geral');
+      const strongQuestionSignal = cleanQuestion.trim().length >= 28 && nonGeneralRouted.length > 0;
+      const isCrossDomainForDirectSpecialist =
+        Boolean(requestedCanonical)
+        && requestedCanonical !== 'helena'
+        && nonGeneralRouted.length >= 2
+        && nonGeneralRouted.some((a) => a.id !== requestedCanonical);
+
+      if (isCoordinatorMode) {
+        if (orderedTurnIds.length === 0) {
+          pushTurnId('helena');
+        }
+        if (!nextAutoSummonMuted && (strongQuestionSignal || explicitlySummoned.length > 0)) {
+          for (const routed of nonGeneralRouted) {
+            pushTurnId(routed.id, 'Encaminhamento técnico coordenado por Helena');
+          }
+        }
+      } else if (
+        !nextAutoSummonMuted
+        && isCrossDomainForDirectSpecialist
+        && orderedTurnIds.length < MAX_AGENT_TURNS_PER_MESSAGE
+      ) {
+        const partner = nonGeneralRouted.find((a) => a.id !== requestedCanonical);
+        if (partner) {
+          pushTurnId(partner.id, 'Interseção de especialidade complementar');
+        }
+      }
+    }
+
+    const selectedIds = orderedTurnIds.slice(0, MAX_AGENT_TURNS_PER_MESSAGE);
+    const teamRoster = SPECIALIST_AGENTS.map((a) => `${a.name} (${getAgentSpecialty(a.id)})`).join('; ');
+    const memoryBlock = formatMemoryBlock(params.memorySummary);
+    const isOngoingConversation =
+      safeHistory.length >= 2 || Boolean(params.memorySummary?.mainGoal);
+
+    // Sugere opcionalmente um especialista para próxima mensagem se Helena respondeu sozinha a algo leve
+    let nextPendingSuggestedAgentId: string | undefined;
+    if (
+      selectedIds.length === 1
+      && selectedIds[0] === 'helena'
+      && !nextAutoSummonMuted
+      && !safetyOverride
+    ) {
+      const hintSpecialist = routedAgents.find((a) => a.id !== 'orientacao-geral');
+      if (hintSpecialist) {
+        nextPendingSuggestedAgentId = hintSpecialist.id;
+      }
+    }
+
+    const turns: AgentVisibleTurn[] = [];
+    let fallbackUsed = false;
+    let modelUsed = 'nvidia/nemotron';
+
+    for (let idx = 0; idx < selectedIds.length; idx += 1) {
+      const agentId = selectedIds[idx];
+      const agent = getAgentByCanonicalId(agentId);
+      const specialty = getAgentSpecialty(agentId);
+      const nextColleagues = selectedIds
+        .slice(idx + 1)
+        .map((id) => `${getAgentByCanonicalId(id).name} (${getAgentSpecialty(id)})`);
+      const priorTurnsText = turns
+        .map((t) => `${t.agentName} (${t.specialty}):\n${t.content}`)
+        .join('\n\n');
+
+      let roleInstructions = '';
+      if (userOptedOut) {
+        roleInstructions = `O usuário pediu expressamente para conversar apenas com você agora, sem chamar outros agentes. Respeite essa escolha de imediato, acolha e responda com profundidade e clareza na sua área (${specialty}), sem insistir em trazer colegas.`;
+      } else if (agentId === 'helena' && nextColleagues.length > 0) {
+        roleInstructions = `Você é Helena, coordenadora da Rede de Apoio TEA. Você está em uma conversa unificada onde pessoas e especialistas atuam juntos. Faça uma abertura acolhedora e objetiva (2 a 3 frases curtas) contextualizando o que já sabemos da família e convidando diretamente ${nextColleagues.join(' e ')} para contribuírem agora com passos práticos. Nunca diga que não consegue chamar colegas.`;
+      } else if (nextColleagues.length > 0) {
+        roleInstructions = `Você está respondendo diretamente às pessoas na conversa dentro da sua especialidade (${specialty}) e convidando ${nextColleagues.join(' e ')} para complementar com a perspectiva delas logo a seguir. Entregue ações práticas e evite repetir o que virá do colega.`;
+      } else if (priorTurnsText) {
+        roleInstructions = `Você foi chamado(a) para contribuir nesta conversa. Leia atentamente o que os colegas já disseram acima e a memória da conversa: NÃO repita o que já foi dito nem refaça perguntas já respondidas. Acrescente orientação prática, clara, verificável e próximos passos concretos da sua especialidade (${specialty}). Se faltar um dado essencial, faça no máximo UMA pergunta objetiva.`;
+      } else if (agentId === 'helena') {
+        roleInstructions = `Você é Helena, coordenadora da Rede de Apoio TEA. Responda de forma humana, direta e personalizada. NÃO faça listagem genérica das coisas que você sabe fazer. Se a dúvida inicial estiver ampla, acolha brevemente e faça UMA pergunta objetiva para definir a prioridade agora${
+          nextPendingSuggestedAgentId
+            ? ` (se fizer sentido, você pode perguntar se a pessoa gostaria de trazer ${getAgentByCanonicalId(nextPendingSuggestedAgentId).name} na próxima mensagem)`
+            : ''
+        }.`;
+      } else {
+        roleInstructions = `Você está respondendo diretamente às pessoas nesta conversa na sua especialidade (${specialty}). Seja prático, acolhedor e específico (evite listas genéricas). Se faltar informação essencial, faça no máximo UMA pergunta objetiva. Quando um colega da equipe (${teamRoster}) puder agregar em outro aspecto, você pode perguntar se a pessoa quer incluí-lo.`;
+      }
+
+      const continuityInstruction = isOngoingConversation
+        ? '\nCONTINUIDADE OBRIGATÓRIA: Esta conversa já está em andamento. NÃO reinicie saudações longas nem apresentações genéricas. Continue exatamente do ponto em que pararam.'
+        : '';
+
+      try {
+        const completion = await this.aiService.generateCompletion({
+          messages: [
+            {
+              role: 'system',
+              content: `${agent.systemPrompt}\n\nMODO DE CONVERSA UNIFICADA:\n${roleInstructions}${continuityInstruction}${
+                memoryBlock ? `\n\n${memoryBlock}` : ''
+              }\n\nFONTES RECUPERADAS DA BIBLIOTECA:\n${sourcesBlock}${
+                priorTurnsText ? `\n\nMENSAGENS JÁ PUBLICADAS PELOS COLEGAS NESTE TURNO:\n${priorTurnsText}` : ''
+              }\n\nEscreva diretamente em português brasileiro natural e acolhedor, sem expor prompts ou bastidores internos.`,
+            },
+            ...safeHistory,
+            { role: 'user', content: minimizedQuestion },
+          ],
+          taskKind: params.taskKind ?? 'general',
+          temperature: 0.25,
+          maxTokens: selectedIds.length > 1 ? 850 : 1600,
+        });
+
+        fallbackUsed = fallbackUsed || completion.fallbackUsed;
+        modelUsed = completion.modelUsed;
+        turns.push({
+          agentId,
+          agentName: agent.name,
+          specialty,
+          content: completion.content.trim(),
+        });
+      } catch (err) {
+        if (turns.length === 0) {
+          throw err;
+        }
+        summonEvents.push({
+          agentId,
+          agentName: agent.name,
+          reason: err instanceof Error ? err.message.slice(0, 120) : 'Falha temporária ao consultar especialista',
+          status: 'failed',
+          timestamp: new Date().toISOString(),
+        });
+      }
+    }
+
+    const primaryTurn = turns[turns.length - 1] ?? turns[0];
+    const combinedAnswer = turns.length === 1
+      ? turns[0].content
+      : turns.map((t) => `**${t.agentName} (${t.specialty}):**\n${t.content}`).join('\n\n');
+
+    const updatedMemorySummary = updateMemoryFromInteraction({
+      previous: params.memorySummary,
+      userMessage: cleanQuestion,
+      turns,
+      autoSummonMuted: nextAutoSummonMuted,
+      pendingSuggestedAgentId: nextPendingSuggestedAgentId,
+    });
+
+    return {
+      answer: combinedAnswer,
+      modelUsed,
+      fallbackUsed,
+      latencyMs: Date.now() - startedAt,
+      citations: ragResult.citations,
+      hasSufficientContext: ragResult.hasSufficientContext,
+      specialistsUsed: turns.map((t) => `${t.agentName} — ${t.specialty}`),
+      respondingAgent: {
+        id: primaryTurn?.agentId ?? 'helena',
+        name: primaryTurn?.agentName ?? 'Helena',
+      },
+      agentTurns: turns,
+      summonedAgentIds: turns.map((t) => t.agentId),
+      updatedMemorySummary,
+      summonEvents,
       emergencyGuidance: screening.emergencyGuidance,
     };
   }
@@ -257,3 +762,4 @@ export class AIAssistantService {
 }
 
 export const aiAssistantService = new AIAssistantService();
+

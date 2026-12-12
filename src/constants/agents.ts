@@ -3,6 +3,10 @@ export interface ChatSpecialistAgent {
   name: string;
   specialty: string;
   description: string;
+  avatarUrl?: string;
+  initials: string;
+  accentBg: string;
+  accentFg: string;
   suggestedPrompts: string[];
 }
 
@@ -11,8 +15,12 @@ export const SPECIALIST_AGENT_CATALOG: ChatSpecialistAgent[] = [
     id: 'helena',
     name: 'Helena',
     specialty: 'Orientação geral',
+    avatarUrl: '/src/assets/images/agent_helena_1797047782758.jpg',
+    initials: 'HE',
+    accentBg: '#DCE8E2',
+    accentFg: '#0E5B4B',
     description:
-      'Coordena os temas iniciais, traduz siglas e ajuda a organizar dúvidas do dia a dia com acolhimento.',
+      'Coordena os temas iniciais, organiza a continuidade da conversa e aciona especialistas quando necessário.',
     suggestedPrompts: [
       'Por onde começar logo após a hipótese ou diagnóstico de TEA?',
       'Como organizar uma rotina mais previsível em casa?',
@@ -22,6 +30,10 @@ export const SPECIALIST_AGENT_CATALOG: ChatSpecialistAgent[] = [
     id: 'direitos-legislacao',
     name: 'Marina',
     specialty: 'Direitos e legislação',
+    avatarUrl: '/src/assets/images/agent_marina_1797047784552.jpg',
+    initials: 'MA',
+    accentBg: '#DDE5F0',
+    accentFg: '#1D3E6E',
     description:
       'Orienta sobre Lei Berenice Piana, LBI, CIPTEA, prioridade de atendimento e caminhos administrativos.',
     suggestedPrompts: [
@@ -33,6 +45,10 @@ export const SPECIALIST_AGENT_CATALOG: ChatSpecialistAgent[] = [
     id: 'educacao-inclusiva',
     name: 'Rafael',
     specialty: 'Educação inclusiva',
+    avatarUrl: '/src/assets/images/agent_rafael_1797047784760.jpg',
+    initials: 'RA',
+    accentBg: '#DFECF4',
+    accentFg: '#1C4B6D',
     description:
       'Ajuda na preparação de reuniões escolares, PEI, AEE, adaptações razoáveis e profissional de apoio.',
     suggestedPrompts: [
@@ -44,6 +60,10 @@ export const SPECIALIST_AGENT_CATALOG: ChatSpecialistAgent[] = [
     id: 'comunicacao-caa',
     name: 'Clara',
     specialty: 'Comunicação e CAA',
+    avatarUrl: '/src/assets/images/agent_clara_1797047786035.jpg',
+    initials: 'CL',
+    accentBg: '#F4E4DC',
+    accentFg: '#8A3E20',
     description:
       'Explica recursos de Comunicação Aumentativa e Alternativa, pranchas visuais e autonomia comunicacional.',
     suggestedPrompts: [
@@ -55,6 +75,10 @@ export const SPECIALIST_AGENT_CATALOG: ChatSpecialistAgent[] = [
     id: 'desenvolvimento-aprendizagem',
     name: 'Miguel',
     specialty: 'Desenvolvimento e aprendizagem',
+    avatarUrl: '/src/assets/images/agent_miguel_1797047785426.jpg',
+    initials: 'MI',
+    accentBg: '#E4EBE3',
+    accentFg: '#31543A',
     description:
       'Aborda transições de rotina, autonomia cotidiana, necessidades sensoriais e seletividade alimentar.',
     suggestedPrompts: [
@@ -66,6 +90,10 @@ export const SPECIALIST_AGENT_CATALOG: ChatSpecialistAgent[] = [
     id: 'saude-terapias',
     name: 'Beatriz',
     specialty: 'Saúde e terapias',
+    avatarUrl: '/src/assets/images/agent_beatriz_1797047784915.jpg',
+    initials: 'BE',
+    accentBg: '#E1ECEA',
+    accentFg: '#1A594F',
     description:
       'Explica o papel das especialidades, acesso pelo SUS e ajuda a estruturar perguntas para consultas.',
     suggestedPrompts: [
@@ -77,6 +105,9 @@ export const SPECIALIST_AGENT_CATALOG: ChatSpecialistAgent[] = [
     id: 'assistencia-social',
     name: 'Joana',
     specialty: 'Assistência social',
+    initials: 'JO',
+    accentBg: '#F3EAD8',
+    accentFg: '#744D18',
     description:
       'Esclarece caminhos sobre BPC/LOAS, Cadastro Único, CRAS, CREAS e Passe Livre Interestadual.',
     suggestedPrompts: [
@@ -88,6 +119,9 @@ export const SPECIALIST_AGENT_CATALOG: ChatSpecialistAgent[] = [
     id: 'acolhimento-familiar',
     name: 'Lívia',
     specialty: 'Acolhimento familiar',
+    initials: 'LI',
+    accentBg: '#F4E3E9',
+    accentFg: '#7D2E4D',
     description:
       'Escuta acolhedora sobre cansaço, sobrecarga de cuidadores e organização possível da rede de apoio.',
     suggestedPrompts: [
@@ -99,6 +133,9 @@ export const SPECIALIST_AGENT_CATALOG: ChatSpecialistAgent[] = [
     id: 'conhecimento-cientifico',
     name: 'André',
     specialty: 'Evidências científicas',
+    initials: 'AN',
+    accentBg: '#E2E6F2',
+    accentFg: '#2B3A67',
     description:
       'Diferencia consenso científico, hipóteses e relatos pessoais sem promessas milagrosas.',
     suggestedPrompts: [
@@ -110,6 +147,9 @@ export const SPECIALIST_AGENT_CATALOG: ChatSpecialistAgent[] = [
     id: 'rede-servicos',
     name: 'Camila',
     specialty: 'Rede de apoio e serviços',
+    initials: 'CA',
+    accentBg: '#E0EFE9',
+    accentFg: '#145C46',
     description:
       'Ajuda a identificar tipos de serviços públicos, associações, grupos temáticos e diretórios locais.',
     suggestedPrompts: [
@@ -121,6 +161,9 @@ export const SPECIALIST_AGENT_CATALOG: ChatSpecialistAgent[] = [
     id: 'seguranca-protecao',
     name: 'Daniel',
     specialty: 'Segurança e proteção',
+    initials: 'DA',
+    accentBg: '#ECE5DF',
+    accentFg: '#5E3824',
     description:
       'Orienta sobre salvaguarda, prevenção de riscos e encaminhamento seguro a serviços humanos de proteção.',
     suggestedPrompts: [
@@ -136,6 +179,12 @@ export function findSpecialistAgent(agentId?: string | null): ChatSpecialistAgen
     return SPECIALIST_AGENT_CATALOG.find((a) => a.id === 'helena') ?? null;
   }
   return SPECIALIST_AGENT_CATALOG.find((a) => a.id === agentId) ?? null;
+}
+
+export function findSpecialistAgentByName(name?: string | null): ChatSpecialistAgent | null {
+  if (!name) return null;
+  const clean = name.trim().toLowerCase();
+  return SPECIALIST_AGENT_CATALOG.find((a) => a.name.toLowerCase() === clean) ?? null;
 }
 
 export function inferSpecialistIdFromTitle(title?: string | null): string {
@@ -160,3 +209,4 @@ export function buildSpecialistThreadTitle(agentId?: string): string {
   const agent = findSpecialistAgent(agentId);
   return agent ? `${agent.name} — ${agent.specialty}` : 'Assistente geral';
 }
+

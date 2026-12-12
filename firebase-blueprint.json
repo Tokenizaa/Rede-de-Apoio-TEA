@@ -157,13 +157,16 @@
     },
     "Conversation": {
       "title": "Conversation",
-      "description": "Private 1:1 or group chat conversation metadata.",
+      "description": "Private 1:1, shared multi-participant, or group chat conversation metadata.",
       "type": "object",
       "properties": {
         "type": { "type": "string", "enum": ["direct", "group"] },
         "title": { "type": "string", "minLength": 1, "maxLength": 120 },
         "groupId": { "type": "string", "maxLength": 128 },
         "participantUids": { "type": "array", "description": "Bounded participant UIDs (max 50)." },
+        "agentIds": { "type": "array", "description": "Optional list of active specialist AI agent IDs participating in this conversation (max 12)." },
+        "memorySummary": { "type": "object", "description": "Structured non-PII persistent conversation memory summary." },
+        "summonLog": { "type": "array", "description": "Recent specialist summoning and fallback audit entries (max 20)." },
         "createdBy": { "type": "string", "minLength": 1, "maxLength": 128 },
         "lastMessagePreview": { "type": "string", "maxLength": 200 },
         "lastMessageAt": { "type": "string", "format": "date-time" },
@@ -185,12 +188,13 @@
     },
     "ChatMessage": {
       "title": "ChatMessage",
-      "description": "Persisted message in a conversation.",
+      "description": "Persisted message in a conversation (human or specialist AI agent).",
       "type": "object",
       "properties": {
         "senderUid": { "type": "string", "minLength": 1, "maxLength": 128 },
         "senderName": { "type": "string", "minLength": 1, "maxLength": 80 },
-        "body": { "type": "string", "minLength": 1, "maxLength": 2000 },
+        "body": { "type": "string", "minLength": 1, "maxLength": 8000 },
+        "agentId": { "type": "string", "maxLength": 64 },
         "replyToId": { "type": "string", "maxLength": 128 },
         "replyToPreview": { "type": "string", "maxLength": 160 },
         "attachmentUrl": { "type": "string", "maxLength": 500 },
@@ -338,6 +342,8 @@
       "properties": {
         "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128 },
         "title": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "memorySummary": { "type": "object", "description": "Structured non-PII persistent conversation memory summary." },
+        "summonLog": { "type": "array", "description": "Recent specialist summoning audit entries (max 20)." },
         "updatedAt": { "type": "string", "format": "date-time" },
         "createdAt": { "type": "string", "format": "date-time" }
       },

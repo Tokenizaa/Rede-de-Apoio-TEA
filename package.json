@@ -10,7 +10,7 @@
     "preview": "vite preview",
     "clean": "rm -rf dist server.js",
     "lint": "tsc --noEmit",
-    "test": "NODE_ENV=test tsx --test tests/platform.test.ts",
+    "test": "NODE_ENV=test tsx --test tests/platform.test.ts tests/scenarios.test.ts",
     "emulator:start": "firebase emulators:start --only auth,firestore,ui",
     "emulator:seed": "tsx scripts/seed-test-users.ts",
     "emulator:reset": "firebase emulators:exec --only auth,firestore \"tsx scripts/seed-test-users.ts\""

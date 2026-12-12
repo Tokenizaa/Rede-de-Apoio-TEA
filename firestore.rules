@@ -156,13 +156,35 @@ service cloud.firestore {
         && data.joinedAt is timestamp;
     }
 
+    function isValidBoundedList(lst, maxLen) {
+      return lst is list && lst.size() <= maxLen && (lst.size() == 0 || (lst[0] is string && lst[0].size() <= 220));
+    }
+
+    function isValidMemorySummary(m) {
+      return m is map
+        && m.keys().hasAll(['mainGoal'])
+        && m.keys().hasOnly(['mainGoal', 'contextNotes', 'guidanceGiven', 'openQuestions', 'nextSteps', 'participatingAgentIds', 'autoSummonMuted', 'pendingSuggestedAgentId', 'updatedAt'])
+        && m.mainGoal is string && m.mainGoal.size() <= 240
+        && (!('contextNotes' in m) || isValidBoundedList(m.contextNotes, 8))
+        && (!('guidanceGiven' in m) || isValidBoundedList(m.guidanceGiven, 8))
+        && (!('openQuestions' in m) || isValidBoundedList(m.openQuestions, 5))
+        && (!('nextSteps' in m) || isValidBoundedList(m.nextSteps, 6))
+        && (!('participatingAgentIds' in m) || isValidBoundedList(m.participatingAgentIds, 12))
+        && (!('autoSummonMuted' in m) || m.autoSummonMuted is bool)
+        && (!('pendingSuggestedAgentId' in m) || (m.pendingSuggestedAgentId is string && m.pendingSuggestedAgentId.size() <= 64))
+        && (!('updatedAt' in m) || (m.updatedAt is string && m.updatedAt.size() <= 40));
+    }
+
     function isValidConversation(data) {
       return data.keys().hasAll(['type', 'title', 'participantUids', 'createdBy', 'lastMessagePreview', 'lastMessageAt', 'createdAt'])
-        && data.keys().hasOnly(['type', 'title', 'groupId', 'participantUids', 'createdBy', 'lastMessagePreview', 'lastMessageAt', 'createdAt'])
+        && data.keys().hasOnly(['type', 'title', 'groupId', 'participantUids', 'agentIds', 'memorySummary', 'summonLog', 'createdBy', 'lastMessagePreview', 'lastMessageAt', 'createdAt'])
         && data.type in ['direct', 'group']
         && data.title is string && data.title.size() >= 1 && data.title.size() <= 120
         && (!('groupId' in data) || (data.groupId is string && data.groupId.size() <= 128))
         && data.participantUids is list && data.participantUids.size() >= 1 && data.participantUids.size() <= 50 && data.participantUids[0] is string
+        && (!('agentIds' in data) || (data.agentIds is list && data.agentIds.size() <= 12 && (data.agentIds.size() == 0 || data.agentIds[0] is string)))
+        && (!('memorySummary' in data) || isValidMemorySummary(data.memorySummary))
+        && (!('summonLog' in data) || isValidBoundedList(data.summonLog, 20))
         && isValidId(data.createdBy)
         && data.lastMessagePreview is string && data.lastMessagePreview.size() <= 200
         && data.lastMessageAt is timestamp
@@ -302,9 +324,11 @@ service cloud.firestore {
 
     function isValidAIConversation(data) {
       return data.keys().hasAll(['ownerUid', 'title', 'updatedAt', 'createdAt'])
-        && data.keys().hasOnly(['ownerUid', 'title', 'updatedAt', 'createdAt'])
+        && data.keys().hasOnly(['ownerUid', 'title', 'memorySummary', 'summonLog', 'updatedAt', 'createdAt'])
         && isValidId(data.ownerUid)
         && data.title is string && data.title.size() >= 1 && data.title.size() <= 140
+        && (!('memorySummary' in data) || isValidMemorySummary(data.memorySummary))
+        && (!('summonLog' in data) || isValidBoundedList(data.summonLog, 20))
         && data.updatedAt is timestamp
         && data.createdAt is timestamp;
     }
@@ -521,7 +545,14 @@ service cloud.firestore {
         && incoming().createdBy == existing().createdBy
         && incoming().createdAt == existing().createdAt
         && (
-          (request.auth.uid in existing().participantUids && incoming().diff(existing()).affectedKeys().hasOnly(['lastMessagePreview', 'lastMessageAt', 'title']))
+          (request.auth.uid in existing().participantUids
+            && incoming().diff(existing()).affectedKeys().hasOnly(['lastMessagePreview', 'lastMessageAt', 'title', 'agentIds', 'memorySummary', 'summonLog']))
+          || (request.auth.uid in existing().participantUids
+            && (!('groupId' in existing()) || ('groupId' in incoming() && incoming().groupId == existing().groupId))
+            && (!('groupId' in incoming()) || 'groupId' in existing())
+            && incoming().type == 'group'
+            && incoming().participantUids.hasAll(existing().participantUids)
+            && incoming().diff(existing()).affectedKeys().hasOnly(['participantUids', 'type', 'title', 'agentIds', 'lastMessagePreview', 'lastMessageAt', 'memorySummary', 'summonLog']))
           || (existing().type == 'group' && 'groupId' in existing() && isValidId(existing().groupId)
               && exists(/databases/$(database)/documents/groups/$(existing().groupId)/members/$(request.auth.uid))
               && get(/databases/$(database)/documents/groups/$(existing().groupId)/members/$(request.auth.uid)).data.status == 'approved'
@@ -541,6 +572,11 @@ service cloud.firestore {
           && isValidConversationMember(incoming()) && incoming().uid == uid && incoming().joinedAt == request.time
           && (
             isOwner(uid)
+            || request.auth.uid in get(/databases/$(database)/documents/conversations/$(conversationId)).data.participantUids
+            || get(/databases/$(database)/documents/conversations/$(conversationId)).data.createdBy == request.auth.uid
+          )
+          && (
+            uid in get(/databases/$(database)/documents/conversations/$(conversationId)).data.participantUids
             || get(/databases/$(database)/documents/conversations/$(conversationId)).data.createdBy == request.auth.uid
           )
           && (
@@ -668,7 +704,7 @@ service cloud.firestore {
         && incoming().ownerUid == request.auth.uid && incoming().createdAt == request.time && incoming().updatedAt == request.time;
       allow update: if isValidId(convId) && isVerified() && existing().ownerUid == request.auth.uid
         && isValidAIConversation(incoming()) && incoming().ownerUid == existing().ownerUid && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time
-        && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'updatedAt']);
+        && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'updatedAt', 'memorySummary', 'summonLog']);
       allow delete: if isValidId(convId) && isVerified() && existing().ownerUid == request.auth.uid;
 
       match /messages/{msgId} {

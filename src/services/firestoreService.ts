@@ -22,6 +22,7 @@ import type {
   CommunityEvent,
   CommunityPost,
   Conversation,
+  ConversationMemorySummary,
   EducationalContent,
   GroupMember,
   ModerationReport,
@@ -966,6 +967,216 @@ export async function createOrOpenGroupConversation(params: {
   }
 }
 
+export async function createUnifiedConversation(params: {
+  myUid: string;
+  myName: string;
+  title: string;
+  participantUsers?: Array<{ uid: string; displayName: string }>;
+  agentIds?: string[];
+  initialPreview?: string;
+}): Promise<string> {
+  const uniqueMembersMap = new Map<string, string>();
+  uniqueMembersMap.set(params.myUid, params.myName);
+  for (const user of params.participantUsers ?? []) {
+    if (user.uid && !uniqueMembersMap.has(user.uid)) {
+      uniqueMembersMap.set(user.uid, user.displayName || 'Participante');
+    }
+  }
+  const participantUids = Array.from(uniqueMembersMap.keys()).slice(0, 50);
+  const agentIds = Array.from(new Set((params.agentIds ?? []).filter(Boolean))).slice(0, 12);
+
+  try {
+    const convRef = doc(collection(db, 'conversations'));
+    await setDoc(
+      convRef,
+      cleanUndefined({
+        type: 'group',
+        title: params.title.trim().slice(0, 120) || 'Nova conversa',
+        participantUids,
+        ...(agentIds.length > 0 ? { agentIds } : {}),
+        createdBy: params.myUid,
+        lastMessagePreview: (params.initialPreview || 'Conversa iniciada').slice(0, 180),
+        lastMessageAt: serverTimestamp(),
+        createdAt: serverTimestamp(),
+      }),
+    );
+
+    await Promise.all(
+      Array.from(uniqueMembersMap.entries()).map(([uid, displayName]) =>
+        setDoc(doc(db, 'conversations', convRef.id, 'members', uid), {
+          uid,
+          displayName: displayName.slice(0, 80) || 'Participante',
+          unreadCount: 0,
+          joinedAt: serverTimestamp(),
+        }),
+      ),
+    );
+
+    return convRef.id;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, 'conversations');
+  }
+}
+
+export async function ensureConversationMember(params: {
+  conversationId: string;
+  uid: string;
+  displayName: string;
+}): Promise<void> {
+  try {
+    const memberRef = doc(db, 'conversations', params.conversationId, 'members', params.uid);
+    const snap = await getDoc(memberRef);
+    if (!snap.exists()) {
+      await setDoc(memberRef, {
+        uid: params.uid,
+        displayName: params.displayName.slice(0, 80) || 'Participante',
+        unreadCount: 0,
+        joinedAt: serverTimestamp(),
+      });
+    }
+  } catch {
+    // non-fatal if already handled or permission checked by snapshot
+  }
+}
+
+export async function addParticipantToConversation(params: {
+  conversationId: string;
+  targetUid: string;
+  targetName: string;
+  nextTitle?: string;
+  agentIds?: string[];
+}): Promise<void> {
+  try {
+    const convRef = doc(db, 'conversations', params.conversationId);
+    await updateDoc(
+      convRef,
+      cleanUndefined({
+        type: 'group',
+        participantUids: arrayUnion(params.targetUid),
+        ...(params.nextTitle ? { title: params.nextTitle.trim().slice(0, 120) } : {}),
+        ...(params.agentIds ? { agentIds: Array.from(new Set(params.agentIds)).slice(0, 12) } : {}),
+        lastMessagePreview: `${params.targetName.slice(0, 60)} entrou na conversa`.slice(0, 180),
+        lastMessageAt: serverTimestamp(),
+      }),
+    );
+
+    const memberRef = doc(db, 'conversations', params.conversationId, 'members', params.targetUid);
+    const memberSnap = await getDoc(memberRef);
+    if (!memberSnap.exists()) {
+      await setDoc(memberRef, {
+        uid: params.targetUid,
+        displayName: params.targetName.slice(0, 80) || 'Participante',
+        unreadCount: 0,
+        joinedAt: serverTimestamp(),
+      });
+    }
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, `conversations/${params.conversationId}`);
+  }
+}
+
+export async function updateConversationAgents(params: {
+  conversationId: string;
+  agentIds: string[];
+  promoteToGroup?: boolean;
+}): Promise<void> {
+  const normalized = Array.from(new Set(params.agentIds.filter(Boolean))).slice(0, 12);
+  try {
+    await updateDoc(
+      doc(db, 'conversations', params.conversationId),
+      cleanUndefined({
+        ...(params.promoteToGroup ? { type: 'group' } : {}),
+        agentIds: normalized,
+        lastMessageAt: serverTimestamp(),
+      }),
+    );
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, `conversations/${params.conversationId}`);
+  }
+}
+
+function normalizeMemoryForFirestore(summary: ConversationMemorySummary): Record<string, unknown> {
+  const trimArr = (items: string[] | undefined, maxItems: number) =>
+    (items ?? [])
+      .map((s) => String(s).trim().slice(0, 210))
+      .filter(Boolean)
+      .slice(0, maxItems);
+
+  return cleanUndefined({
+    mainGoal: (summary.mainGoal || 'Orientação contínua').slice(0, 230),
+    contextNotes: trimArr(summary.contextNotes, 8),
+    guidanceGiven: trimArr(summary.guidanceGiven, 8),
+    openQuestions: trimArr(summary.openQuestions, 5),
+    nextSteps: trimArr(summary.nextSteps, 6),
+    participatingAgentIds: trimArr(summary.participatingAgentIds, 12),
+    autoSummonMuted: Boolean(summary.autoSummonMuted),
+    pendingSuggestedAgentId: summary.pendingSuggestedAgentId
+      ? summary.pendingSuggestedAgentId.slice(0, 64)
+      : undefined,
+    updatedAt: (summary.updatedAt || new Date().toISOString()).slice(0, 40),
+  });
+}
+
+export async function saveConversationMemory(params: {
+  conversationId: string;
+  memorySummary?: ConversationMemorySummary;
+  existingSummonLog?: string[];
+  newSummonEntries?: string[];
+}): Promise<void> {
+  const nextLog = [...(params.existingSummonLog ?? []), ...(params.newSummonEntries ?? [])]
+    .map((s) => String(s).trim().slice(0, 210))
+    .filter(Boolean)
+    .slice(-20);
+
+  const payload = cleanUndefined({
+    ...(params.memorySummary ? { memorySummary: normalizeMemoryForFirestore(params.memorySummary) } : {}),
+    ...(params.newSummonEntries?.length ? { summonLog: nextLog } : {}),
+  });
+
+  if (Object.keys(payload).length === 0) return;
+  try {
+    await updateDoc(doc(db, 'conversations', params.conversationId), payload);
+  } catch {
+    // non-fatal memory persistence failure should not block chat delivery
+  }
+}
+
+export async function promoteLegacyAIThreadToUnifiedConversation(params: {
+  myUid: string;
+  myName: string;
+  title: string;
+  agentIds: string[];
+  invitees: Array<{ uid: string; displayName: string }>;
+  recentMessages: Array<{
+    role: 'user' | 'assistant';
+    content: string;
+    agentId?: string;
+  }>;
+}): Promise<string> {
+  const lastMsg = params.recentMessages[params.recentMessages.length - 1];
+  const convId = await createUnifiedConversation({
+    myUid: params.myUid,
+    myName: params.myName,
+    title: params.title,
+    participantUsers: params.invitees,
+    agentIds: params.agentIds,
+    initialPreview: lastMsg ? lastMsg.content.slice(0, 180) : 'Conversa compartilhada iniciada',
+  });
+
+  for (const msg of params.recentMessages.slice(-12)) {
+    const cleanBody = msg.content.trim().slice(0, 8000);
+    if (!cleanBody) continue;
+    await sendChatMessage({
+      conversationId: convId,
+      senderUid: params.myUid,
+      senderName: params.myName,
+      body: cleanBody,
+      ...(msg.role === 'assistant' ? { agentId: msg.agentId || params.agentIds[0] || 'helena' } : {}),
+    });
+  }
+  return convId;
+}
+
 export async function sendChatMessage(params: {
   conversationId: string;
   senderUid: string;
@@ -1319,6 +1530,31 @@ export async function appendAIMessage(
     });
   } catch (error) {
     handleFirestoreError(error, OperationType.CREATE, `ai_conversations/${convId}/messages`);
+  }
+}
+
+export async function saveAIConversationMemory(params: {
+  convId: string;
+  memorySummary?: ConversationMemorySummary;
+  existingSummonLog?: string[];
+  newSummonEntries?: string[];
+}): Promise<void> {
+  const nextLog = [...(params.existingSummonLog ?? []), ...(params.newSummonEntries ?? [])]
+    .map((s) => String(s).trim().slice(0, 210))
+    .filter(Boolean)
+    .slice(-20);
+
+  const payload = cleanUndefined({
+    ...(params.memorySummary ? { memorySummary: normalizeMemoryForFirestore(params.memorySummary) } : {}),
+    ...(params.newSummonEntries?.length ? { summonLog: nextLog } : {}),
+    updatedAt: serverTimestamp(),
+  });
+
+  if (!params.memorySummary && !params.newSummonEntries?.length) return;
+  try {
+    await updateDoc(doc(db, 'ai_conversations', params.convId), payload);
+  } catch {
+    // non-fatal memory update
   }
 }
 
