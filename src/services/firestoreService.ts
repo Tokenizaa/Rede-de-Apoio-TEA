@@ -1522,6 +1522,8 @@ export async function appendAIMessage(
         modelUsed: msg.modelUsed ? msg.modelUsed.slice(0, 120) : undefined,
         fallbackUsed: msg.fallbackUsed,
         citations: msg.citations?.slice(0, 8),
+        attachmentUrl: msg.attachmentUrl ? msg.attachmentUrl.slice(0, 500) : undefined,
+        attachmentName: msg.attachmentName ? msg.attachmentName.slice(0, 180) : undefined,
         createdAt: serverTimestamp(),
       }),
     );

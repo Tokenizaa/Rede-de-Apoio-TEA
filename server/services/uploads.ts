@@ -35,6 +35,52 @@ const ALLOWED_MIME_TYPES: Record<string, { ext: string; magic: (buf: Buffer) => 
     ext: '.pdf',
     magic: (buf) => buf.length >= 4 && buf.subarray(0, 4).toString('ascii') === '%PDF',
   },
+  'audio/webm': {
+    ext: '.webm',
+    magic: (buf) => buf.length >= 4 && buf[0] === 0x1a && buf[1] === 0x45 && buf[2] === 0xdf && buf[3] === 0xa3,
+  },
+  'audio/ogg': {
+    ext: '.ogg',
+    magic: (buf) => buf.length >= 4 && buf.subarray(0, 4).toString('ascii') === 'OggS',
+  },
+  'audio/mp4': {
+    ext: '.m4a',
+    magic: (buf) => buf.length >= 8 && buf.subarray(4, 8).toString('ascii') === 'ftyp',
+  },
+  'audio/m4a': {
+    ext: '.m4a',
+    magic: (buf) => buf.length >= 8 && buf.subarray(4, 8).toString('ascii') === 'ftyp',
+  },
+  'audio/x-m4a': {
+    ext: '.m4a',
+    magic: (buf) => buf.length >= 8 && buf.subarray(4, 8).toString('ascii') === 'ftyp',
+  },
+  'audio/wav': {
+    ext: '.wav',
+    magic: (buf) =>
+      buf.length >= 12 &&
+      buf.subarray(0, 4).toString('ascii') === 'RIFF' &&
+      buf.subarray(8, 12).toString('ascii') === 'WAVE',
+  },
+  'audio/wave': {
+    ext: '.wav',
+    magic: (buf) =>
+      buf.length >= 12 &&
+      buf.subarray(0, 4).toString('ascii') === 'RIFF' &&
+      buf.subarray(8, 12).toString('ascii') === 'WAVE',
+  },
+  'audio/mpeg': {
+    ext: '.mp3',
+    magic: (buf) =>
+      buf.length >= 3 &&
+      (buf.subarray(0, 3).toString('ascii') === 'ID3' || (buf[0] === 0xff && (buf[1] & 0xe0) === 0xe0)),
+  },
+  'audio/mp3': {
+    ext: '.mp3',
+    magic: (buf) =>
+      buf.length >= 3 &&
+      (buf.subarray(0, 3).toString('ascii') === 'ID3' || (buf[0] === 0xff && (buf[1] & 0xe0) === 0xe0)),
+  },
 };
 
 export interface StoredUpload {
@@ -56,15 +102,20 @@ function ensureUploadDir(): void {
   }
 }
 
+export function normalizeUploadMimeType(rawMimeType: string): string {
+  return rawMimeType.split(';')[0].trim().toLowerCase();
+}
+
 export function saveValidatedBase64Upload(params: {
   base64Data: string;
   mimeType: string;
   originalName: string;
   uploadedByUid: string;
 }): StoredUpload {
-  const rule = ALLOWED_MIME_TYPES[params.mimeType];
+  const normalizedMime = normalizeUploadMimeType(params.mimeType);
+  const rule = ALLOWED_MIME_TYPES[normalizedMime];
   if (!rule) {
-    throw new Error('Tipo de arquivo não permitido. Envie apenas JPG, PNG, WebP ou PDF.');
+    throw new Error('Tipo de arquivo não permitido. Envie JPG, PNG, WebP, PDF ou áudio (WebM, OGG, M4A, WAV, MP3).');
   }
 
   const cleanedBase64 = params.base64Data.replace(/^data:[^;]+;base64,/, '');
@@ -94,7 +145,7 @@ export function saveValidatedBase64Upload(params: {
     id,
     fileName,
     originalName: safeOriginalName,
-    mimeType: params.mimeType,
+    mimeType: normalizedMime,
     sizeBytes: buffer.length,
     url: `/api/uploads/${id}`,
     uploadedByUid: params.uploadedByUid,

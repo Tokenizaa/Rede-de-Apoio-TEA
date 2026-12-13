@@ -335,12 +335,14 @@ service cloud.firestore {
 
     function isValidAIMessage(data) {
       return data.keys().hasAll(['role', 'content', 'createdAt'])
-        && data.keys().hasOnly(['role', 'content', 'modelUsed', 'fallbackUsed', 'citations', 'createdAt'])
+        && data.keys().hasOnly(['role', 'content', 'modelUsed', 'fallbackUsed', 'citations', 'attachmentUrl', 'attachmentName', 'createdAt'])
         && data.role in ['user', 'assistant']
         && data.content is string && data.content.size() >= 1 && data.content.size() <= 8000
         && (!('modelUsed' in data) || (data.modelUsed is string && data.modelUsed.size() <= 120))
         && (!('fallbackUsed' in data) || data.fallbackUsed is bool)
         && (!('citations' in data) || (data.citations is list && data.citations.size() <= 8 && (data.citations.size() == 0 || data.citations[0] is string)))
+        && (!('attachmentUrl' in data) || (data.attachmentUrl is string && data.attachmentUrl.size() <= 500))
+        && (!('attachmentName' in data) || (data.attachmentName is string && data.attachmentName.size() <= 180))
         && data.createdAt is timestamp;
     }
 

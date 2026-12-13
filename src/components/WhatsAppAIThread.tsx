@@ -1,10 +1,12 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
+  AudioLines,
   BookOpen,
   ClipboardList,
   Copy,
   Info,
+  Mic,
   Search,
   Send,
   Sparkles,
@@ -28,7 +30,10 @@ import type {
   PublicProfile,
   RagCitationItem,
 } from '../types/domain';
+import { buildVoiceMessageBody, useVoiceComposer, type VoiceSendPayload } from '../hooks/useVoiceComposer';
 import { AgentAvatar } from './AgentAvatar';
+import { ProtectedAttachment } from './ProtectedAttachment';
+import { SpeakMessageButton, VoiceRecorderBar } from './VoiceRecorderBar';
 
 interface Props {
   profile: PublicProfile;
@@ -134,19 +139,39 @@ export const WhatsAppAIThread: React.FC<Props> = ({
     );
   }, [directoryUsers, profile.uid, blockedUids, inviteSearch]);
 
-  const send = async (event?: React.FormEvent, customPrep?: { specialty: string; observations: string }) => {
+  const send = async (
+    event?: React.FormEvent,
+    customPrep?: { specialty: string; observations: string },
+    voicePayload?: VoiceSendPayload,
+  ) => {
     event?.preventDefault();
     const clean = customPrep
       ? `Organizar dúvidas para consulta com ${customPrep.specialty}: ${customPrep.observations.trim()}`
-      : draft.trim();
-    if (!clean || sending) return;
+      : voicePayload
+        ? voicePayload.transcript.trim()
+        : draft.trim();
+    const displayUserContent = voicePayload
+      ? buildVoiceMessageBody(voicePayload.transcript, voicePayload.durationSec)
+      : clean;
+
+    if ((!displayUserContent && !voicePayload) || sending) return;
 
     setSending(true);
     setNotice('');
     setEmergency('');
     try {
-      await appendAIMessage(threadId, { role: 'user', content: clean });
-      if (!customPrep) setDraft('');
+      await appendAIMessage(threadId, {
+        role: 'user',
+        content: displayUserContent || '🎤 Mensagem de voz',
+        attachmentUrl: voicePayload?.attachmentUrl,
+        attachmentName: voicePayload?.attachmentName,
+      });
+      if (!customPrep && !voicePayload) setDraft('');
+
+      if (voicePayload && !clean) {
+        setNotice('Áudio enviado. Nenhuma fala audível foi transcrita para gerar resposta automática.');
+        return;
+      }
 
       const history = messages.slice(-16).map((m) => ({ role: m.role, content: m.content }));
       const response = customPrep
@@ -236,6 +261,16 @@ export const WhatsAppAIThread: React.FC<Props> = ({
       setSending(false);
     }
   };
+
+  const voice = useVoiceComposer({
+    onDictatedTranscript: (text) => {
+      setDraft((prev) => (prev.trim() ? `${prev.trim()} ${text}` : text));
+    },
+    onVoiceMessageReady: async (payload) => {
+      await send(undefined, undefined, payload);
+    },
+    onError: (msg) => setNotice(msg),
+  });
 
   const handleInviteHuman = async (target: PublicProfile) => {
     setInviting(true);
@@ -396,22 +431,33 @@ export const WhatsAppAIThread: React.FC<Props> = ({
                         {headerInfo.name}
                       </p>
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        void navigator.clipboard.writeText(message.content).then(
-                          () => setNotice('Mensagem copiada.'),
-                          () => undefined,
-                        );
-                      }}
-                      aria-label="Copiar mensagem"
-                      className="opacity-70 hover:opacity-100 text-[#667781] dark:text-[#AEBAC1]"
-                    >
-                      <Copy size={13} />
-                    </button>
+                    <div className="flex items-center gap-1 shrink-0">
+                      <SpeakMessageButton text={message.content} />
+                      <button
+                        type="button"
+                        onClick={() => {
+                          void navigator.clipboard.writeText(message.content).then(
+                            () => setNotice('Mensagem copiada.'),
+                            () => undefined,
+                          );
+                        }}
+                        aria-label="Copiar mensagem"
+                        className="opacity-70 hover:opacity-100 text-[#667781] dark:text-[#AEBAC1]"
+                      >
+                        <Copy size={13} />
+                      </button>
+                    </div>
                   </div>
                 )}
                 <p className="text-[14px] leading-[1.45] whitespace-pre-wrap break-words">{message.content}</p>
+                {message.attachmentUrl && (
+                  <ProtectedAttachment
+                    url={message.attachmentUrl}
+                    name={message.attachmentName}
+                    alt={message.attachmentName || 'Mensagem de voz'}
+                    compact
+                  />
+                )}
                 <div className="flex justify-end items-center gap-1.5 mt-1">
                   {message.fallbackUsed && <span className="text-[10px] text-[#667781] dark:text-[#AEBAC1]">alternativo ·</span>}
                   <span className="text-[10px] text-[#667781] dark:text-[#AEBAC1] tabular-nums">
@@ -476,15 +522,43 @@ export const WhatsAppAIThread: React.FC<Props> = ({
             </select>
           </label>
 
-          <button
-            type="button"
-            onClick={() => setPrepOpen(true)}
-            className="min-h-[34px] px-2.5 rounded-lg bg-white dark:bg-[#2A3942] border border-[#DDE3E7] dark:border-[#34434B] text-xs font-medium text-[#111B21] dark:text-[#E9EDEF] inline-flex items-center gap-1.5"
-          >
-            <ClipboardList size={14} className="text-[#008069] dark:text-[#4DB69F]" />
-            <span>Preparar consulta</span>
-          </button>
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={voice.toggleDictation}
+              disabled={sending || (voice.mode !== 'idle' && voice.mode !== 'dictating')}
+              aria-label={voice.mode === 'dictating' ? 'Concluir ditado por voz' : 'Ditar consulta por voz'}
+              title="Falar para escrever sua dúvida no campo de texto"
+              className={`min-h-[34px] px-2.5 rounded-lg border text-xs font-medium inline-flex items-center gap-1.5 transition-colors disabled:opacity-45 ${
+                voice.mode === 'dictating'
+                  ? 'bg-red-50 dark:bg-red-950/40 border-red-300 dark:border-red-800 text-red-700 dark:text-red-200'
+                  : 'bg-white dark:bg-[#2A3942] border-[#DDE3E7] dark:border-[#34434B] text-[#111B21] dark:text-[#E9EDEF]'
+              }`}
+            >
+              <AudioLines size={14} className={voice.mode === 'dictating' ? 'text-red-600' : 'text-[#008069] dark:text-[#4DB69F]'} />
+              <span className="hidden sm:inline">{voice.mode === 'dictating' ? 'Parar ditado' : 'Falar consulta'}</span>
+              <span className="sm:hidden">{voice.mode === 'dictating' ? 'Parar' : 'Falar'}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setPrepOpen(true)}
+              className="min-h-[34px] px-2.5 rounded-lg bg-white dark:bg-[#2A3942] border border-[#DDE3E7] dark:border-[#34434B] text-xs font-medium text-[#111B21] dark:text-[#E9EDEF] inline-flex items-center gap-1.5"
+            >
+              <ClipboardList size={14} className="text-[#008069] dark:text-[#4DB69F]" />
+              <span>Preparar consulta</span>
+            </button>
+          </div>
         </div>
+
+        <VoiceRecorderBar
+          mode={voice.mode}
+          durationSec={voice.durationSec}
+          livePreview={voice.livePreview}
+          onCancel={voice.cancelVoice}
+          onTranscribeToDraft={voice.stopAndTranscribeToDraft}
+          onSendVoice={voice.stopAndSendVoice}
+        />
 
         <div className="flex items-end gap-2">
           <textarea
@@ -497,17 +571,30 @@ export const WhatsAppAIThread: React.FC<Props> = ({
               }
             }}
             rows={1}
-            placeholder="Digite uma mensagem (use @Nome para chamar outro agente)..."
+            placeholder="Digite ou grave uma mensagem por voz (use @Nome)..."
             className="flex-1 min-w-0 resize-none max-h-28 min-h-[44px] px-4 py-2.5 rounded-2xl bg-white dark:bg-[#2A3942] text-[14px] text-[#111B21] dark:text-[#E9EDEF] outline-none placeholder:text-[#667781] dark:placeholder:text-[#8696A0]"
           />
-          <button
-            type="submit"
-            disabled={!draft.trim() || sending}
-            aria-label="Enviar mensagem"
-            className="w-11 h-11 shrink-0 rounded-full bg-[#00A884] hover:bg-[#008F72] disabled:opacity-40 text-white flex items-center justify-center transition-colors"
-          >
-            <Send size={18} />
-          </button>
+          {draft.trim() ? (
+            <button
+              type="submit"
+              disabled={sending || voice.mode !== 'idle'}
+              aria-label="Enviar mensagem"
+              className="w-11 h-11 shrink-0 rounded-full bg-[#00A884] hover:bg-[#008F72] disabled:opacity-40 text-white flex items-center justify-center transition-colors"
+            >
+              <Send size={18} />
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={voice.startVoiceRecording}
+              disabled={sending || voice.mode !== 'idle'}
+              aria-label="Gravar mensagem de voz"
+              title="Gravar áudio e consultar por voz"
+              className="w-11 h-11 shrink-0 rounded-full bg-[#00A884] hover:bg-[#008F72] disabled:opacity-40 text-white flex items-center justify-center transition-colors"
+            >
+              <Mic size={19} />
+            </button>
+          )}
         </div>
       </form>
 

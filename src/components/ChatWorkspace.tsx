@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
+  AudioLines,
   Ban,
   BookOpen,
   Check,
@@ -10,6 +11,7 @@ import {
   Flag,
   Info,
   MessageCircle,
+  Mic,
   Paperclip,
   Plus,
   Reply,
@@ -63,8 +65,10 @@ import type {
   RagCitationItem,
   SupportGroup,
 } from '../types/domain';
+import { buildVoiceMessageBody, useVoiceComposer, type VoiceSendPayload } from '../hooks/useVoiceComposer';
 import { AgentAvatar } from './AgentAvatar';
 import { ProtectedAttachment } from './ProtectedAttachment';
+import { SpeakMessageButton, VoiceRecorderBar } from './VoiceRecorderBar';
 import { WhatsAppAIThread } from './WhatsAppAIThread';
 
 type ActiveChat = { type: 'ai' | 'human' | 'group'; id: string; agentId?: string; title?: string } | null;
@@ -1276,6 +1280,62 @@ const UnifiedConversationThread: React.FC<UnifiedThreadProps> = ({
     }
   };
 
+  const handleVoiceSend = async (payload: VoiceSendPayload) => {
+    if (sending || callingAgent) return;
+    const bodyText = buildVoiceMessageBody(payload.transcript, payload.durationSec);
+
+    setSending(true);
+    setNotice('');
+    try {
+      const moderation = await authFetch('/api/moderation/screen', {
+        method: 'POST',
+        body: JSON.stringify({ text: bodyText }),
+      });
+      const result = await readApiResponse<{ allowed?: boolean; reasons?: string[]; emergencyGuidance?: string }>(moderation);
+      if (!moderation.ok || !result.allowed) {
+        setNotice(result.reasons?.[0] || 'Não foi possível enviar esta mensagem de voz.');
+        return;
+      }
+
+      await sendChatMessage({
+        conversationId: conversation.id,
+        senderUid: profile.uid,
+        senderName: profile.displayName,
+        body: bodyText,
+        replyToId: replyTo?.id,
+        replyToPreview: replyTo?.body,
+        attachmentUrl: payload.attachmentUrl,
+        attachmentName: payload.attachmentName,
+      });
+
+      setReplyTo(null);
+      setEmojiOpen(false);
+      if (result.emergencyGuidance) setNotice(result.emergencyGuidance);
+
+      const spokenQuery = payload.transcript.trim();
+      const shouldInvokeAgent =
+        Boolean(spokenQuery) && (Boolean(selectedAgentMode) || detectExplicitAgentMention(spokenQuery));
+
+      if (shouldInvokeAgent) {
+        await invokeAgentsForMessage(spokenQuery);
+      } else if (selectedAgentMode && !spokenQuery) {
+        setNotice('Mensagem de voz enviada. Nenhuma fala foi transcrita para consulta automática ao agente.');
+      }
+    } catch (e) {
+      setNotice(e instanceof Error ? e.message : 'Falha ao enviar mensagem de voz.');
+    } finally {
+      setSending(false);
+    }
+  };
+
+  const voice = useVoiceComposer({
+    onDictatedTranscript: (text) => {
+      setDraft((prev) => (prev.trim() ? `${prev.trim()} ${text}` : text));
+    },
+    onVoiceMessageReady: handleVoiceSend,
+    onError: (msg) => setNotice(msg),
+  });
+
   const handleInvitePerson = async (target: PublicProfile) => {
     setNotice('');
     try {
@@ -1534,6 +1594,7 @@ const UnifiedConversationThread: React.FC<UnifiedThreadProps> = ({
                           {emoji}
                         </button>
                       ))}
+                      {isAgent && <SpeakMessageButton text={m.body} />}
                       <button
                         type="button"
                         onClick={() => {
@@ -1688,15 +1749,34 @@ const UnifiedConversationThread: React.FC<UnifiedThreadProps> = ({
               </select>
             </label>
 
-            <button
-              type="button"
-              onClick={() => setPrepOpen(true)}
-              className="min-h-[32px] px-2.5 rounded-lg bg-white dark:bg-[#2A3942] border border-[#DDE3E7] dark:border-[#34434B] text-xs font-medium text-[#111B21] dark:text-[#E9EDEF] inline-flex items-center gap-1.5"
-            >
-              <ClipboardList size={14} className="text-[#008069] dark:text-[#4DB69F]" />
-              <span className="hidden sm:inline">Preparar consulta</span>
-              <span className="sm:hidden">Consulta</span>
-            </button>
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={voice.toggleDictation}
+                disabled={sending || callingAgent || (voice.mode !== 'idle' && voice.mode !== 'dictating')}
+                aria-label={voice.mode === 'dictating' ? 'Concluir ditado por voz' : 'Ditar consulta por voz'}
+                title="Falar para escrever no campo de mensagem"
+                className={`min-h-[32px] px-2.5 rounded-lg border text-xs font-medium inline-flex items-center gap-1.5 transition-colors disabled:opacity-45 ${
+                  voice.mode === 'dictating'
+                    ? 'bg-red-50 dark:bg-red-950/40 border-red-300 dark:border-red-800 text-red-700 dark:text-red-200'
+                    : 'bg-white dark:bg-[#2A3942] border-[#DDE3E7] dark:border-[#34434B] text-[#111B21] dark:text-[#E9EDEF]'
+                }`}
+              >
+                <AudioLines size={14} className={voice.mode === 'dictating' ? 'text-red-600' : 'text-[#008069] dark:text-[#4DB69F]'} />
+                <span className="hidden sm:inline">{voice.mode === 'dictating' ? 'Parar ditado' : 'Falar consulta'}</span>
+                <span className="sm:hidden">{voice.mode === 'dictating' ? 'Parar' : 'Falar'}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setPrepOpen(true)}
+                className="min-h-[32px] px-2.5 rounded-lg bg-white dark:bg-[#2A3942] border border-[#DDE3E7] dark:border-[#34434B] text-xs font-medium text-[#111B21] dark:text-[#E9EDEF] inline-flex items-center gap-1.5"
+              >
+                <ClipboardList size={14} className="text-[#008069] dark:text-[#4DB69F]" />
+                <span className="hidden sm:inline">Preparar consulta</span>
+                <span className="sm:hidden">Consulta</span>
+              </button>
+            </div>
           </div>
 
           {emojiOpen && (
@@ -1714,16 +1794,25 @@ const UnifiedConversationThread: React.FC<UnifiedThreadProps> = ({
             </div>
           )}
 
+          <VoiceRecorderBar
+            mode={voice.mode}
+            durationSec={voice.durationSec}
+            livePreview={voice.livePreview}
+            onCancel={voice.cancelVoice}
+            onTranscribeToDraft={voice.stopAndTranscribeToDraft}
+            onSendVoice={voice.stopAndSendVoice}
+          />
+
           <div className="flex items-end gap-2">
             <label
-              title="Anexar imagem ou PDF"
+              title="Anexar imagem, áudio ou PDF"
               aria-label="Anexar arquivo"
               className="w-11 h-11 shrink-0 rounded-full bg-white dark:bg-[#2A3942] text-[#54656D] dark:text-[#AEBAC1] flex items-center justify-center cursor-pointer hover:opacity-80"
             >
               <Paperclip size={18} />
               <input
                 type="file"
-                accept="image/jpeg,image/png,image/webp,application/pdf"
+                accept="image/jpeg,image/png,image/webp,application/pdf,audio/webm,audio/ogg,audio/mp4,audio/wav,audio/mpeg"
                 onChange={(e) => void handleAttachment(e)}
                 className="sr-only"
               />
@@ -1748,18 +1837,31 @@ const UnifiedConversationThread: React.FC<UnifiedThreadProps> = ({
                 }
               }}
               rows={1}
-              placeholder="Digite uma mensagem"
+              placeholder="Digite ou grave uma mensagem por voz..."
               className="flex-1 min-w-0 resize-none max-h-28 min-h-[44px] rounded-2xl bg-white dark:bg-[#2A3942] px-4 py-2.5 text-sm text-[#111B21] dark:text-[#E9EDEF] outline-none placeholder:text-[#667781] dark:placeholder:text-[#8696A0]"
             />
 
-            <button
-              type="submit"
-              disabled={sending || callingAgent || (!draft.trim() && !attachmentUrl)}
-              className="w-11 h-11 shrink-0 rounded-full bg-[#00A884] hover:bg-[#008F72] text-white disabled:opacity-40 flex items-center justify-center transition-colors"
-              aria-label="Enviar"
-            >
-              <Send size={18} />
-            </button>
+            {draft.trim() || attachmentUrl ? (
+              <button
+                type="submit"
+                disabled={sending || callingAgent || voice.mode !== 'idle'}
+                className="w-11 h-11 shrink-0 rounded-full bg-[#00A884] hover:bg-[#008F72] text-white disabled:opacity-40 flex items-center justify-center transition-colors"
+                aria-label="Enviar"
+              >
+                <Send size={18} />
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={voice.startVoiceRecording}
+                disabled={sending || callingAgent || voice.mode !== 'idle'}
+                aria-label="Gravar mensagem de voz"
+                title="Gravar áudio e enviar por voz"
+                className="w-11 h-11 shrink-0 rounded-full bg-[#00A884] hover:bg-[#008F72] text-white disabled:opacity-40 flex items-center justify-center transition-colors"
+              >
+                <Mic size={19} />
+              </button>
+            )}
           </div>
         </form>
       </div>

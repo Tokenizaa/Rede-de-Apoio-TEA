@@ -359,6 +359,8 @@
         "modelUsed": { "type": "string", "maxLength": 120 },
         "fallbackUsed": { "type": "boolean" },
         "citations": { "type": "array", "description": "Up to 8 RAG citation titles." },
+        "attachmentUrl": { "type": "string", "maxLength": 500 },
+        "attachmentName": { "type": "string", "maxLength": 180 },
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["role", "content", "createdAt"]

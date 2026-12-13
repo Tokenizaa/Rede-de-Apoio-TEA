@@ -8,6 +8,7 @@ import { aiProviderService } from './services/nvidia/AIProviderService.ts';
 import { AIUnavailableError, ProviderRequestError } from './services/nvidia/types.ts';
 import { ragEngine } from './services/rag/RagEngine.ts';
 import { SPECIALIST_AGENTS } from './services/agents/specialistAgents.ts';
+import { SpeechTranscriptionUnavailableError, transcribeAudioBase64 } from './services/speech/transcribe.ts';
 import { resolveSafeUpload, saveValidatedBase64Upload } from './services/uploads.ts';
 
 dotenv.config();
@@ -292,6 +293,34 @@ export function createApp() {
       res.status(err instanceof AIUnavailableError ? 503 : 502).json({
         error: err instanceof Error ? err.message : 'Assistente temporariamente indisponível.',
         unavailable: true,
+      });
+    }
+  });
+
+  app.post('/api/ai/transcribe', requireAuth, aiLimiter, async (req: AuthRequest, res) => {
+    const { base64Data, mimeType, language } = req.body ?? {};
+    if (typeof base64Data !== 'string' || typeof mimeType !== 'string' || !base64Data.trim()) {
+      res.status(400).json({ error: 'Envie um áudio válido para transcrição.' });
+      return;
+    }
+
+    try {
+      const result = await transcribeAudioBase64({
+        base64Data,
+        mimeType,
+        language: typeof language === 'string' ? language : 'pt-BR',
+      });
+      res.json(result);
+    } catch (err: unknown) {
+      if (err instanceof SpeechTranscriptionUnavailableError) {
+        res.status(err.statusCode).json({
+          error: err.message,
+          unavailable: true,
+        });
+        return;
+      }
+      res.status(400).json({
+        error: err instanceof Error ? err.message : 'Não foi possível transcrever este áudio.',
       });
     }
   });

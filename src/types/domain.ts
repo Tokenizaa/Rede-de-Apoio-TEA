@@ -236,6 +236,8 @@ export interface AIMessage {
   fallbackUsed?: boolean;
   citations?: string[];
   specialistsUsed?: string[];
+  attachmentUrl?: string;
+  attachmentName?: string;
   createdAt?: unknown;
 }
 
