@@ -32,6 +32,14 @@ function isPermanentHttpStatus(status: number): boolean {
   return status === 400 || status === 401 || status === 403 || status === 422;
 }
 
+/**
+ * NVIDIA NIM can return HTTP 400 when its hosted function is unhealthy.
+ * This is an upstream availability failure, not a malformed request.
+ */
+function isDegradedNvidiaFunctionError(message: string): boolean {
+  return /DEGRADED\s+function cannot be invoked/i.test(message);
+}
+
 export class NvidiaNemotronProvider {
   private readonly fetchImpl: FetchLike;
 
@@ -49,7 +57,7 @@ export class NvidiaNemotronProvider {
       );
     }
 
-    const endpoint = `${options.baseUrl.replace(/\/+$/, '')}/chat/completions`;
+    const endpoint = options.baseUrl.replace(/\/+$/, '') + '/chat/completions';
     let lastError: ProviderRequestError | null = null;
 
     for (let attempt = 0; attempt <= options.maxRetries; attempt++) {
@@ -61,7 +69,7 @@ export class NvidiaNemotronProvider {
         const response = await this.fetchImpl(endpoint, {
           method: 'POST',
           headers: {
-            Authorization: `Bearer ${options.apiKey}`,
+            Authorization: 'Bearer ' + options.apiKey,
             'Content-Type': 'application/json',
           },
           body: JSON.stringify({
@@ -78,17 +86,26 @@ export class NvidiaNemotronProvider {
         const latencyMs = Date.now() - startedAt;
 
         if (!response.ok) {
-          let detail = `Erro HTTP ${response.status} ao consultar modelo ${options.model}`;
+          let detail = 'Erro HTTP ' + response.status + ' ao consultar modelo ' + options.model;
           try {
-            const errJson = (await response.json()) as { error?: { message?: string }; detail?: string; message?: string };
-            detail = errJson?.error?.message || errJson?.detail || errJson?.message || detail;
+            const errJson = (await response.json()) as {
+              error?: { message?: string };
+              detail?: string;
+              message?: string;
+              title?: string;
+            };
+            detail = errJson?.error?.message || errJson?.detail || errJson?.message || errJson?.title || detail;
           } catch {
             // ignore non-json error body
           }
 
-          const permanent = isPermanentHttpStatus(response.status);
+          const degraded = isDegradedNvidiaFunctionError(detail);
+          const permanent = isPermanentHttpStatus(response.status) && !degraded;
           const err = new ProviderRequestError(detail, response.status, permanent, options.model);
-          if (permanent || attempt >= options.maxRetries) {
+
+          // A degraded hosted function will not recover by repeating the same
+          // invocation. Return immediately so AIFallbackManager can try another model.
+          if (degraded || permanent || attempt >= options.maxRetries) {
             throw err;
           }
           lastError = err;
@@ -102,7 +119,7 @@ export class NvidiaNemotronProvider {
           const content = payload.choices?.[0]?.message?.content?.trim();
           if (!content) {
             throw new ProviderRequestError(
-              `Resposta vazia retornada pelo modelo ${options.model}.`,
+              'Resposta vazia retornada pelo modelo ' + options.model + '.',
               502,
               false,
               options.model,
@@ -120,13 +137,17 @@ export class NvidiaNemotronProvider {
       } catch (err: unknown) {
         clearTimeout(timeoutHandle);
         if (err instanceof ProviderRequestError) {
-          if (err.isPermanent || attempt >= options.maxRetries) {
+          if (
+            err.isPermanent
+            || isDegradedNvidiaFunctionError(err.message)
+            || attempt >= options.maxRetries
+          ) {
             throw err;
           }
           lastError = err;
         } else if (err instanceof Error && err.name === 'AbortError') {
           lastError = new ProviderRequestError(
-            `Tempo limite (${options.timeoutMs} ms) excedido para ${options.model}.`,
+            'Tempo limite (' + options.timeoutMs + ' ms) excedido para ' + options.model + '.',
             504,
             false,
             options.model,
@@ -149,7 +170,7 @@ export class NvidiaNemotronProvider {
 
     throw (
       lastError ??
-      new ProviderRequestError(`Falha inesperada ao consultar ${options.model}.`, 503, false, options.model)
+      new ProviderRequestError('Falha inesperada ao consultar ' + options.model + '.', 503, false, options.model)
     );
   }
 }
