@@ -284,7 +284,7 @@ export async function readStoredUploadFromStorage(
   fetcher: typeof fetch = fetch,
 ): Promise<{ meta: StoredUpload; buffer: Buffer } | null> {
   if (!/^[a-zA-Z0-9]+$/.test(id)) return null;
-  if (!/^Bearer\\s+\\S+$/i.test(authToken)) {
+  if (!/^Bearer\s+\S+$/i.test(authToken)) {
     throw new Error('Token Firebase ausente para carregar o anexo.');
   }
 
