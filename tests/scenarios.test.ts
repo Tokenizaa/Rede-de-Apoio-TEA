@@ -27,7 +27,7 @@ function makeJsonResponse(status: number, body: unknown): Response {
   });
 }
 
-test('CENÁRIO 1: Abertura vaga — Helena responde sozinha sem spam de especialistas e com regra anti-lista genérica', async () => {
+test('CENÁRIO 1: Abertura vaga — Stella responde sozinha sem spam de especialistas e com regra anti-lista genérica', async () => {
   const observedPrompts: string[] = [];
   const provider = new AIProviderService({
     apiKey: 'nvapi-test-key',
@@ -56,12 +56,13 @@ test('CENÁRIO 1: Abertura vaga — Helena responde sozinha sem spam de especial
   const assistant = new AIAssistantService(provider, new RagEngine());
   const reply = await assistant.collaborateInConversation({
     userMessage: 'Oi, preciso de ajuda.',
-    requestedAgentId: 'helena',
+    requestedAgentId: 'stella',
   });
 
   assert.equal(observedPrompts.length, 1);
   assert.equal(reply.agentTurns?.length, 1);
-  assert.equal(reply.agentTurns?.[0].agentId, 'helena');
+  assert.equal(reply.agentTurns?.[0].agentId, 'stella');
+  assert.equal(reply.agentTurns?.[0].agentName, 'Stella');
   assert.equal(reply.summonEvents?.length ?? 0, 0);
   assert.match(observedPrompts[0], /PROIBIDO responder com listas genéricas/i);
   assert.match(observedPrompts[0], /NÃO faça listagem genérica/i);
@@ -139,7 +140,7 @@ test('CENÁRIO 3: Reabertura de conversa salva preserva memória e higieniza dad
   assert.doesNotMatch(sanitized.mainGoal, /maria@teste\.com/);
   assert.doesNotMatch(sanitized.mainGoal, /123\.456\.789-01/);
   assert.doesNotMatch(sanitized.contextNotes[0] ?? '', /98888-7777/);
-  assert.deepEqual(sanitized.participatingAgentIds, ['helena', 'direitos-legislacao']);
+  assert.deepEqual(sanitized.participatingAgentIds, ['stella', 'direitos-legislacao']);
   assert.equal(sanitized.pendingSuggestedAgentId, 'educacao-inclusiva');
 
   const fsService = fs.readFileSync(path.resolve(process.cwd(), 'src/services/firestoreService.ts'), 'utf-8');
@@ -148,8 +149,12 @@ test('CENÁRIO 3: Reabertura de conversa salva preserva memória e higieniza dad
 });
 
 test('CENÁRIO 4: Convocação explícita (@Marina) e aceite de sugestão acionam especialista corretamente', async () => {
+  assert.deepEqual(detectSummonedAgentIds('Stella, chame a @Marina agora por favor.'), [
+    'stella',
+    'direitos-legislacao',
+  ]);
   assert.deepEqual(detectSummonedAgentIds('Helena, chame a @Marina agora por favor.'), [
-    'helena',
+    'stella',
     'direitos-legislacao',
   ]);
   assert.equal(detectSummonAcceptanceIntent('Sim, pode chamar'), true);
@@ -170,20 +175,20 @@ test('CENÁRIO 4: Convocação explícita (@Marina) e aceite de sugestão aciona
   const assistant = new AIAssistantService(provider, new RagEngine());
   const acceptedReply = await assistant.collaborateInConversation({
     userMessage: 'Sim, pode chamar',
-    requestedAgentId: 'helena',
+    requestedAgentId: 'stella',
     memorySummary: {
       mainGoal: 'Conseguir apoio escolar adequado',
       contextNotes: [],
       guidanceGiven: [],
       openQuestions: ['Quer que eu chame o Rafael?'],
       nextSteps: [],
-      participatingAgentIds: ['helena'],
+      participatingAgentIds: ['stella'],
       pendingSuggestedAgentId: 'educacao-inclusiva',
     },
   });
 
   assert.equal(acceptedReply.agentTurns?.length, 2);
-  assert.equal(acceptedReply.agentTurns?.[0].agentId, 'helena');
+  assert.equal(acceptedReply.agentTurns?.[0].agentId, 'stella');
   assert.equal(acceptedReply.agentTurns?.[1].agentId, 'educacao-inclusiva');
   assert.ok(
     acceptedReply.summonEvents?.some(
@@ -224,21 +229,21 @@ test('CENÁRIO 5: Especialista convidado recebe memória e fala da coordenadora 
 
   const assistant = new AIAssistantService(provider, new RagEngine());
   const reply = await assistant.collaborateInConversation({
-    userMessage: 'Helena, chame @Marina porque a escola recusou a matrícula.',
-    requestedAgentId: 'helena',
+    userMessage: 'Stella, chame @Marina porque a escola recusou a matrícula.',
+    requestedAgentId: 'stella',
     memorySummary: {
       mainGoal: 'Garantir matrícula escolar sem cobrança extra',
       contextNotes: ['Escola particular recusou vaga após saber do diagnóstico'],
       guidanceGiven: [],
       openQuestions: [],
       nextSteps: [],
-      participatingAgentIds: ['helena'],
+      participatingAgentIds: ['stella'],
     },
   });
 
   assert.ok((reply.agentTurns?.length ?? 0) >= 2);
   const marinaTurnIndex = reply.agentTurns!.findIndex((t) => t.agentId === 'direitos-legislacao');
-  assert.ok(marinaTurnIndex >= 1, 'Marina deve responder após Helena');
+  assert.ok(marinaTurnIndex >= 1, 'Marina deve responder após Stella');
   assert.match(systemPrompts[marinaTurnIndex], /MEMÓRIA CONTÍNUA DA CONVERSA/);
   assert.match(systemPrompts[marinaTurnIndex], /Escola particular recusou vaga/);
   assert.match(systemPrompts[marinaTurnIndex], /MENSAGENS JÁ PUBLICADAS PELOS COLEGAS NESTE TURNO/);
@@ -347,11 +352,11 @@ test('CENÁRIO 8: Opt-out explícito impede convocação de outros agentes e per
   const assistant = new AIAssistantService(provider, new RagEngine());
   const firstReply = await assistant.collaborateInConversation({
     userMessage: 'Não precisa chamar outro agente sobre a escola e a LBI, quero falar só com você.',
-    requestedAgentId: 'helena',
+    requestedAgentId: 'stella',
   });
 
   assert.equal(firstReply.agentTurns?.length, 1);
-  assert.equal(firstReply.agentTurns?.[0].agentId, 'helena');
+  assert.equal(firstReply.agentTurns?.[0].agentId, 'stella');
   assert.equal(firstReply.updatedMemorySummary?.autoSummonMuted, true);
   assert.ok(
     firstReply.summonEvents?.some((ev) => ev.status === 'skipped_opt_out'),
@@ -360,12 +365,12 @@ test('CENÁRIO 8: Opt-out explícito impede convocação de outros agentes e per
   // Na mensagem seguinte com autoSummonMuted=true, continua sem chamar especialistas automaticamente
   const secondReply = await assistant.collaborateInConversation({
     userMessage: 'E como funciona a reunião de PEI na escola com os direitos da LBI?',
-    requestedAgentId: 'helena',
+    requestedAgentId: 'stella',
     memorySummary: firstReply.updatedMemorySummary,
   });
 
   assert.equal(secondReply.agentTurns?.length, 1);
-  assert.equal(secondReply.agentTurns?.[0].agentId, 'helena');
+  assert.equal(secondReply.agentTurns?.[0].agentId, 'stella');
   assert.equal(secondReply.updatedMemorySummary?.autoSummonMuted, true);
 });
 
@@ -420,7 +425,7 @@ test('CENÁRIO 10: Falha parcial de especialista, limite anti-loop (máx 3 turno
       if (callCount === 1) {
         return makeJsonResponse(200, {
           model: payload.model,
-          choices: [{ message: { content: 'Helena: já acolhi sua dúvida inicial.' } }],
+          choices: [{ message: { content: 'Stella: já acolhi sua dúvida inicial.' } }],
           usage: { prompt_tokens: 10, completion_tokens: 10 },
         });
       }
@@ -430,12 +435,12 @@ test('CENÁRIO 10: Falha parcial de especialista, limite anti-loop (máx 3 turno
 
   const partialAssistant = new AIAssistantService(partialFailureProvider, new RagEngine());
   const partialReply = await partialAssistant.collaborateInConversation({
-    userMessage: 'Helena, chame @Marina agora para tirar dúvida da LBI.',
-    requestedAgentId: 'helena',
+    userMessage: 'Stella, chame @Marina agora para tirar dúvida da LBI.',
+    requestedAgentId: 'stella',
   });
 
   assert.equal(partialReply.agentTurns?.length, 1);
-  assert.equal(partialReply.agentTurns?.[0].agentId, 'helena');
+  assert.equal(partialReply.agentTurns?.[0].agentId, 'stella');
   assert.ok(
     partialReply.summonEvents?.some(
       (ev) => ev.agentId === 'direitos-legislacao' && ev.status === 'failed',
@@ -458,7 +463,7 @@ test('CENÁRIO 10: Falha parcial de especialista, limite anti-loop (máx 3 turno
   const capAssistant = new AIAssistantService(capProvider, new RagEngine());
   const cappedReply = await capAssistant.collaborateInConversation({
     userMessage: 'Quero ouvir @Marina, @Rafael, @Clara e @Miguel juntos agora.',
-    requestedAgentId: 'helena',
+    requestedAgentId: 'stella',
   });
 
   assert.equal(cappedReply.agentTurns?.length, 3);
@@ -477,7 +482,7 @@ test('CENÁRIO 10: Falha parcial de especialista, limite anti-loop (máx 3 turno
     () =>
       totalOutageAssistant.collaborateInConversation({
         userMessage: 'Preciso de ajuda com escola.',
-        requestedAgentId: 'helena',
+        requestedAgentId: 'stella',
       }),
     (err: unknown) => err instanceof Error && err.name === 'AIUnavailableError',
   );
@@ -506,7 +511,7 @@ test('CENÁRIO 10: Falha parcial de especialista, limite anti-loop (máx 3 turno
           Authorization: 'Bearer verified-user',
           'Content-Type': 'application/json',
         },
-        body: JSON.stringify({ message: 'Preciso de ajuda com escola.', agentId: 'helena' }),
+        body: JSON.stringify({ message: 'Preciso de ajuda com escola.', agentId: 'stella' }),
       });
       assert.ok(res.status === 401 || res.status === 503);
       const body = (await res.json()) as { unavailable?: boolean; error?: string };
@@ -604,4 +609,12 @@ test('CENÁRIO 12: Identidade visual dos 11 agentes e remoção de ícones gené
   assert.doesNotMatch(waThreadText, /<Bot\b/);
   assert.match(chatWorkspaceText, /<AgentAvatar\b/);
   assert.match(waThreadText, /<AgentAvatar\b/);
+
+  const metadata = JSON.parse(fs.readFileSync(path.resolve(process.cwd(), 'metadata.json'), 'utf-8')) as {
+    name?: string;
+  };
+  const indexHtml = fs.readFileSync(path.resolve(process.cwd(), 'index.html'), 'utf-8');
+  assert.equal(metadata.name, 'Stella');
+  assert.match(indexHtml, /<title>Stella\b/);
+  assert.equal(SPECIALIST_AGENT_CATALOG[0]?.name, 'Stella');
 });

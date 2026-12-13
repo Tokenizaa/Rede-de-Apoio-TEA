@@ -154,7 +154,7 @@ const INITIAL_VERIFIED_CORPUS: RagDocumentInput[] = [
     id: 'lib-lei-berenice-piana',
     title: 'Lei Berenice Piana (Lei nº 12.764/2012) e Direitos Fundamentais no TEA',
     category: 'Direitos e benefícios',
-    author: 'Equipe Editorial Rede TEA',
+    author: 'Equipe Editorial Stella',
     sourceName: 'Presidência da República — Lei nº 12.764/2012',
     sourceUrl: 'https://www.planalto.gov.br/ccivil_03/_ato2011-2014/2012/lei/l12764.htm',
     publishedAt: '2025-03-10',

@@ -173,7 +173,7 @@ test('CENÁRIO D: Isolamento de dados, autenticação obrigatória e proteção 
     const unauthGroupAgent = await fetch(`${baseUrl}/api/ai/group-chat`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ message: 'Ajude o grupo', agentId: 'helena' }),
+      body: JSON.stringify({ message: 'Ajude o grupo', agentId: 'stella' }),
     });
     assert.equal(unauthGroupAgent.status, 401);
 
@@ -386,7 +386,7 @@ test('RAG Engine: ingestDocument indexa novos artigos em PT-BR e torna o conteú
     id: 'lib-transporte-interestadual-passe-livre',
     title: 'Passe Livre Interestadual para Pessoas com TEA',
     category: 'Direitos e benefícios',
-    author: 'Equipe Rede TEA',
+    author: 'Equipe Stella',
     sourceName: 'Ministério dos Transportes — Lei nº 8.899/1994',
     publishedAt: '2026-02-01',
     body: 'O Passe Livre Federal garante gratuidade em viagens interestaduais de ônibus, trem ou barco para pessoas com deficiência, incluindo TEA, com renda familiar per capita dentro dos critérios legais.',
@@ -436,7 +436,7 @@ test('Identidade dos agentes: nomes únicos, personalidade, voz e documentação
     assert.ok(agent.role.length > 10);
     assert.match(agent.systemPrompt, /persona de IA fictícia/i);
   }
-  assert.equal(COORDINATOR_AGENT.name, 'Helena');
+  assert.equal(COORDINATOR_AGENT.name, 'Stella');
   assert.match(COORDINATOR_AGENT.systemPrompt, /coordena especialistas/i);
 
   const docs = [
@@ -457,7 +457,7 @@ test('Identidade dos agentes: nomes únicos, personalidade, voz e documentação
   }
 });
 
-test('Orquestração: especialistas leem contribuições dos colegas, conversam e Helena consolida', async () => {
+test('Orquestração: especialistas leem contribuições dos colegas, conversam e Stella consolida', async () => {
   const observedMessages: Array<Array<{ role: string; content: string }>> = [];
   const provider = new AIProviderService({
     apiKey: 'nvapi-test-key',
@@ -485,7 +485,7 @@ test('Orquestração: especialistas leem contribuições dos colegas, conversam 
   assert.equal(observedMessages.length, 7, 'três análises, duas respostas em sequência, direito de resposta e síntese');
   assert.ok(observedMessages.some((messages) => messages.some((message) => message.content.includes('CONVERSA ENTRE COLEGAS'))));
   assert.ok(observedMessages.some((messages) => messages.some((message) => message.content.includes('CONVERSA COMPLETA ENTRE ESPECIALISTAS'))));
-  assert.ok(observedMessages.some((messages) => messages.some((message) => message.content.includes('Você é Helena'))));
+  assert.ok(observedMessages.some((messages) => messages.some((message) => message.content.includes('Você é Stella'))));
 });
 
 test('Chat em grupo: invocação explícita preserva a identidade do especialista escolhido', async () => {
@@ -531,11 +531,11 @@ test('Chat em grupo: agente de proteção tem prioridade sobre agente solicitado
 
 test('Chat em grupo: regras restringem respostas de agentes a salas de grupo e IDs conhecidos', () => {
   const rules = fs.readFileSync(path.resolve(process.cwd(), 'firestore.rules'), 'utf-8');
-  assert.match(rules, /data\.agentId in \['helena', 'direitos-legislacao'/);
+  assert.match(rules, /data\.agentId in \['helena', 'direitos-legislacao'[\s\S]*'stella'\]/);
   assert.match(rules, /!\('agentId' in incoming\(\)\) \|\| get\([\s\S]*?\.data\.type == 'group'/);
 });
 
-test('Agentes especialistas: todos os 11 IDs (Helena, orientacao-geral e 10 especialistas) preservam identidade explícita', async () => {
+test('Agentes especialistas: todos os IDs (Stella, legado Helena, orientacao-geral e 10 especialistas) preservam identidade explícita', async () => {
   const provider = new AIProviderService({
     apiKey: 'nvapi-test-key',
     config: { maxRetries: 0 },
@@ -559,13 +559,13 @@ test('Agentes especialistas: todos os 11 IDs (Helena, orientacao-geral e 10 espe
     assert.equal(reply.respondingAgent.name, agent.name);
   }
 
-  for (const generalId of ['helena', 'orientacao-geral']) {
+  for (const generalId of ['stella', 'helena', 'orientacao-geral']) {
     const reply = await assistant.chat({
-      userMessage: 'Olá Helena, por onde começar?',
+      userMessage: 'Olá Stella, por onde começar?',
       requestedAgentId: generalId,
     });
-    assert.equal(reply.respondingAgent.id, 'helena');
-    assert.equal(reply.respondingAgent.name, 'Helena');
+    assert.equal(reply.respondingAgent.id, 'stella');
+    assert.equal(reply.respondingAgent.name, 'Stella');
   }
 });
 
@@ -598,8 +598,8 @@ test('Integridade Firestore, unificação do chat sem WebSocket/aba separada e a
 });
 
 test('Colaboração multiagente visível: detectSummonedAgentIds e turnos sequenciais na mesma conversa', async () => {
-  const summoned = detectSummonedAgentIds('Helena, pode chamar a @Marina e convidar o Rafael para opinar?');
-  assert.deepEqual(summoned, ['helena', 'direitos-legislacao', 'educacao-inclusiva']);
+  const summoned = detectSummonedAgentIds('Stella, pode chamar a @Marina e convidar o Rafael para opinar?');
+  assert.deepEqual(summoned, ['stella', 'direitos-legislacao', 'educacao-inclusiva']);
 
   const observedSystemPrompts: string[] = [];
   const provider = new AIProviderService({
@@ -612,13 +612,13 @@ test('Colaboração multiagente visível: detectSummonedAgentIds e turnos sequen
       };
       const sys = payload.messages[0]?.content ?? '';
       observedSystemPrompts.push(sys);
-      const isHelena = sys.includes('Você é Helena');
+      const isStella = sys.includes('Você é Stella');
       return makeJsonResponse(200, {
         model: payload.model,
         choices: [
           {
             message: {
-              content: isHelena
+              content: isStella
                 ? 'Acolho sua dúvida e convido a Marina (Direitos) para detalhar o amparo legal agora.'
                 : 'Pela Lei Berenice Piana e LBI, a pessoa autista tem direitos assegurados.',
             },
@@ -631,14 +631,14 @@ test('Colaboração multiagente visível: detectSummonedAgentIds e turnos sequen
 
   const assistant = new AIAssistantService(provider, new RagEngine());
   const reply = await assistant.collaborateInConversation({
-    userMessage: 'Helena, chame a @Marina para responder comigo nesta conversa.',
-    requestedAgentId: 'helena',
-    activeAgentIds: ['helena', 'direitos-legislacao'],
+    userMessage: 'Stella, chame a @Marina para responder comigo nesta conversa.',
+    requestedAgentId: 'stella',
+    activeAgentIds: ['stella', 'direitos-legislacao'],
   });
 
   assert.ok(Array.isArray(reply.agentTurns));
   assert.equal(reply.agentTurns?.length, 2);
-  assert.equal(reply.agentTurns?.[0].agentId, 'helena');
+  assert.equal(reply.agentTurns?.[0].agentId, 'stella');
   assert.equal(reply.agentTurns?.[1].agentId, 'direitos-legislacao');
   assert.equal(reply.agentTurns?.[1].agentName, 'Marina');
   assert.match(observedSystemPrompts[1], /MENSAGENS JÁ PUBLICADAS PELOS COLEGAS NESTE TURNO/);

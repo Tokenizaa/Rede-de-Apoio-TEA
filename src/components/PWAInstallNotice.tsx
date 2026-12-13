@@ -75,7 +75,7 @@ export const PWAInstallBanner: React.FC = () => {
           </div>
           <div className="min-w-0">
             <p className="text-xs sm:text-sm font-semibold text-[#14201C] dark:text-[#EDF2EF]">
-              Instale a Rede de Apoio TEA no seu celular ou computador
+              Instale a Stella no seu celular ou computador
             </p>
             <p className="text-xs text-[#4A5A54] dark:text-[#A3B5AE]">
               {isIOS
@@ -159,7 +159,7 @@ export const PWAInstructionsModal: React.FC<PWAInstructionsModalProps> = ({
         <div className="flex items-start justify-between gap-3">
           <div>
             <h3 id="pwa-install-title" className="text-lg font-semibold text-[#14201C] dark:text-[#EDF2EF]">
-              Como instalar a Rede de Apoio TEA (PWA)
+              Como instalar a Stella (PWA)
             </h3>
             <p className="text-xs text-[#4A5A54] dark:text-[#A3B5AE] mt-1">
               Use como aplicativo dedicado na tela inicial, com abertura rápida e suporte offline para conteúdos em cache.
@@ -235,7 +235,7 @@ export const PWAInstructionsModal: React.FC<PWAInstructionsModalProps> = ({
             </p>
             <ol className="list-decimal pl-5 space-y-1 leading-relaxed">
               <li>Clique em <strong>Instalar agora</strong> acima ou no ícone de instalação na barra de endereço.</li>
-              <li>Confirme para fixar a Rede de Apoio TEA como aplicativo independente.</li>
+              <li>Confirme para fixar a Stella como aplicativo independente.</li>
             </ol>
           </div>
         </div>

@@ -286,6 +286,7 @@ export class AIAssistantService {
 
     const isExplicitSpecialist = Boolean(
       params.requestedAgentId
+      && params.requestedAgentId !== 'stella'
       && params.requestedAgentId !== 'helena'
       && params.requestedAgentId !== 'orientacao-geral',
     );
@@ -373,7 +374,7 @@ export class AIAssistantService {
               content: `${first.agent.systemPrompt}\n\n${sharedContext}\n\nCONVERSA COMPLETA ENTRE ESPECIALISTAS:\n${buildDialogueContext(dialogue)}\n\nVocê iniciou esta discussão. Faça uma última revisão: responda a objeções ou perguntas dos colegas, corrija sua contribuição se necessário e registre apenas conclusões que ajudem a coordenadora. Não repita a resposta inicial nem revele raciocínio privado passo a passo.`,
             },
             ...safeHistory,
-            { role: 'user', content: `Pergunta original: ${minimizedQuestion}\n\nEntregue seu parecer final para a coordenadora Helena.` },
+            { role: 'user', content: `Pergunta original: ${minimizedQuestion}\n\nEntregue seu parecer final para a coordenadora Stella.` },
           ],
           taskKind: params.taskKind ?? 'general',
           temperature: 0.2,
@@ -387,11 +388,11 @@ export class AIAssistantService {
       }
     }
 
-    // Helena sempre consolida, inclusive quando só um especialista foi necessário.
+    // Stella sempre consolida, inclusive quando só um especialista foi necessário.
     const safetyOverride = successful.some((item) => item.agent.id === 'seguranca-protecao');
     let answer = successful[0].content;
     const finalPersonaPrompt = safetyOverride || isExplicitSpecialist
-      ? `${successful[0].agent.systemPrompt}\n\nVocê recebeu a discussão interna como parecerista responsável. Escreva diretamente para a família na sua própria voz, com orientação clara e didática. Não diga que é Helena.`
+      ? `${successful[0].agent.systemPrompt}\n\nVocê recebeu a discussão interna como parecerista responsável. Escreva diretamente para a família na sua própria voz, com orientação clara e didática. Não diga que é Stella.`
       : COORDINATOR_AGENT.systemPrompt;
     try {
       const coordinated = await this.aiService.generateCompletion({
@@ -418,7 +419,7 @@ export class AIAssistantService {
       ? { id: 'seguranca-protecao', name: 'Daniel' }
       : isExplicitSpecialist
         ? { id: successful[0].agent.id, name: successful[0].agent.name }
-        : { id: 'helena', name: 'Helena' };
+        : { id: 'stella', name: 'Stella' };
 
     const updatedMemorySummary = updateMemoryFromInteraction({
       previous: params.memorySummary,
@@ -536,7 +537,7 @@ export class AIAssistantService {
     if (safetyOverride) {
       pushTurnId('seguranca-protecao', 'Prioridade máxima de proteção e salvaguarda');
     } else if (userOptedOut) {
-      const stayWithId = requestedCanonical || 'helena';
+      const stayWithId = requestedCanonical || 'stella';
       pushTurnId(stayWithId);
       for (const candidate of routedAgents) {
         if (candidate.id !== 'orientacao-geral' && candidate.id !== stayWithId) {
@@ -555,7 +556,7 @@ export class AIAssistantService {
       }
 
       if (acceptedSuggestion && params.memorySummary?.pendingSuggestedAgentId) {
-        if (orderedTurnIds.length === 0) pushTurnId('helena');
+        if (orderedTurnIds.length === 0) pushTurnId('stella');
         pushTurnId(
           params.memorySummary.pendingSuggestedAgentId,
           'Usuário confirmou convite ao especialista sugerido',
@@ -568,24 +569,24 @@ export class AIAssistantService {
 
       const isCoordinatorMode =
         orderedTurnIds.length === 0
-        || requestedCanonical === 'helena'
+        || requestedCanonical === 'stella'
         || params.requestedAgentId === 'auto';
 
       const nonGeneralRouted = routedAgents.filter((a) => a.id !== 'orientacao-geral');
       const strongQuestionSignal = cleanQuestion.trim().length >= 28 && nonGeneralRouted.length > 0;
       const isCrossDomainForDirectSpecialist =
         Boolean(requestedCanonical)
-        && requestedCanonical !== 'helena'
+        && requestedCanonical !== 'stella'
         && nonGeneralRouted.length >= 2
         && nonGeneralRouted.some((a) => a.id !== requestedCanonical);
 
       if (isCoordinatorMode) {
         if (orderedTurnIds.length === 0) {
-          pushTurnId('helena');
+          pushTurnId('stella');
         }
         if (!nextAutoSummonMuted && (strongQuestionSignal || explicitlySummoned.length > 0)) {
           for (const routed of nonGeneralRouted) {
-            pushTurnId(routed.id, 'Encaminhamento técnico coordenado por Helena');
+            pushTurnId(routed.id, 'Encaminhamento técnico coordenado por Stella');
           }
         }
       } else if (
@@ -606,11 +607,11 @@ export class AIAssistantService {
     const isOngoingConversation =
       safeHistory.length >= 2 || Boolean(params.memorySummary?.mainGoal);
 
-    // Sugere opcionalmente um especialista para próxima mensagem se Helena respondeu sozinha a algo leve
+    // Sugere opcionalmente um especialista para próxima mensagem se Stella respondeu sozinha a algo leve
     let nextPendingSuggestedAgentId: string | undefined;
     if (
       selectedIds.length === 1
-      && selectedIds[0] === 'helena'
+      && selectedIds[0] === 'stella'
       && !nextAutoSummonMuted
       && !safetyOverride
     ) {
@@ -638,14 +639,14 @@ export class AIAssistantService {
       let roleInstructions = '';
       if (userOptedOut) {
         roleInstructions = `O usuário pediu expressamente para conversar apenas com você agora, sem chamar outros agentes. Respeite essa escolha de imediato, acolha e responda com profundidade e clareza na sua área (${specialty}), sem insistir em trazer colegas.`;
-      } else if (agentId === 'helena' && nextColleagues.length > 0) {
-        roleInstructions = `Você é Helena, coordenadora da Rede de Apoio TEA. Você está em uma conversa unificada onde pessoas e especialistas atuam juntos. Faça uma abertura acolhedora e objetiva (2 a 3 frases curtas) contextualizando o que já sabemos da família e convidando diretamente ${nextColleagues.join(' e ')} para contribuírem agora com passos práticos. Nunca diga que não consegue chamar colegas.`;
+      } else if (agentId === 'stella' && nextColleagues.length > 0) {
+        roleInstructions = `Você é Stella, coordenadora da plataforma Stella. Você está em uma conversa unificada onde pessoas e especialistas atuam juntos. Faça uma abertura acolhedora e objetiva (2 a 3 frases curtas) contextualizando o que já sabemos da família e convidando diretamente ${nextColleagues.join(' e ')} para contribuírem agora com passos práticos. Nunca diga que não consegue chamar colegas.`;
       } else if (nextColleagues.length > 0) {
         roleInstructions = `Você está respondendo diretamente às pessoas na conversa dentro da sua especialidade (${specialty}) e convidando ${nextColleagues.join(' e ')} para complementar com a perspectiva delas logo a seguir. Entregue ações práticas e evite repetir o que virá do colega.`;
       } else if (priorTurnsText) {
         roleInstructions = `Você foi chamado(a) para contribuir nesta conversa. Leia atentamente o que os colegas já disseram acima e a memória da conversa: NÃO repita o que já foi dito nem refaça perguntas já respondidas. Acrescente orientação prática, clara, verificável e próximos passos concretos da sua especialidade (${specialty}). Se faltar um dado essencial, faça no máximo UMA pergunta objetiva.`;
-      } else if (agentId === 'helena') {
-        roleInstructions = `Você é Helena, coordenadora da Rede de Apoio TEA. Responda de forma humana, direta e personalizada. NÃO faça listagem genérica das coisas que você sabe fazer. Se a dúvida inicial estiver ampla, acolha brevemente e faça UMA pergunta objetiva para definir a prioridade agora${
+      } else if (agentId === 'stella') {
+        roleInstructions = `Você é Stella, coordenadora da plataforma Stella. Responda de forma humana, direta e personalizada. NÃO faça listagem genérica das coisas que você sabe fazer. Se a dúvida inicial estiver ampla, acolha brevemente e faça UMA pergunta objetiva para definir a prioridade agora${
           nextPendingSuggestedAgentId
             ? ` (se fizer sentido, você pode perguntar se a pessoa gostaria de trazer ${getAgentByCanonicalId(nextPendingSuggestedAgentId).name} na próxima mensagem)`
             : ''
@@ -721,8 +722,8 @@ export class AIAssistantService {
       hasSufficientContext: ragResult.hasSufficientContext,
       specialistsUsed: turns.map((t) => `${t.agentName} — ${t.specialty}`),
       respondingAgent: {
-        id: primaryTurn?.agentId ?? 'helena',
-        name: primaryTurn?.agentName ?? 'Helena',
+        id: primaryTurn?.agentId ?? 'stella',
+        name: primaryTurn?.agentName ?? 'Stella',
       },
       agentTurns: turns,
       summonedAgentIds: turns.map((t) => t.agentId),

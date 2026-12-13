@@ -352,7 +352,7 @@ export async function seedInitialPlatformExamples(
       body: 'A Lei nº 12.764/2012 instituiu a Política Nacional de Proteção dos Direitos da Pessoa com Transtorno do Espectro Autista. A pessoa com TEA é considerada pessoa com deficiência para todos os efeitos legais. A lei assegura acesso a diagnóstico precoce, atendimento multiprofissional no SUS, inclusão escolar em ensino regular com direito a acompanhante especializado quando comprovada a necessidade e proíbe a recusa de matrícula.',
       category: 'Direitos e benefícios',
       contentType: 'guide',
-      author: 'Equipe Editorial Rede TEA',
+      author: 'Equipe Editorial Stella',
       sourceName: 'Presidência da República — Lei nº 12.764/2012',
       sourceUrl: 'https://www.planalto.gov.br/ccivil_03/_ato2011-2014/2012/lei/l12764.htm',
       publishedAt: '2025-03-10',
@@ -1171,7 +1171,7 @@ export async function promoteLegacyAIThreadToUnifiedConversation(params: {
       senderUid: params.myUid,
       senderName: params.myName,
       body: cleanBody,
-      ...(msg.role === 'assistant' ? { agentId: msg.agentId || params.agentIds[0] || 'helena' } : {}),
+      ...(msg.role === 'assistant' ? { agentId: msg.agentId || params.agentIds[0] || 'stella' } : {}),
     });
   }
   return convId;

@@ -122,7 +122,7 @@ export const AgentAvatar: React.FC<AgentAvatarProps> = ({
   className = '',
 }) => {
   const [imageFailed, setImageFailed] = useState(false);
-  const agent = findSpecialistAgent(agentId || 'helena') ?? findSpecialistAgent('helena');
+  const agent = findSpecialistAgent(agentId || 'stella') ?? findSpecialistAgent('stella');
   const dimClass = SIZE_CLASSES[size];
 
   if (!agent) {

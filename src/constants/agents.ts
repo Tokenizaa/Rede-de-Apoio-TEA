@@ -12,11 +12,11 @@ export interface ChatSpecialistAgent {
 
 export const SPECIALIST_AGENT_CATALOG: ChatSpecialistAgent[] = [
   {
-    id: 'helena',
-    name: 'Helena',
+    id: 'stella',
+    name: 'Stella',
     specialty: 'Orientação geral',
     avatarUrl: '/src/assets/images/agent_helena_1797047782758.jpg',
-    initials: 'HE',
+    initials: 'ST',
     accentBg: '#DCE8E2',
     accentFg: '#0E5B4B',
     description:
@@ -175,8 +175,8 @@ export const SPECIALIST_AGENT_CATALOG: ChatSpecialistAgent[] = [
 
 export function findSpecialistAgent(agentId?: string | null): ChatSpecialistAgent | null {
   if (!agentId) return null;
-  if (agentId === 'orientacao-geral') {
-    return SPECIALIST_AGENT_CATALOG.find((a) => a.id === 'helena') ?? null;
+  if (agentId === 'orientacao-geral' || agentId === 'helena' || agentId === 'stella') {
+    return SPECIALIST_AGENT_CATALOG.find((a) => a.id === 'stella') ?? null;
   }
   return SPECIALIST_AGENT_CATALOG.find((a) => a.id === agentId) ?? null;
 }
@@ -184,6 +184,9 @@ export function findSpecialistAgent(agentId?: string | null): ChatSpecialistAgen
 export function findSpecialistAgentByName(name?: string | null): ChatSpecialistAgent | null {
   if (!name) return null;
   const clean = name.trim().toLowerCase();
+  if (clean === 'helena') {
+    return SPECIALIST_AGENT_CATALOG.find((a) => a.id === 'stella') ?? null;
+  }
   return SPECIALIST_AGENT_CATALOG.find((a) => a.name.toLowerCase() === clean) ?? null;
 }
 
@@ -192,6 +195,13 @@ export function inferSpecialistIdFromTitle(title?: string | null): string {
   const normalized = title.trim().toLowerCase();
   if (normalized === 'assistente geral' || normalized === 'nova orientação') {
     return '';
+  }
+  if (
+    normalized.startsWith('helena —')
+    || normalized.startsWith('helena -')
+    || normalized === 'helena'
+  ) {
+    return 'stella';
   }
   for (const agent of SPECIALIST_AGENT_CATALOG) {
     if (

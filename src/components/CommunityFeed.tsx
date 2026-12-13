@@ -300,7 +300,7 @@ export const CommunityFeed: React.FC<CommunityFeedProps> = ({
   };
 
   const handleInternalShare = (post: CommunityPost) => {
-    const shareText = `Discussão na Rede de Apoio TEA: "${post.title}" — categoria ${post.category}`;
+    const shareText = `Discussão na Stella: "${post.title}" — categoria ${post.category}`;
     navigator.clipboard?.writeText(shareText).catch(() => undefined);
     setShareToast('Referência da conversa copiada para compartilhar.');
     setTimeout(() => setShareToast(null), 3000);

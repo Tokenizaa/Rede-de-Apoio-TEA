@@ -4,7 +4,7 @@
 - Conversas privadas continuam sendo entre pessoas.
 - Conversas de grupos de apoio podem incluir respostas de agentes sob demanda.
 - O membro escolhe um agente no seletor do compositor e envia uma mensagem; primeiro a mensagem humana aparece no grupo e, depois, a resposta do agente entra no mesmo histórico.
-- Helena é a opção geral. Também é possível chamar Marina, Rafael, Clara, Miguel, Beatriz, Joana, Lívia, André, Camila e Daniel.
+- Stella é a opção geral. Também é possível chamar Marina, Rafael, Clara, Miguel, Beatriz, Joana, Lívia, André, Camila e Daniel.
 - Daniel tem prioridade automática quando a mensagem apresenta sinais de violência, abuso ou risco, mesmo que outro agente tenha sido selecionado.
 - Mensagens comuns continuam apenas entre pessoas. Não há respostas automáticas em cada mensagem.
 - O endpoint recebe apenas o texto enviado explicitamente para o agente. O histórico do grupo, mensagens anteriores, anexos e dados de outros participantes não são enviados à IA.

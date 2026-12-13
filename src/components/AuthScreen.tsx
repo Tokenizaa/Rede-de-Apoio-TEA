@@ -154,7 +154,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
           <div className="relative h-64 sm:h-80 w-full bg-[#DCE6E1] dark:bg-[#192420]">
             <img
               src="/src/assets/images/hero_family_welcome_1796960602649.jpg"
-              alt="Famílias conversando em roda acolhedora na Rede de Apoio TEA"
+              alt="Famílias conversando em roda acolhedora na Stella"
               referrerPolicy="no-referrer"
               className="w-full h-full object-cover"
             />
@@ -163,7 +163,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                 Brasil · Comunidade para Famílias e Responsáveis TEA
               </p>
               <h1 className="text-2xl sm:text-4xl font-semibold text-white mt-1 leading-tight">
-                Rede de Apoio TEA
+                Stella
               </h1>
             </div>
           </div>

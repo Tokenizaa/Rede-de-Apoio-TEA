@@ -79,14 +79,14 @@ test('Transcrição de voz: usa gemini-3.5-transcribe, valida formato e falha de
     async (req) => {
       seenModel = req.model;
       seenMime = req.contents.parts[0]?.inlineData?.mimeType ?? '';
-      return { text: '  Helena, como solicito a CIPTEA para meu filho?  ' };
+      return { text: '  Stella, como solicito a CIPTEA para meu filho?  ' };
     },
   );
 
   assert.equal(seenModel, 'gemini-3.5-transcribe');
   assert.equal(seenMime, 'audio/webm');
   assert.equal(result.modelUsed, 'gemini-3.5-transcribe');
-  assert.equal(result.transcript, 'Helena, como solicito a CIPTEA para meu filho?');
+  assert.equal(result.transcript, 'Stella, como solicito a CIPTEA para meu filho?');
 
   await assert.rejects(() =>
     transcribeAudioBase64({

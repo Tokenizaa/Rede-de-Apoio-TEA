@@ -29,7 +29,7 @@ export function createApp() {
   const uploadLimiter = createRateLimiter({ windowMs: 60_000, maxRequests: 12, keyPrefix: 'upload' });
 
   app.get('/api/health', (_req, res) => {
-    res.json({ ok: true, service: 'rede-de-apoio-tea' });
+    res.json({ ok: true, service: 'stella' });
   });
 
   app.get('/api/auth/me', requireAuth, apiLimiter, (req: AuthRequest, res) => {
@@ -130,6 +130,7 @@ export function createApp() {
     const requestedAgentId = typeof agentId === 'string' && agentId.trim() ? agentId.trim() : undefined;
     const isKnownRequestedAgent = !requestedAgentId
       || requestedAgentId === 'auto'
+      || requestedAgentId === 'stella'
       || requestedAgentId === 'helena'
       || requestedAgentId === 'orientacao-geral'
       || SPECIALIST_AGENTS.some((agent) => agent.id === requestedAgentId);
@@ -141,7 +142,7 @@ export function createApp() {
     const safeActiveAgentIds = Array.isArray(activeAgentIds)
       ? activeAgentIds.filter((id): id is string =>
           typeof id === 'string'
-          && (id === 'helena' || id === 'orientacao-geral' || SPECIALIST_AGENTS.some((a) => a.id === id)))
+          && (id === 'stella' || id === 'helena' || id === 'orientacao-geral' || SPECIALIST_AGENTS.some((a) => a.id === id)))
       : undefined;
 
     try {
@@ -197,8 +198,9 @@ export function createApp() {
       return;
     }
 
-    const requestedAgentId = typeof agentId === 'string' && agentId.trim() ? agentId.trim() : 'helena';
+    const requestedAgentId = typeof agentId === 'string' && agentId.trim() ? agentId.trim() : 'stella';
     const isKnownAgent = requestedAgentId === 'auto'
+      || requestedAgentId === 'stella'
       || requestedAgentId === 'helena'
       || requestedAgentId === 'orientacao-geral'
       || SPECIALIST_AGENTS.some((agent) => agent.id === requestedAgentId);
@@ -210,7 +212,7 @@ export function createApp() {
     const safeActiveAgentIds = Array.isArray(activeAgentIds)
       ? activeAgentIds.filter((id): id is string =>
           typeof id === 'string'
-          && (id === 'helena' || id === 'orientacao-geral' || SPECIALIST_AGENTS.some((a) => a.id === id)))
+          && (id === 'stella' || id === 'helena' || id === 'orientacao-geral' || SPECIALIST_AGENTS.some((a) => a.id === id)))
       : undefined;
 
     const safeHistory = Array.isArray(history)

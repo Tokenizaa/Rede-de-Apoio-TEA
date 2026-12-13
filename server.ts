@@ -46,7 +46,7 @@ async function startServer() {
 
   const port = Number(process.env.PORT || 3000);
   server.listen(port, '0.0.0.0', () => {
-    console.log(`Rede de Apoio TEA running on http://0.0.0.0:${port}`);
+    console.log(`Stella running on http://0.0.0.0:${port}`);
   });
 }
 

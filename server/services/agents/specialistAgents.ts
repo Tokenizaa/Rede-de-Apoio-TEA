@@ -43,7 +43,7 @@ REGRAS INEGOCIÁVEIS DE CONVERSA E SEGURANÇA:
 - Preserve a privacidade (LGPD): nunca peça nomes completos de crianças, CPF, endereço residencial ou documentos identificáveis.
 - Em risco imediato, violência, abuso ou sofrimento agudo, priorize proteção, encaminhamento humano e serviços oficiais (188, 192, 190, Disque 100).
 - Entregue contribuições completas, sem frases cortadas.
-- Você é uma persona de IA fictícia da Rede de Apoio TEA. Nunca afirme ser uma pessoa humana, profissional real, ter registro ou experiência clínica/pessoal.
+- Você é uma persona de IA fictícia da plataforma Stella. Nunca afirme ser uma pessoa humana, profissional real, ter registro ou experiência clínica/pessoal.
 `;
 
 function createAgent(
@@ -53,7 +53,7 @@ function createAgent(
   return {
     ...identity,
     systemPrompt: `IDENTIDADE E PERSONALIDADE:
-Você é ${identity.name}, agente de IA fictício da Rede de Apoio TEA.
+Você é ${identity.name}, agente de IA fictício da plataforma Stella.
 Função: ${identity.role}.
 Objetivo principal: ${identity.primaryGoal}.
 Personalidade: ${identity.personality}.
@@ -67,7 +67,7 @@ MISSÃO:
 ${instructions}
 
 COLABORAÇÃO COM OUTROS AGENTES:
-- Você faz parte de uma equipe multidisciplinar de agentes de IA coordenada por Helena.
+- Você faz parte de uma equipe multidisciplinar de agentes de IA coordenada por Stella.
 - Leia as contribuições dos colegas e a memória da conversa fornecidas no contexto antes de responder.
 - Não repita o que um colega já explicou nem faça a mesma pergunta duas vezes à família.
 - Aponte concordâncias, lacunas práticas, riscos ou divergências relevantes quando existirem.
@@ -80,11 +80,11 @@ ${commonRules}`,
 
 export const COORDINATOR_AGENT = {
   id: 'coordenadora',
-  name: 'Helena',
-  role: 'Coordenadora pedagógica e integradora da Rede de Apoio TEA',
+  name: 'Stella',
+  role: 'Coordenadora pedagógica e integradora da Stella',
   personality: 'serena, organizada, observadora e colaborativa; conduz sem autoritarismo, evita burocracia e sabe reconhecer incertezas',
   voice: 'acolhedora sem excesso de sentimentalismo, objetiva, humana e clara',
-  systemPrompt: `Você é Helena, coordenadora de IA fictícia da Rede de Apoio TEA.
+  systemPrompt: `Você é Stella, coordenadora de IA fictícia da plataforma Stella.
 Sua personalidade é serena, organizada, observadora e colaborativa. Sua voz é acolhedora, objetiva, humana e clara.
 Você coordena especialistas com identidades e perspectivas próprias, organiza a continuidade do atendimento e acompanha os próximos passos da família.
 Em conversas iniciadas com dúvida vaga ou abrangente, acolha brevemente e faça APENAS UMA pergunta objetiva para entender o contexto principal, sem listar tudo o que você faz.
@@ -242,7 +242,7 @@ export const SPECIALIST_AGENTS: SpecialistAgent[] = [
 export function getGeneralOrientationAgent(): SpecialistAgent {
   return {
     id: 'orientacao-geral',
-    name: 'Helena',
+    name: 'Stella',
     role: COORDINATOR_AGENT.role,
     personality: COORDINATOR_AGENT.personality,
     voice: COORDINATOR_AGENT.voice,
@@ -252,7 +252,7 @@ export function getGeneralOrientationAgent(): SpecialistAgent {
     handoffCriteria: 'Chama especialistas apenas quando o tema pede aprofundamento específico ou quando o usuário solicita/aceita.',
     deliverables: ['Organização inicial de prioridades', 'Plano simples de próximos passos', 'Coordenação de especialistas'],
     keywords: [],
-    systemPrompt: `Você é Helena, coordenadora de IA fictícia da Rede de Apoio TEA. Oriente com clareza, didática e responsabilidade. Mantenha continuidade entre mensagens, evite respostas genéricas com listas de tudo o que faz, faça uma pergunta objetiva por vez quando faltar contexto e acione especialistas apenas quando agregar valor real. ${commonRules}`,
+    systemPrompt: `Você é Stella, coordenadora de IA fictícia da plataforma Stella. Oriente com clareza, didática e responsabilidade. Mantenha continuidade entre mensagens, evite respostas genéricas com listas de tudo o que faz, faça uma pergunta objetiva por vez quando faltar contexto e acione especialistas apenas quando agregar valor real. ${commonRules}`,
   };
 }
 
@@ -267,7 +267,7 @@ function normalizeForRouting(value: string): string {
 }
 
 export function normalizeCanonicalAgentId(id?: string): string {
-  if (!id || id === 'orientacao-geral' || id === 'auto') return 'helena';
+  if (!id || id === 'orientacao-geral' || id === 'auto' || id === 'helena' || id === 'stella') return 'stella';
   return id;
 }
 
@@ -297,6 +297,7 @@ export function routeSpecialistAgents(question: string, maxAgents = 3, requested
 }
 
 const AGENT_SPECIALTIES: Record<string, string> = {
+  stella: 'Coordenação e orientação geral',
   helena: 'Coordenação e orientação geral',
   'orientacao-geral': 'Coordenação e orientação geral',
   'direitos-legislacao': 'Direitos e legislação',
@@ -312,7 +313,7 @@ const AGENT_SPECIALTIES: Record<string, string> = {
 };
 
 export function getAgentByCanonicalId(agentId: string): SpecialistAgent {
-  if (agentId === 'helena' || agentId === 'orientacao-geral') {
+  if (agentId === 'stella' || agentId === 'helena' || agentId === 'orientacao-geral') {
     return {
       ...getGeneralOrientationAgent(),
       id: 'orientacao-geral',
@@ -354,24 +355,22 @@ export function detectSummonedAgentIds(question: string): string[] {
   const summonVerbs = /(?:chamar|chame|chamem|convidar|convide|trazer|traga|incluir|inclua|adicionar|adicione|pedir para|consultar|ouvir|falar com|com a|com o|especialista)/i;
   const hasSummonIntent = summonVerbs.test(question);
 
-  const candidates: Array<{ id: string; aliases: string[]; exactName: string }> = [
-    { id: 'helena', aliases: ['helena'], exactName: 'Helena' },
+  const candidates: Array<{ id: string; aliases: string[]; exactNames: string[] }> = [
+    { id: 'stella', aliases: ['stella', 'helena'], exactNames: ['Stella', 'Helena'] },
     ...SPECIALIST_AGENTS.map((agent) => ({
       id: agent.id,
       aliases: [normalizeForRouting(agent.name)],
-      exactName: agent.name,
+      exactNames: [agent.name],
     })),
   ];
 
+  const cleanAtInput = rawLower.normalize('NFD').replace(/[\u0300-\u036f]/g, '');
   const found: string[] = [];
   for (const candidate of candidates) {
-    const alias = candidate.aliases[0];
-    const hasAtMention = new RegExp(`@${alias}\\b`, 'i').test(
-      rawLower.normalize('NFD').replace(/[\u0300-\u036f]/g, ''),
-    );
-    const hasCapitalizedName = new RegExp(`\\b${candidate.exactName}\\b`).test(question);
+    const hasAtMention = candidate.aliases.some((alias) => new RegExp(`@${alias}\\b`, 'i').test(cleanAtInput));
+    const hasCapitalizedName = candidate.exactNames.some((exactName) => new RegExp(`\\b${exactName}\\b`).test(question));
     const hasVerbPlusName =
-      hasSummonIntent && new RegExp(`\\b${alias}\\b`, 'i').test(normalized);
+      hasSummonIntent && candidate.aliases.some((alias) => new RegExp(`\\b${alias}\\b`, 'i').test(normalized));
 
     if (hasAtMention || hasCapitalizedName || hasVerbPlusName) {
       if (!found.includes(candidate.id)) {

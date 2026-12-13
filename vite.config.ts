@@ -21,10 +21,10 @@ export default defineConfig(() => {
         ],
         manifest: {
           id: '/',
-          name: 'Rede de Apoio TEA',
-          short_name: 'Rede TEA',
+          name: 'Stella',
+          short_name: 'Stella',
           description:
-            'Comunidade segura, mensagens unificadas, grupos de apoio, biblioteca confiável e assistente com IA para famílias TEA.',
+            'Stella: comunidade segura, mensagens unificadas por texto e voz, grupos de apoio, biblioteca confiável e apoio inteligente para famílias TEA.',
           theme_color: '#1E6B5C',
           background_color: '#F6F8F7',
           display: 'standalone',

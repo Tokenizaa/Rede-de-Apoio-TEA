@@ -115,10 +115,10 @@ function detectExplicitAgentMention(text: string): boolean {
     .toLocaleLowerCase('pt-BR')
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '');
-  if (/@(helena|marina|rafael|clara|miguel|beatriz|joana|livia|andre|camila|daniel)\b/.test(normalized)) {
+  if (/@(stella|helena|marina|rafael|clara|miguel|beatriz|joana|livia|andre|camila|daniel)\b/.test(normalized)) {
     return true;
   }
-  return /\b(chamar|chame|convidar|convide|falar com|ouvir)\s+(a\s+|o\s+)?(helena|marina|rafael|clara|miguel|beatriz|joana|livia|andre|camila|daniel)\b/.test(
+  return /\b(chamar|chame|convidar|convide|falar com|ouvir)\s+(a\s+|o\s+)?(stella|helena|marina|rafael|clara|miguel|beatriz|joana|livia|andre|camila|daniel)\b/.test(
     normalized,
   );
 }
@@ -149,7 +149,7 @@ export const ChatWorkspace: React.FC<Props> = ({
   // Mixed conversation creation state
   const [mixedTitle, setMixedTitle] = useState('');
   const [mixedUserUids, setMixedUserUids] = useState<string[]>([]);
-  const [mixedAgentIds, setMixedAgentIds] = useState<string[]>(['helena']);
+  const [mixedAgentIds, setMixedAgentIds] = useState<string[]>(['stella']);
 
   useEffect(() => {
     const q = query(collection(db, 'ai_conversations'), where('ownerUid', '==', profile.uid), limit(50));
@@ -270,13 +270,14 @@ export const ChatWorkspace: React.FC<Props> = ({
     setCreating(true);
     setNotice('');
     try {
-      const canonicalAgentId = agentId || 'helena';
+      const canonicalAgentId = !agentId || agentId === 'helena' ? 'stella' : agentId;
       const existingUnified = conversations.find(
         (c) =>
           !c.groupId
           && c.participantUids.length === 1
           && c.participantUids[0] === profile.uid
-          && c.agentIds?.includes(canonicalAgentId),
+          && (c.agentIds?.includes(canonicalAgentId)
+            || (canonicalAgentId === 'stella' && c.agentIds?.includes('helena'))),
       );
       if (existingUnified) {
         setActive({ type: 'group', id: existingUnified.id, title: existingUnified.title });
@@ -286,7 +287,7 @@ export const ChatWorkspace: React.FC<Props> = ({
       }
 
       const agent = findSpecialistAgent(canonicalAgentId);
-      const title = agent ? buildSpecialistThreadTitle(agent.id) : 'Helena — Orientação geral';
+      const title = agent ? buildSpecialistThreadTitle(agent.id) : 'Stella — Orientação geral';
       const convId = await createUnifiedConversation({
         myUid: profile.uid,
         myName: profile.displayName,
@@ -294,7 +295,7 @@ export const ChatWorkspace: React.FC<Props> = ({
         agentIds: [canonicalAgentId],
         initialPreview: agent
           ? `${agent.name} entrou na conversa (${agent.specialty})`
-          : 'Conversa com Helena iniciada',
+          : 'Conversa com Stella iniciada',
       });
       setActive({ type: 'group', id: convId, title });
       setNewOpen(false);
@@ -379,7 +380,7 @@ export const ChatWorkspace: React.FC<Props> = ({
       setNewOpen(false);
       setMixedTitle('');
       setMixedUserUids([]);
-      setMixedAgentIds(['helena']);
+      setMixedAgentIds(['stella']);
     } catch (err) {
       setNotice(err instanceof Error ? err.message : 'Não foi possível criar a conversa compartilhada.');
     } finally {
@@ -501,8 +502,8 @@ export const ChatWorkspace: React.FC<Props> = ({
             const isAgentRoom = c.kind === 'ai' || (c.kind === 'human' && c.item.participantUids.length === 1 && Boolean(c.item.agentIds?.length));
             const primaryAgentId =
               c.kind === 'ai'
-                ? inferSpecialistIdFromTitle(c.title) || 'helena'
-                : c.item.agentIds?.[0] || 'helena';
+                ? inferSpecialistIdFromTitle(c.title) || 'stella'
+                : c.item.agentIds?.[0] || 'stella';
 
             return (
               <button
@@ -615,17 +616,17 @@ export const ChatWorkspace: React.FC<Props> = ({
               Central unificada de conversas
             </h3>
             <p className="text-sm text-[#54656D] dark:text-[#AEBAC1] mt-1.5 max-w-md leading-relaxed">
-              Selecione uma conversa ao lado ou comece um atendimento com Helena, um dos 10 especialistas, outro responsável ou uma sala compartilhada com pessoas e agentes juntos.
+              Selecione uma conversa ao lado ou comece um atendimento com Stella, um dos 10 especialistas, outro responsável ou uma sala compartilhada com pessoas e agentes juntos.
             </p>
             <div className="mt-5 flex flex-wrap items-center justify-center gap-2.5">
               <button
                 type="button"
-                onClick={() => void startAgentConversation('helena')}
+                onClick={() => void startAgentConversation('stella')}
                 disabled={creating}
                 className="min-h-[44px] px-4 py-2 rounded-xl bg-[#008069] hover:bg-[#006B58] text-white text-sm font-medium inline-flex items-center gap-2"
               >
                 <Sparkles size={16} />
-                Falar com Helena
+                Falar com Stella
               </button>
               <button
                 type="button"
@@ -1101,7 +1102,7 @@ const UnifiedConversationThread: React.FC<UnifiedThreadProps> = ({
         const nextAgents = Array.from(
           new Set([
             ...activeAgentIds,
-            requestedAgentId === 'auto' ? 'helena' : requestedAgentId,
+            requestedAgentId === 'auto' ? 'stella' : requestedAgentId,
           ]),
         );
         await updateConversationAgents({
@@ -1158,8 +1159,8 @@ const UnifiedConversationThread: React.FC<UnifiedThreadProps> = ({
         ? data.agentTurns
         : [
             {
-              agentId: data.respondingAgent?.id || (requestedAgentId === 'auto' ? 'helena' : requestedAgentId),
-              agentName: data.respondingAgent?.name || 'Helena',
+              agentId: data.respondingAgent?.id || (requestedAgentId === 'auto' ? 'stella' : requestedAgentId),
+              agentName: data.respondingAgent?.name || 'Stella',
               specialty: '',
               content: String(data.answer || 'Não foi possível gerar uma resposta completa.'),
             },
@@ -1167,7 +1168,7 @@ const UnifiedConversationThread: React.FC<UnifiedThreadProps> = ({
 
       for (let i = 0; i < turns.length; i += 1) {
         const turn = turns[i];
-        const canonicalId = turn.agentId === 'orientacao-geral' ? 'helena' : turn.agentId;
+        const canonicalId = turn.agentId === 'orientacao-geral' || turn.agentId === 'helena' ? 'stella' : turn.agentId;
         const bodyWithSources =
           i === turns.length - 1 && sourceLines.length > 0
             ? `${turn.content}\n\nFontes consultadas:\n${sourceLines.join('\n')}`
@@ -1185,7 +1186,7 @@ const UnifiedConversationThread: React.FC<UnifiedThreadProps> = ({
       const newlyJoined = Array.from(
         new Set([
           ...activeAgentIds,
-          ...turns.map((t) => (t.agentId === 'orientacao-geral' ? 'helena' : t.agentId)),
+          ...turns.map((t) => (t.agentId === 'orientacao-geral' || t.agentId === 'helena' ? 'stella' : t.agentId)),
         ]),
       );
       if (newlyJoined.some((id) => !activeAgentIds.includes(id))) {
@@ -1209,7 +1210,7 @@ const UnifiedConversationThread: React.FC<UnifiedThreadProps> = ({
       }
 
       if (data.updatedMemorySummary?.autoSummonMuted && selectedAgentMode === 'auto') {
-        setSelectedAgentMode(data.respondingAgent?.id || 'helena');
+        setSelectedAgentMode(data.respondingAgent?.id || 'stella');
       }
 
       const failedSummon = data.summonEvents?.find((ev) => ev.status === 'failed');
@@ -1418,7 +1419,10 @@ const UnifiedConversationThread: React.FC<UnifiedThreadProps> = ({
           senderUid: profile.uid,
           senderName: profile.displayName,
           body: data.answer,
-          agentId: data.respondingAgent?.id === 'orientacao-geral' ? 'helena' : data.respondingAgent?.id || 'helena',
+          agentId:
+            data.respondingAgent?.id === 'orientacao-geral' || data.respondingAgent?.id === 'helena'
+              ? 'stella'
+              : data.respondingAgent?.id || 'stella',
         });
       } else {
         setNotice(data.error || 'Não foi possível gerar o roteiro agora.');

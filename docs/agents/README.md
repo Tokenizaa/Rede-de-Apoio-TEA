@@ -1,10 +1,10 @@
-# Equipe de agentes — Rede de Apoio TEA
+# Equipe de agentes — Stella
 
-A Rede de Apoio TEA usa personas de IA especializadas, coordenadas por Helena. Os nomes e personalidades são identidades ficcionais de agentes de software, não pessoas reais nem profissionais humanos. A interface apresenta uma única experiência de orientação; a equipe trabalha internamente.
+A plataforma Stella usa personas de IA especializadas, coordenadas por Stella. Os nomes e personalidades são identidades ficcionais de agentes de software, não pessoas reais nem profissionais humanos. A interface apresenta uma única experiência de orientação; a equipe trabalha internamente.
 
 ## Coordenação
 
-- **Helena** — Coordenadora pedagógica e integradora. Recebe a pergunta, escolhe especialistas, conduz a troca entre eles e entrega uma resposta final única.
+- **Stella** — Coordenadora pedagógica e integradora. Recebe a pergunta, escolhe especialistas, conduz a troca entre eles e entrega uma resposta final única.
 
 ## Registro dos especialistas
 
@@ -23,11 +23,11 @@ A Rede de Apoio TEA usa personas de IA especializadas, coordenadas por Helena. O
 
 ## Protocolo de conversa entre agentes
 
-1. **Triagem:** Helena identifica as áreas relevantes por intenção e sinais de risco. O roteador seleciona até três especialistas; situações de segurança priorizam Daniel.
+1. **Triagem:** Stella identifica as áreas relevantes por intenção e sinais de risco. O roteador seleciona até três especialistas; situações de segurança priorizam Daniel.
 2. **Parecer inicial:** os especialistas selecionados analisam a mesma pergunta em paralelo, com o mesmo contexto público e as fontes recuperadas pelo RAG.
 3. **Discussão:** cada especialista seguinte lê as contribuições anteriores e pode concordar, corrigir, pedir esclarecimento ou apontar lacunas.
 4. **Direito de resposta:** o primeiro especialista revisita a conversa e responde a objeções pertinentes.
-5. **Síntese:** Helena consolida o resultado, remove redundâncias e preserva incertezas e divergências relevantes.
+5. **Síntese:** Stella consolida o resultado, remove redundâncias e preserva incertezas e divergências relevantes.
 6. **Resposta à família:** apenas a resposta consolidada é apresentada. Conversas internas e instruções dos agentes não são expostas.
 
 A troca é deliberativa e baseada em contribuições verificáveis. Não é uma cadeia de pensamento privada: os agentes compartilham conclusões, fundamentos, limites e perguntas objetivas, nunca raciocínio oculto passo a passo.

@@ -61,7 +61,7 @@ function timestamp(value: unknown): string {
 }
 
 function extractAgentHeader(modelUsed?: string, fallbackName?: string): { name: string; model?: string } {
-  if (!modelUsed) return { name: fallbackName || 'Helena · Orientação geral' };
+  if (!modelUsed) return { name: fallbackName || 'Stella · Orientação geral' };
   const parts = modelUsed.split(' · ').map((p) => p.trim()).filter(Boolean);
   if (parts.length >= 2) {
     return {
@@ -69,7 +69,7 @@ function extractAgentHeader(modelUsed?: string, fallbackName?: string): { name: 
       model: parts[parts.length - 1],
     };
   }
-  return { name: fallbackName || 'Helena', model: modelUsed };
+  return { name: fallbackName || 'Stella', model: modelUsed };
 }
 
 export const WhatsAppAIThread: React.FC<Props> = ({
@@ -121,7 +121,7 @@ export const WhatsAppAIThread: React.FC<Props> = ({
     endRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [messages.length, sending]);
 
-  const activeAgent = findSpecialistAgent(activeAgentId === 'auto' ? agentId || 'helena' : activeAgentId);
+  const activeAgent = findSpecialistAgent(activeAgentId === 'auto' ? agentId || 'stella' : activeAgentId);
 
   const filteredMessages = useMemo(() => {
     const q = searchTerm.trim().toLowerCase();
@@ -187,7 +187,7 @@ export const WhatsAppAIThread: React.FC<Props> = ({
               taskKind: 'general',
               collaborative: true,
               agentId: activeAgentId || 'auto',
-              activeAgentIds: activeAgentId && activeAgentId !== 'auto' ? [activeAgentId] : ['helena'],
+              activeAgentIds: activeAgentId && activeAgentId !== 'auto' ? [activeAgentId] : ['stella'],
               memorySummary: threadMemorySummary,
             }),
           });
@@ -249,7 +249,7 @@ export const WhatsAppAIThread: React.FC<Props> = ({
       }
 
       if (data.updatedMemorySummary?.autoSummonMuted && activeAgentId === 'auto') {
-        setActiveAgentId(data.respondingAgent?.id || 'helena');
+        setActiveAgentId(data.respondingAgent?.id || 'stella');
       }
 
       if (data.fallbackUsed) {
@@ -276,7 +276,7 @@ export const WhatsAppAIThread: React.FC<Props> = ({
     setInviting(true);
     setNotice('');
     try {
-      const seedAgent = activeAgentId && activeAgentId !== 'auto' ? activeAgentId : agentId || 'helena';
+      const seedAgent = activeAgentId && activeAgentId !== 'auto' ? activeAgentId : agentId || 'stella';
       const baseTitle = threadTitle || activeAgent?.name || 'Conversa de apoio';
       const newConvId = await promoteLegacyAIThreadToUnifiedConversation({
         myUid: profile.uid,
@@ -310,10 +310,10 @@ export const WhatsAppAIThread: React.FC<Props> = ({
         >
           <ArrowLeft size={20} />
         </button>
-        <AgentAvatar agentId={activeAgent?.id || 'helena'} size="md" />
+        <AgentAvatar agentId={activeAgent?.id || 'stella'} size="md" />
         <div className="min-w-0 flex-1">
           <p className="font-medium text-[15px] text-[#111B21] dark:text-[#E9EDEF] truncate">
-            {activeAgent ? activeAgent.name : threadTitle || 'Helena · Assistente de apoio'}
+            {activeAgent ? activeAgent.name : threadTitle || 'Stella · Assistente de apoio'}
           </p>
           <p className="text-[12px] text-[#667781] dark:text-[#AEBAC1] truncate">
             {activeAgent ? activeAgent.specialty : 'Coordenação multidisciplinar'} · histórico privado
@@ -426,7 +426,7 @@ export const WhatsAppAIThread: React.FC<Props> = ({
                 {!isUser && (
                   <div className="flex items-center justify-between gap-3 mb-1.5">
                     <div className="flex items-center gap-2 min-w-0">
-                      <AgentAvatar agentId={msgAgent?.id || 'helena'} size="xs" />
+                      <AgentAvatar agentId={msgAgent?.id || 'stella'} size="xs" />
                       <p className="text-[11px] font-semibold text-[#008069] dark:text-[#53BDEB] truncate">
                         {headerInfo.name}
                       </p>
@@ -611,10 +611,10 @@ export const WhatsAppAIThread: React.FC<Props> = ({
               </button>
             </div>
             <div className="flex items-center gap-2.5">
-              <AgentAvatar agentId={activeAgent?.id || 'helena'} size="md" />
+              <AgentAvatar agentId={activeAgent?.id || 'stella'} size="md" />
               <div className="min-w-0">
                 <p className="text-sm font-semibold text-[#111B21] dark:text-[#E9EDEF] truncate">
-                  {activeAgent?.name || 'Helena'}
+                  {activeAgent?.name || 'Stella'}
                 </p>
                 <p className="text-xs text-[#667781] dark:text-[#AEBAC1] truncate">
                   {activeAgent?.specialty || 'Orientação geral'}

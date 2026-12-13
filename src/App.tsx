@@ -337,7 +337,7 @@ export default function App() {
       <div className="min-h-screen flex items-center justify-center bg-[#F6F8F7] dark:bg-[#0D1311]">
         <div className="text-center space-y-3">
           <div className="w-8 h-8 rounded-full border-2 border-[#1E6B5C] border-t-transparent animate-spin mx-auto" />
-          <p className="text-sm text-[#4A5A54] dark:text-[#A3B5AE]">Carregando Rede de Apoio TEA...</p>
+          <p className="text-sm text-[#4A5A54] dark:text-[#A3B5AE]">Carregando Stella...</p>
         </div>
       </div>
     );
@@ -409,11 +409,11 @@ export default function App() {
         <div className="space-y-4 min-w-0">
           <div className="flex items-center gap-2.5 px-2 py-1">
             <span className="inline-flex items-center justify-center w-9 h-9 rounded-xl bg-[#008069] text-white font-display font-bold text-xs shrink-0">
-              TEA
+              ST
             </span>
             <div className="hidden xl:block min-w-0">
               <p className="text-sm font-semibold truncate text-[#111B21] dark:text-[#E9EDEF]">
-                Rede de Apoio TEA
+                Stella
               </p>
               <p className="text-[11px] text-[#667781] dark:text-[#8696A0] truncate">
                 Acolhimento e orientação
@@ -495,7 +495,7 @@ export default function App() {
         >
           <div className="flex items-center gap-2.5 min-w-0">
             <span className="lg:hidden inline-flex items-center justify-center w-8 h-8 rounded-lg bg-[#008069] text-white font-display font-bold text-xs shrink-0">
-              TEA
+              ST
             </span>
             <div className="min-w-0">
               <h1 className="text-sm sm:text-base font-semibold truncate text-[#14201C] dark:text-[#EDF2EF]">
@@ -726,7 +726,7 @@ export default function App() {
           >
             <div className="flex items-center justify-between">
               <h2 className="text-sm font-semibold text-[#14201C] dark:text-[#EDF2EF]">
-                Mais recursos da Rede de Apoio TEA
+                Mais recursos da Stella
               </h2>
               <button
                 type="button"
