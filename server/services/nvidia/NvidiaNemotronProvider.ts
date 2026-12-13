@@ -37,7 +37,7 @@ function isPermanentHttpStatus(status: number): boolean {
  * This is an upstream availability failure, not a malformed request.
  */
 function isDegradedNvidiaFunctionError(message: string): boolean {
-  return /DEGRADED\\s+function cannot be invoked/i.test(message);
+  return /DEGRADED\s+function cannot be invoked/i.test(message);
 }
 
 export class NvidiaNemotronProvider {
@@ -57,7 +57,7 @@ export class NvidiaNemotronProvider {
       );
     }
 
-    const endpoint = `${options.baseUrl.replace(/\\/+$/, '')}/chat/completions`;
+    const endpoint = options.baseUrl.replace(/\/+$/, '') + '/chat/completions';
     let lastError: ProviderRequestError | null = null;
 
     for (let attempt = 0; attempt <= options.maxRetries; attempt++) {
@@ -69,7 +69,7 @@ export class NvidiaNemotronProvider {
         const response = await this.fetchImpl(endpoint, {
           method: 'POST',
           headers: {
-            Authorization: `Bearer ${options.apiKey}`,
+            Authorization: 'Bearer ' + options.apiKey,
             'Content-Type': 'application/json',
           },
           body: JSON.stringify({
@@ -86,7 +86,7 @@ export class NvidiaNemotronProvider {
         const latencyMs = Date.now() - startedAt;
 
         if (!response.ok) {
-          let detail = `Erro HTTP ${response.status} ao consultar modelo ${options.model}`;
+          let detail = 'Erro HTTP ' + response.status + ' ao consultar modelo ' + options.model;
           try {
             const errJson = (await response.json()) as {
               error?: { message?: string };
@@ -119,7 +119,7 @@ export class NvidiaNemotronProvider {
           const content = payload.choices?.[0]?.message?.content?.trim();
           if (!content) {
             throw new ProviderRequestError(
-              `Resposta vazia retornada pelo modelo ${options.model}.`,
+              'Resposta vazia retornada pelo modelo ' + options.model + '.',
               502,
               false,
               options.model,
@@ -147,7 +147,7 @@ export class NvidiaNemotronProvider {
           lastError = err;
         } else if (err instanceof Error && err.name === 'AbortError') {
           lastError = new ProviderRequestError(
-            `Tempo limite (${options.timeoutMs} ms) excedido para ${options.model}.`,
+            'Tempo limite (' + options.timeoutMs + ' ms) excedido para ' + options.model + '.',
             504,
             false,
             options.model,
@@ -170,7 +170,7 @@ export class NvidiaNemotronProvider {
 
     throw (
       lastError ??
-      new ProviderRequestError(`Falha inesperada ao consultar ${options.model}.`, 503, false, options.model)
+      new ProviderRequestError('Falha inesperada ao consultar ' + options.model + '.', 503, false, options.model)
     );
   }
 }
