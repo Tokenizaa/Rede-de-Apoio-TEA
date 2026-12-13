@@ -66,6 +66,7 @@ export function createApp() {
         mimeType,
         originalName: fileName,
         uploadedByUid: req.user!.uid,
+        authToken: typeof req.headers.authorization === 'string' ? req.headers.authorization : '',
       };
       const saved = process.env.VERCEL
         ? await saveValidatedBase64UploadToStorage(uploadParams)
@@ -80,7 +81,7 @@ export function createApp() {
     const fileId = Array.isArray(req.params.fileId) ? req.params.fileId[0] : req.params.fileId;
     try {
       if (process.env.VERCEL) {
-        const stored = await readStoredUploadFromStorage(fileId);
+        const stored = await readStoredUploadFromStorage(fileId, typeof req.headers.authorization === 'string' ? req.headers.authorization : '');
         if (!stored) {
           res.status(404).json({ error: 'Arquivo não encontrado.' });
           return;
