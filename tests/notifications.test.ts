@@ -25,8 +25,8 @@ test('regras só permitem notificação de mensagem entre membros com mensagem p
   assert.match(section, /incoming\(\)\.recipientUid in get/);
   assert.match(section, /messages\/\$\(incoming\(\)\.messageId\)/);
   assert.match(section, /\.data\.senderUid == request\.auth\.uid/);
-  assert.match(section, /profiles_private\\/\\$\\(incoming\\(\\)\\.recipientUid\\)/);
-  assert.match(section, /\\.data\\.notifyMessages == true/);
+  assert.ok(section.includes('profiles_private/$(incoming().recipientUid)'));
+  assert.ok(section.includes('.data.notifyMessages == true'));
 });
 
 test('comentários notificam o autor do post e as regras validam o comentário real', () => {
@@ -40,7 +40,7 @@ test('comentários notificam o autor do post e as regras validam o comentário r
   assert.match(rules, /incoming\(\)\.type == 'comment'/);
   assert.match(rules, /comments\/\$\(incoming\(\)\.commentId\)/);
   assert.match(rules, /\.data\.authorUid == incoming\(\)\.recipientUid/);
-  assert.match(rules, /\\.data\\.notifyCommunity == true/);
+  assert.ok(rules.includes('.data.notifyCommunity == true'));
 });
 
 test('painel acompanha notificações recentes e abre a conversa correspondente', () => {
