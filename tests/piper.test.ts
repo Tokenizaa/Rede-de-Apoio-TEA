@@ -4,7 +4,7 @@ import http from 'node:http';
 import type { DecodedIdToken } from 'firebase-admin/auth';
 import { createApp } from '../server/app.ts';
 import { setTokenVerifierForTesting } from '../server/middleware/auth.ts';
-import { removeUploadArtifacts } from '../server/services/uploads.ts';
+import { readStoredUploadFromStorage, removeUploadArtifacts, saveValidatedBase64UploadToStorage } from '../server/services/uploads.ts';
 import { PIPER_VOICE_BY_AGENT, PiperTtsUnavailableError, synthesizeAgentSpeech } from '../server/services/speech/synthesize.ts';
 
 function wavBuffer(): Buffer {
@@ -124,4 +124,53 @@ test('API Piper: autentica, gera WAV e disponibiliza o anexo protegido para o ch
     if (previousKey === undefined) delete process.env.PIPER_TTS_API_KEY;
     else process.env.PIPER_TTS_API_KEY = previousKey;
   }
+});
+
+
+test('Firebase Storage REST: persiste e recupera anexos com o token do usuário, sem service account', async () => {
+  const previousBucket = process.env.FIREBASE_STORAGE_BUCKET;
+  process.env.FIREBASE_STORAGE_BUCKET = 'gen-lang-client-0965770254.firebasestorage.app';
+  const uploadCalls: Array<{ url: string; authorization: string; contentType: string; body: ArrayBuffer }> = [];
+  const saved = await saveValidatedBase64UploadToStorage(
+    {
+      base64Data: wavBuffer().toString('base64'),
+      mimeType: 'audio/wav',
+      originalName: 'voz-agente.wav',
+      uploadedByUid: 'storage-user',
+      authToken: 'Bearer firebase-user-token',
+    },
+    async (input, init) => {
+      uploadCalls.push({
+        url: String(input),
+        authorization: new Headers(init?.headers).get('Authorization') || '',
+        contentType: new Headers(init?.headers).get('Content-Type') || '',
+        body: init?.body as ArrayBuffer,
+      });
+      return new Response('{}', { status: 200, headers: { 'content-type': 'application/json' } });
+    },
+  );
+
+  assert.equal(uploadCalls.length, 2);
+  assert.ok(uploadCalls.every((call) => call.authorization === 'Bearer firebase-user-token'));
+  assert.ok(uploadCalls.some((call) => call.contentType === 'audio/wav'));
+  assert.ok(uploadCalls.some((call) => call.contentType === 'application/json'));
+  assert.ok(uploadCalls.every((call) => call.url.includes(encodeURIComponent(`chat-uploads/${saved.id}/`))));
+
+  const metadata = { ...saved, storagePath: `chat-uploads/${saved.id}/${saved.fileName}` };
+  let downloadCount = 0;
+  const restored = await readStoredUploadFromStorage(saved.id, 'Bearer firebase-user-token', async (input, init) => {
+    assert.equal(new Headers(init?.headers).get('Authorization'), 'Bearer firebase-user-token');
+    downloadCount += 1;
+    if (String(input).includes('metadata.json')) {
+      return Response.json(metadata);
+    }
+    return new Response(new Uint8Array(wavBuffer()), { status: 200, headers: { 'content-type': 'audio/wav' } });
+  });
+
+  assert.equal(downloadCount, 2);
+  assert.ok(restored);
+  assert.equal(restored.meta.originalName, 'voz-agente.wav');
+  assert.equal(restored.buffer.subarray(0, 4).toString('ascii'), 'RIFF');
+  if (previousBucket === undefined) delete process.env.FIREBASE_STORAGE_BUCKET;
+  else process.env.FIREBASE_STORAGE_BUCKET = previousBucket;
 });
