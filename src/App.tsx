@@ -553,6 +553,7 @@ export default function App() {
                     onClick={() => {
                       void markNotificationRead(n.id);
                       if (n.conversationId) handleOpenGroupChat(n.conversationId);
+                      else if (n.postId) handleSelectTab('community');
                       else setNotifDrawerOpen(false);
                     }}
                     className="w-full text-left py-2.5 text-xs space-y-0.5"
