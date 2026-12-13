@@ -233,7 +233,7 @@ function updateMemoryFromInteraction(params: {
 function stripAgentSpeakerPrefix(content: string): string {
   return content
     .trim()
-    .replace(/^(?:(?:\\*\\*)?(?:stella|helena|marina|rafael|clara|miguel|beatriz|joana|l[ií]via|andr[eé]|camila|daniel)(?:\\*\\*)?\\s*:\\s*)+/i, '')
+    .replace(/^(?:(?:stella|helena|marina|rafael|clara|miguel|beatriz|joana|l[ií]via|andr[eé]|camila|daniel)\s*:\s*)+/i, '')
     .trim();
 }
 
