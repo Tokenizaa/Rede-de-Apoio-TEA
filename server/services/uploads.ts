@@ -203,3 +203,113 @@ export function removeUploadArtifacts(id: string): void {
 export function clearUploadRegistryForTesting(): void {
   uploadRegistry.clear();
 }
+
+
+/**
+ * Firebase Storage REST adapter for Vercel. It forwards the already-verified
+ * Firebase ID token so Storage Rules authorize the upload/download without
+ * requiring a service-account private key in Vercel.
+ */
+const DEFAULT_FIREBASE_STORAGE_BUCKET = 'gen-lang-client-0965770254.firebasestorage.app';
+
+function firebaseStorageObjectUrl(bucket: string, objectPath: string, upload = false): string {
+  const base = `https://firebasestorage.googleapis.com/v0/b/${bucket}/o`;
+  return upload
+    ? `${base}?uploadType=media&name=${encodeURIComponent(objectPath)}`
+    : `${base}/${encodeURIComponent(objectPath)}?alt=media`;
+}
+
+async function uploadFirebaseStorageObject(
+  bucket: string,
+  objectPath: string,
+  body: Uint8Array,
+  mimeType: string,
+  authToken: string,
+  fetcher: typeof fetch,
+): Promise<void> {
+  if (!/^Bearer\s+\S+$/i.test(authToken)) {
+    throw new Error('Token Firebase ausente para armazenar o anexo.');
+  }
+  const response = await fetcher(firebaseStorageObjectUrl(bucket, objectPath, true), {
+    method: 'POST',
+    headers: {
+      Authorization: authToken,
+      'Content-Type': mimeType,
+    },
+    body: new Uint8Array(body).buffer as ArrayBuffer,
+  });
+  if (!response.ok) {
+    const detail = (await response.text()).slice(0, 240);
+    throw new Error(`Firebase Storage recusou o upload (HTTP ${response.status}). ${detail}`.trim());
+  }
+}
+
+export async function saveValidatedBase64UploadToStorage(params: {
+  base64Data: string;
+  mimeType: string;
+  originalName: string;
+  uploadedByUid: string;
+  authToken: string;
+}, fetcher: typeof fetch = fetch): Promise<StoredUpload> {
+  const localRecord = saveValidatedBase64Upload(params);
+  const local = resolveSafeUpload(localRecord.id);
+  if (!local) {
+    removeUploadArtifacts(localRecord.id);
+    throw new Error('Não foi possível preparar o arquivo para armazenamento.');
+  }
+
+  try {
+    const bucket = process.env.FIREBASE_STORAGE_BUCKET?.trim() || DEFAULT_FIREBASE_STORAGE_BUCKET;
+    const objectPath = `chat-uploads/${localRecord.id}/${localRecord.fileName}`;
+    const metadataPath = `chat-uploads/${localRecord.id}/metadata.json`;
+    const fileBytes = fs.readFileSync(local.filePath);
+    await uploadFirebaseStorageObject(bucket, objectPath, fileBytes, localRecord.mimeType, params.authToken, fetcher);
+    const metadata = Buffer.from(JSON.stringify({ ...localRecord, storagePath: objectPath }), 'utf-8');
+    await uploadFirebaseStorageObject(bucket, metadataPath, metadata, 'application/json', params.authToken, fetcher);
+    return localRecord;
+  } catch (error) {
+    throw new Error(
+      error instanceof Error
+        ? `Falha ao salvar o arquivo no Firebase Storage: ${error.message}`
+        : 'Falha ao salvar o arquivo no Firebase Storage.',
+    );
+  } finally {
+    removeUploadArtifacts(localRecord.id);
+  }
+}
+
+export async function readStoredUploadFromStorage(
+  id: string,
+  authToken: string,
+  fetcher: typeof fetch = fetch,
+): Promise<{ meta: StoredUpload; buffer: Buffer } | null> {
+  if (!/^[a-zA-Z0-9]+$/.test(id)) return null;
+  if (!/^Bearer\s+\S+$/i.test(authToken)) {
+    throw new Error('Token Firebase ausente para carregar o anexo.');
+  }
+
+  const bucket = process.env.FIREBASE_STORAGE_BUCKET?.trim() || DEFAULT_FIREBASE_STORAGE_BUCKET;
+  const metadataPath = `chat-uploads/${id}/metadata.json`;
+  const metadataResponse = await fetcher(firebaseStorageObjectUrl(bucket, metadataPath), {
+    headers: { Authorization: authToken },
+  });
+  if (metadataResponse.status === 404) return null;
+  if (!metadataResponse.ok) {
+    throw new Error(`Firebase Storage não conseguiu carregar os dados do anexo (HTTP ${metadataResponse.status}).`);
+  }
+
+  const parsed = await metadataResponse.json() as StoredUpload & { storagePath?: string };
+  if (!parsed.storagePath || !parsed.storagePath.startsWith(`chat-uploads/${id}/`)) return null;
+
+  const fileResponse = await fetcher(firebaseStorageObjectUrl(bucket, parsed.storagePath), {
+    headers: { Authorization: authToken },
+  });
+  if (fileResponse.status === 404) return null;
+  if (!fileResponse.ok) {
+    throw new Error(`Firebase Storage não conseguiu carregar o arquivo (HTTP ${fileResponse.status}).`);
+  }
+
+  const buffer = Buffer.from(await fileResponse.arrayBuffer());
+  const { storagePath: _storagePath, ...meta } = parsed;
+  return { meta, buffer };
+}

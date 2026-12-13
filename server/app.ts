@@ -9,7 +9,8 @@ import { AIUnavailableError, ProviderRequestError } from './services/nvidia/type
 import { ragEngine } from './services/rag/RagEngine.ts';
 import { SPECIALIST_AGENTS } from './services/agents/specialistAgents.ts';
 import { SpeechTranscriptionUnavailableError, transcribeAudioBase64 } from './services/speech/transcribe.ts';
-import { resolveSafeUpload, saveValidatedBase64Upload } from './services/uploads.ts';
+import { resolveSafeUpload, saveValidatedBase64Upload, saveValidatedBase64UploadToStorage, readStoredUploadFromStorage } from './services/uploads.ts';
+import { PiperTtsUnavailableError, synthesizeAgentSpeech } from './services/speech/synthesize.ts';
 
 dotenv.config();
 
@@ -53,35 +54,56 @@ export function createApp() {
   });
 
   // Protected Uploads (images & PDFs)
-  app.post('/api/uploads', requireAuth, uploadLimiter, (req: AuthRequest, res) => {
+  app.post('/api/uploads', requireAuth, uploadLimiter, async (req: AuthRequest, res) => {
     try {
       const { base64Data, mimeType, fileName } = req.body ?? {};
       if (typeof base64Data !== 'string' || typeof mimeType !== 'string' || typeof fileName !== 'string') {
         res.status(400).json({ error: 'Dados de arquivo inválidos.' });
         return;
       }
-      const saved = saveValidatedBase64Upload({
+      const uploadParams = {
         base64Data,
         mimeType,
         originalName: fileName,
         uploadedByUid: req.user!.uid,
-      });
+        authToken: typeof req.headers.authorization === 'string' ? req.headers.authorization : '',
+      };
+      const saved = process.env.VERCEL
+        ? await saveValidatedBase64UploadToStorage(uploadParams)
+        : saveValidatedBase64Upload(uploadParams);
       res.status(201).json(saved);
     } catch (err: unknown) {
-      res.status(400).json({ error: err instanceof Error ? err.message : 'Falha ao enviar arquivo.' });
+      res.status(process.env.VERCEL ? 503 : 400).json({ error: err instanceof Error ? err.message : 'Falha ao enviar arquivo.' });
     }
   });
 
-  app.get('/api/uploads/:fileId', requireAuth, apiLimiter, (req: AuthRequest, res) => {
+  app.get('/api/uploads/:fileId', requireAuth, apiLimiter, async (req: AuthRequest, res) => {
     const fileId = Array.isArray(req.params.fileId) ? req.params.fileId[0] : req.params.fileId;
-    const resolved = resolveSafeUpload(fileId);
-    if (!resolved) {
-      res.status(404).json({ error: 'Arquivo não encontrado.' });
-      return;
+    try {
+      if (process.env.VERCEL) {
+        const stored = await readStoredUploadFromStorage(fileId, typeof req.headers.authorization === 'string' ? req.headers.authorization : '');
+        if (!stored) {
+          res.status(404).json({ error: 'Arquivo não encontrado.' });
+          return;
+        }
+        res.setHeader('Content-Type', stored.meta.mimeType);
+        res.setHeader('Content-Length', stored.buffer.length);
+        res.setHeader('X-Content-Type-Options', 'nosniff');
+        res.setHeader('Cache-Control', 'private, max-age=3600');
+        res.send(stored.buffer);
+        return;
+      }
+      const resolved = resolveSafeUpload(fileId);
+      if (!resolved) {
+        res.status(404).json({ error: 'Arquivo não encontrado.' });
+        return;
+      }
+      res.setHeader('Content-Type', resolved.meta.mimeType);
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      res.sendFile(resolved.filePath);
+    } catch (error) {
+      res.status(503).json({ error: error instanceof Error ? error.message : 'Armazenamento de arquivos indisponível.' });
     }
-    res.setHeader('Content-Type', resolved.meta.mimeType);
-    res.setHeader('X-Content-Type-Options', 'nosniff');
-    res.sendFile(resolved.filePath);
   });
 
   // RAG Search & Ingestion
@@ -294,6 +316,44 @@ export function createApp() {
     } catch (err: unknown) {
       res.status(err instanceof AIUnavailableError ? 503 : 502).json({
         error: err instanceof Error ? err.message : 'Assistente temporariamente indisponível.',
+        unavailable: true,
+      });
+    }
+  });
+
+  app.post('/api/ai/speech', requireAuth, aiLimiter, async (req: AuthRequest, res) => {
+    const text = typeof req.body?.text === 'string' ? req.body.text : '';
+    const agentId = typeof req.body?.agentId === 'string' ? req.body.agentId : 'stella';
+    if (!text.trim()) {
+      res.status(400).json({ error: 'Texto obrigatório para gerar a mensagem de voz.' });
+      return;
+    }
+
+    try {
+      const synthesized = await synthesizeAgentSpeech({ text, agentId });
+      const fileName = `agente-${agentId.replace(/[^a-z0-9-]/gi, '-')}.wav`;
+      const uploadParams = {
+        base64Data: synthesized.audio.toString('base64'),
+        mimeType: 'audio/wav',
+        originalName: fileName,
+        uploadedByUid: req.user!.uid,
+        authToken: typeof req.headers.authorization === 'string' ? req.headers.authorization : '',
+      };
+      const saved = process.env.VERCEL
+        ? await saveValidatedBase64UploadToStorage(uploadParams)
+        : saveValidatedBase64Upload(uploadParams);
+      res.status(201).json({
+        url: saved.url,
+        originalName: saved.originalName,
+        voice: synthesized.voice,
+      });
+    } catch (error: unknown) {
+      if (error instanceof PiperTtsUnavailableError) {
+        res.status(error.statusCode).json({ error: error.message, unavailable: true });
+        return;
+      }
+      res.status(503).json({
+        error: error instanceof Error ? error.message : 'Não foi possível gerar a mensagem de voz.',
         unavailable: true,
       });
     }

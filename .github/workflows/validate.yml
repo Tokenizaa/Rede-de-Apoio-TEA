@@ -41,3 +41,26 @@ jobs:
         run: bun run test
       - name: Production build
         run: bun run build
+
+  piper-container:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.head_ref || github.ref }}
+      - name: Build Piper service image and download voice models
+        run: docker build -t rede-apoio-piper-test ./piper
+      - name: Verify health and generate a Brazilian Portuguese WAV
+        run: |
+          docker run -d --name rede-apoio-piper-test -p 5000:5000 -e PIPER_API_KEY=ci-test-secret rede-apoio-piper-test
+          for attempt in $(seq 1 40); do
+            if curl -fsS http://127.0.0.1:5000/health >/dev/null; then break; fi
+            sleep 3
+          done
+          curl -fsS -X POST http://127.0.0.1:5000/synthesize \
+            -H 'Authorization: Bearer ci-test-secret' \
+            -H 'Content-Type: application/json' \
+            -d '{"text":"Olá! Esta é uma mensagem de voz da Rede de Apoio TEA.","voice":"pt_BR-cadu-medium"}' \
+            -o /tmp/piper-test.wav
+          python3 -c "import wave; w=wave.open('/tmp/piper-test.wav', 'rb'); assert w.getnframes() > 0; assert w.getframerate() > 0; print('Piper WAV OK:', w.getnframes(), 'frames')"
