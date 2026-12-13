@@ -4,7 +4,7 @@ A plataforma Stella usa personas de IA especializadas, coordenadas por Stella. O
 
 ## Coordenação
 
-- **Stella** — Coordenadora pedagógica e integradora. Recebe a pergunta, escolhe especialistas, conduz a troca entre eles e entrega uma resposta final única.
+- **Stella** — Coordenadora e integradora. No modo automático, escolhe um único especialista principal quando o tema está claro; se a dúvida estiver ampla, responde ela mesma e faz uma pergunta objetiva. Não convoca a equipe inteira por padrão.
 
 ## Registro dos especialistas
 
