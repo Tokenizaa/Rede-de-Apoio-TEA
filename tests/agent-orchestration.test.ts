@@ -46,5 +46,5 @@ test('pergunta ampla sem especialidade identificável fica com Stella', async ()
   });
 
   assert.equal(reply.agentTurns?.length, 1);
-  assert.equal(reply.agentTurns?.[0]?.agentId, 'orientacao-geral');
+  assert.equal(reply.agentTurns?.[0]?.agentId, 'stella');
 });
