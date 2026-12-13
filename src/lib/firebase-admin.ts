@@ -51,6 +51,7 @@ function buildAdminOptions(): AppOptions {
         privateKey,
       }),
       projectId,
+      storageBucket: process.env.FIREBASE_STORAGE_BUCKET?.trim() || `${projectId}.firebasestorage.app`,
     };
   }
 
