@@ -337,6 +337,7 @@ export function createApp() {
         mimeType: 'audio/wav',
         originalName: fileName,
         uploadedByUid: req.user!.uid,
+        authToken: typeof req.headers.authorization === 'string' ? req.headers.authorization : '',
       };
       const saved = process.env.VERCEL
         ? await saveValidatedBase64UploadToStorage(uploadParams)
