@@ -653,6 +653,7 @@ export async function addPostComment(params: {
   currentCommentsCount: number;
 }): Promise<void> {
   try {
+    const postSnap = await getDoc(doc(db, 'posts', params.postId));
     const commentRef = doc(collection(db, 'posts', params.postId, 'comments'));
     await setDoc(
       commentRef,
@@ -670,6 +671,26 @@ export async function addPostComment(params: {
       commentsCount: params.currentCommentsCount + 1,
       updatedAt: serverTimestamp(),
     });
+    const postAuthorUid = postSnap.exists() ? String(postSnap.data().authorUid ?? '') : '';
+    if (postAuthorUid && postAuthorUid !== params.authorUid) {
+      try {
+        const notificationId = `comment_${commentRef.id.slice(0, 40)}_${postAuthorUid.slice(0, 60)}`;
+        await setDoc(doc(db, 'notifications', notificationId), {
+          recipientUid: postAuthorUid,
+          type: 'comment',
+          title: `Novo comentário de ${params.authorName}`,
+          body: params.body.trim().slice(0, 300),
+          read: false,
+          postId: params.postId,
+          commentId: commentRef.id,
+          senderUid: params.authorUid,
+          senderName: params.authorName.slice(0, 80),
+          createdAt: serverTimestamp(),
+        });
+      } catch (notificationError) {
+        console.warn('Comentário publicado, mas não foi possível criar a notificação:', notificationError);
+      }
+    }
   } catch (error) {
     handleFirestoreError(error, OperationType.CREATE, `posts/${params.postId}/comments`);
   }
@@ -1172,6 +1193,7 @@ export async function promoteLegacyAIThreadToUnifiedConversation(params: {
       senderName: params.myName,
       body: cleanBody,
       ...(msg.role === 'assistant' ? { agentId: msg.agentId || params.agentIds[0] || 'stella' } : {}),
+      notifyParticipants: false,
     });
   }
   return convId;
@@ -1187,6 +1209,7 @@ export async function sendChatMessage(params: {
   replyToPreview?: string;
   attachmentUrl?: string;
   attachmentName?: string;
+  notifyParticipants?: boolean;
 }): Promise<string> {
   try {
     const msgRef = doc(collection(db, 'conversations', params.conversationId, 'messages'));
@@ -1209,6 +1232,35 @@ export async function sendChatMessage(params: {
       lastMessagePreview: params.body.trim().slice(0, 180),
       lastMessageAt: serverTimestamp(),
     });
+
+    // Notifica os demais participantes sem bloquear o envio caso a notificação falhe.
+    try {
+      if (params.notifyParticipants === false) return msgRef.id;
+      const conversationSnap = await getDoc(doc(db, 'conversations', params.conversationId));
+      const participantUids = conversationSnap.exists()
+        ? (conversationSnap.data().participantUids as string[] | undefined) ?? []
+        : [];
+      await Promise.all(participantUids
+        .filter((uid) => uid && uid !== params.senderUid)
+        .map(async (recipientUid) => {
+          const notificationId = `msg_${msgRef.id.slice(0, 40)}_${recipientUid.slice(0, 60)}`;
+          await setDoc(doc(db, 'notifications', notificationId), cleanUndefined({
+            recipientUid,
+            type: 'message',
+            title: params.agentId ? 'Nova resposta de um agente' : `Nova mensagem de ${params.senderName}`,
+            body: params.body.trim().slice(0, 300) || 'Você recebeu um anexo.',
+            read: false,
+            conversationId: params.conversationId,
+            messageId: msgRef.id,
+            senderUid: params.senderUid,
+            senderName: params.senderName.slice(0, 80),
+            createdAt: serverTimestamp(),
+          }));
+        }));
+    } catch (notificationError) {
+      console.warn('Mensagem enviada, mas não foi possível criar a notificação:', notificationError);
+    }
+
     return msgRef.id;
   } catch (error) {
     handleFirestoreError(error, OperationType.CREATE, `conversations/${params.conversationId}/messages`);

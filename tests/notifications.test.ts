@@ -1,0 +1,57 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import test from 'node:test';
+
+const read = (file: string) => fs.readFileSync(path.resolve(process.cwd(), file), 'utf8');
+
+test('mensagens criam notificações para os demais participantes sem bloquear o envio', () => {
+  const service = read('src/services/firestoreService.ts');
+  const send = service.slice(service.indexOf('export async function sendChatMessage'), service.indexOf('export async function toggleMessageReaction'));
+  assert.match(send, /participantUids/);
+  assert.match(send, /uid !== params\.senderUid/);
+  assert.match(send, /type: 'message'/);
+  assert.match(send, /conversationId: params\.conversationId/);
+  assert.match(send, /messageId: msgRef\.id/);
+  assert.match(send, /notifyParticipants === false/);
+  assert.match(send, /catch \(notificationError\)/);
+});
+
+test('regras só permitem notificação de mensagem entre membros com mensagem persistida', () => {
+  const rules = read('firestore.rules');
+  const section = rules.slice(rules.indexOf('match /notifications/{notifId}'), rules.indexOf('match /ai_conversations/{convId}'));
+  assert.match(section, /incoming\(\)\.type == 'message'/);
+  assert.match(section, /incoming\(\)\.senderUid == request\.auth\.uid/);
+  assert.match(section, /incoming\(\)\.recipientUid in get/);
+  assert.match(section, /messages\/\$\(incoming\(\)\.messageId\)/);
+  assert.match(section, /\.data\.senderUid == request\.auth\.uid/);
+});
+
+test('comentários notificam o autor do post e as regras validam o comentário real', () => {
+  const service = read('src/services/firestoreService.ts');
+  const comment = service.slice(service.indexOf('export async function addPostComment'), service.indexOf('export async function listPostComments'));
+  assert.match(comment, /postAuthorUid !== params\.authorUid/);
+  assert.match(comment, /type: 'comment'/);
+  assert.match(comment, /postId: params\.postId/);
+  assert.match(comment, /commentId: commentRef\.id/);
+  const rules = read('firestore.rules');
+  assert.match(rules, /incoming\(\)\.type == 'comment'/);
+  assert.match(rules, /comments\/\$\(incoming\(\)\.commentId\)/);
+  assert.match(rules, /\.data\.authorUid == incoming\(\)\.recipientUid/);
+});
+
+test('painel acompanha notificações recentes e abre a conversa correspondente', () => {
+  const app = read('src/App.tsx');
+  assert.match(app, /where\('recipientUid', '==', uid\),\s*orderBy\('createdAt', 'desc'\),\s*limit\(50\)/);
+  assert.match(app, /if \(n\.conversationId\) handleOpenGroupChat\(n\.conversationId\)/);
+  assert.match(app, /else if \(n\.postId\) handleSelectTab\('community'\)/);
+});
+
+test('índice composto suporta notificações do usuário por data mais recente', () => {
+  const indexes = JSON.parse(read('firestore.indexes.json'));
+  assert.ok(indexes.indexes.some((index: { collectionGroup: string; fields: Array<{fieldPath: string; order?: string}> }) =>
+    index.collectionGroup === 'notifications'
+    && index.fields.some((field) => field.fieldPath === 'recipientUid' && field.order === 'ASCENDING')
+    && index.fields.some((field) => field.fieldPath === 'createdAt' && field.order === 'DESCENDING')
+  ));
+});

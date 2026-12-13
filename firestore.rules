@@ -313,12 +313,18 @@ service cloud.firestore {
 
     function isValidNotification(data) {
       return data.keys().hasAll(['recipientUid', 'type', 'title', 'body', 'read', 'createdAt'])
-        && data.keys().hasOnly(['recipientUid', 'type', 'title', 'body', 'read', 'createdAt'])
+        && data.keys().hasOnly(['recipientUid', 'type', 'title', 'body', 'read', 'conversationId', 'messageId', 'postId', 'commentId', 'senderUid', 'senderName', 'createdAt'])
         && isValidId(data.recipientUid)
         && data.type in ['message', 'comment', 'group', 'event', 'moderation']
         && data.title is string && data.title.size() >= 2 && data.title.size() <= 120
         && data.body is string && data.body.size() >= 2 && data.body.size() <= 300
         && data.read is bool
+        && (!('conversationId' in data) || isValidId(data.conversationId))
+        && (!('messageId' in data) || isValidId(data.messageId))
+        && (!('postId' in data) || isValidId(data.postId))
+        && (!('commentId' in data) || isValidId(data.commentId))
+        && (!('senderUid' in data) || isValidId(data.senderUid))
+        && (!('senderName' in data) || (data.senderName is string && data.senderName.size() <= 80))
         && data.createdAt is timestamp;
     }
 
@@ -692,7 +698,30 @@ service cloud.firestore {
       allow get: if isValidId(notifId) && isVerified() && existing().recipientUid == request.auth.uid;
       allow list: if isVerified() && resource.data.recipientUid == request.auth.uid;
       allow create: if isValidId(notifId) && isVerified() && isValidNotification(incoming())
-        && incoming().recipientUid == request.auth.uid && incoming().read == false && incoming().createdAt == request.time;
+        && incoming().read == false && incoming().createdAt == request.time
+        && (
+          incoming().recipientUid == request.auth.uid
+          || (
+            incoming().type == 'message'
+            && 'conversationId' in incoming() && 'messageId' in incoming()
+            && 'senderUid' in incoming() && incoming().senderUid == request.auth.uid
+            && exists(/databases/$(database)/documents/conversations/$(incoming().conversationId))
+            && request.auth.uid in get(/databases/$(database)/documents/conversations/$(incoming().conversationId)).data.participantUids
+            && incoming().recipientUid in get(/databases/$(database)/documents/conversations/$(incoming().conversationId)).data.participantUids
+            && incoming().recipientUid != request.auth.uid
+            && exists(/databases/$(database)/documents/conversations/$(incoming().conversationId)/messages/$(incoming().messageId))
+            && get(/databases/$(database)/documents/conversations/$(incoming().conversationId)/messages/$(incoming().messageId)).data.senderUid == request.auth.uid
+          )
+          || (
+            incoming().type == 'comment'
+            && 'postId' in incoming() && 'commentId' in incoming()
+            && 'senderUid' in incoming() && incoming().senderUid == request.auth.uid
+            && exists(/databases/$(database)/documents/posts/$(incoming().postId))
+            && get(/databases/$(database)/documents/posts/$(incoming().postId)).data.authorUid == incoming().recipientUid
+            && exists(/databases/$(database)/documents/posts/$(incoming().postId)/comments/$(incoming().commentId))
+            && get(/databases/$(database)/documents/posts/$(incoming().postId)/comments/$(incoming().commentId)).data.authorUid == request.auth.uid
+          )
+        );
       allow update: if isValidId(notifId) && isVerified() && existing().recipientUid == request.auth.uid
         && isValidNotification(incoming()) && incoming().recipientUid == existing().recipientUid && incoming().createdAt == existing().createdAt
         && incoming().diff(existing()).affectedKeys().hasOnly(['read']);

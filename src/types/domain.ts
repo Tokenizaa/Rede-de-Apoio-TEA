@@ -215,6 +215,12 @@ export interface NotificationItem {
   title: string;
   body: string;
   read: boolean;
+  conversationId?: string;
+  messageId?: string;
+  postId?: string;
+  commentId?: string;
+  senderUid?: string;
+  senderName?: string;
   createdAt?: unknown;
 }
 

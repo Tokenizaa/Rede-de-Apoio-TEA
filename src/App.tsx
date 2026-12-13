@@ -15,7 +15,7 @@ import {
   X,
 } from 'lucide-react';
 import { onAuthStateChanged, type User as FirebaseUser } from 'firebase/auth';
-import { collection, limit, onSnapshot, query, where } from 'firebase/firestore';
+import { collection, limit, onSnapshot, orderBy, query, where } from 'firebase/firestore';
 import { AdminPanelView } from './components/AdminPanelView';
 import { AuthScreen } from './components/AuthScreen';
 import { CommunityFeed } from './components/CommunityFeed';
@@ -299,7 +299,8 @@ export default function App() {
       query(
         collection(db, 'notifications'),
         where('recipientUid', '==', uid),
-        limit(25),
+        orderBy('createdAt', 'desc'),
+        limit(50),
       ),
       (snap) => {
         setNotifications(
@@ -549,7 +550,12 @@ export default function App() {
                   <button
                     key={n.id}
                     type="button"
-                    onClick={() => void markNotificationRead(n.id)}
+                    onClick={() => {
+                      void markNotificationRead(n.id);
+                      if (n.conversationId) handleOpenGroupChat(n.conversationId);
+                      else if (n.postId) handleSelectTab('community');
+                      else setNotifDrawerOpen(false);
+                    }}
                     className="w-full text-left py-2.5 text-xs space-y-0.5"
                   >
                     <p className={n.read ? 'font-medium text-[#6B7B74]' : 'font-semibold'}>
