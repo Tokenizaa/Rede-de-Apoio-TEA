@@ -230,6 +230,13 @@ function updateMemoryFromInteraction(params: {
   };
 }
 
+function stripAgentSpeakerPrefix(content: string): string {
+  return content
+    .trim()
+    .replace(/^(?:(?:\\*\\*)?(?:stella|helena|marina|rafael|clara|miguel|beatriz|joana|l[ií]via|andr[eé]|camila|daniel)(?:\\*\\*)?\\s*:\\s*)+/i, '')
+    .trim();
+}
+
 function buildDialogueContext(entries: AgentContribution[]): string {
   if (entries.length === 0) return 'A conversa entre especialistas ainda não começou.';
   return entries.map((entry, index) =>
@@ -487,7 +494,9 @@ export class AIAssistantService {
     const explicitlySummoned = detectSummonedAgentIds(cleanQuestion).map((id) =>
       normalizeCanonicalAgentId(id),
     );
-    const routedAgents = routeSpecialistAgents(cleanQuestion, 2);
+    // Roteamento automático escolhe um único especialista principal. Colaboração adicional
+    // só acontece quando a família menciona agentes explicitamente ou há interseção real.
+    const routedAgents = routeSpecialistAgents(cleanQuestion, 1);
     const safetyOverride = routedAgents.some((a) => a.id === 'seguranca-protecao');
     const requestedCanonical =
       params.requestedAgentId && params.requestedAgentId !== 'auto'
@@ -582,11 +591,20 @@ export class AIAssistantService {
 
       if (isCoordinatorMode) {
         if (orderedTurnIds.length === 0) {
-          pushTurnId('stella');
+          const automaticSelection = !requestedCanonical;
+          const primarySpecialist = nonGeneralRouted[0];
+          if (automaticSelection && primarySpecialist) {
+            pushTurnId(primarySpecialist.id, 'Especialista principal selecionado pelo assunto da pergunta');
+          } else {
+            pushTurnId('stella');
+          }
         }
-        if (!nextAutoSummonMuted && (strongQuestionSignal || explicitlySummoned.length > 0)) {
-          for (const routed of nonGeneralRouted) {
-            pushTurnId(routed.id, 'Encaminhamento técnico coordenado por Stella');
+        // Não transforme o modo automático em uma rodada de respostas paralelas.
+        // O primeiro especialista já selecionado é o responsável pela resposta.
+        // Outros agentes só entram quando forem chamados explicitamente.
+        if (!nextAutoSummonMuted && explicitlySummoned.length > 0) {
+          for (const routed of explicitlySummoned.map((id) => getAgentByCanonicalId(id))) {
+            pushTurnId(routed.id, 'Convite explícito da família');
           }
         }
       } else if (
@@ -684,7 +702,7 @@ export class AIAssistantService {
           agentId,
           agentName: agent.name,
           specialty,
-          content: completion.content.trim(),
+          content: stripAgentSpeakerPrefix(completion.content),
         });
       } catch (err) {
         if (turns.length === 0) {
