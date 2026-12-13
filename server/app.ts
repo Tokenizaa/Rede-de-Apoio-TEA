@@ -72,7 +72,7 @@ export function createApp() {
         : saveValidatedBase64Upload(uploadParams);
       res.status(201).json(saved);
     } catch (err: unknown) {
-      res.status(400).json({ error: err instanceof Error ? err.message : 'Falha ao enviar arquivo.' });
+      res.status(process.env.VERCEL ? 503 : 400).json({ error: err instanceof Error ? err.message : 'Falha ao enviar arquivo.' });
     }
   });
 
