@@ -34,7 +34,6 @@ function buildAdminOptions(): AppOptions {
       return {
         credential: cert(parsed),
         projectId: parsed.projectId || projectId,
-        storageBucket: process.env.FIREBASE_STORAGE_BUCKET?.trim() || `${parsed.projectId || projectId}.firebasestorage.app`,
       };
     } catch (err) {
       console.warn('FIREBASE_SERVICE_ACCOUNT_JSON inválido; usando projectId padrão:', err instanceof Error ? err.message : err);
@@ -51,16 +50,12 @@ function buildAdminOptions(): AppOptions {
         privateKey,
       }),
       projectId,
-      storageBucket: process.env.FIREBASE_STORAGE_BUCKET?.trim() || `${projectId}.firebasestorage.app`,
     };
   }
 
-  return {
-    projectId,
-    storageBucket: process.env.FIREBASE_STORAGE_BUCKET?.trim() || `${projectId}.firebasestorage.app`,
-  };
+  return { projectId };
 }
 
-export const adminApp = getApps().length ? getApp() : initializeApp(buildAdminOptions());
+const adminApp = getApps().length ? getApp() : initializeApp(buildAdminOptions());
 
 export const adminAuth = getAuth(adminApp);
