@@ -32,6 +32,14 @@ function isPermanentHttpStatus(status: number): boolean {
   return status === 400 || status === 401 || status === 403 || status === 422;
 }
 
+/**
+ * NVIDIA NIM can return HTTP 400 when its hosted function is unhealthy.
+ * This is an upstream availability failure, not a malformed request.
+ */
+function isDegradedNvidiaFunctionError(message: string): boolean {
+  return /DEGRADED\\s+function cannot be invoked/i.test(message);
+}
+
 export class NvidiaNemotronProvider {
   private readonly fetchImpl: FetchLike;
 
@@ -49,7 +57,7 @@ export class NvidiaNemotronProvider {
       );
     }
 
-    const endpoint = `${options.baseUrl.replace(/\/+$/, '')}/chat/completions`;
+    const endpoint = `${options.baseUrl.replace(/\\/+$/, '')}/chat/completions`;
     let lastError: ProviderRequestError | null = null;
 
     for (let attempt = 0; attempt <= options.maxRetries; attempt++) {
@@ -80,15 +88,24 @@ export class NvidiaNemotronProvider {
         if (!response.ok) {
           let detail = `Erro HTTP ${response.status} ao consultar modelo ${options.model}`;
           try {
-            const errJson = (await response.json()) as { error?: { message?: string }; detail?: string; message?: string };
-            detail = errJson?.error?.message || errJson?.detail || errJson?.message || detail;
+            const errJson = (await response.json()) as {
+              error?: { message?: string };
+              detail?: string;
+              message?: string;
+              title?: string;
+            };
+            detail = errJson?.error?.message || errJson?.detail || errJson?.message || errJson?.title || detail;
           } catch {
             // ignore non-json error body
           }
 
-          const permanent = isPermanentHttpStatus(response.status);
+          const degraded = isDegradedNvidiaFunctionError(detail);
+          const permanent = isPermanentHttpStatus(response.status) && !degraded;
           const err = new ProviderRequestError(detail, response.status, permanent, options.model);
-          if (permanent || attempt >= options.maxRetries) {
+
+          // A degraded hosted function will not recover by repeating the same
+          // invocation. Return immediately so AIFallbackManager can try another model.
+          if (degraded || permanent || attempt >= options.maxRetries) {
             throw err;
           }
           lastError = err;
@@ -120,7 +137,11 @@ export class NvidiaNemotronProvider {
       } catch (err: unknown) {
         clearTimeout(timeoutHandle);
         if (err instanceof ProviderRequestError) {
-          if (err.isPermanent || attempt >= options.maxRetries) {
+          if (
+            err.isPermanent
+            || isDegradedNvidiaFunctionError(err.message)
+            || attempt >= options.maxRetries
+          ) {
             throw err;
           }
           lastError = err;
