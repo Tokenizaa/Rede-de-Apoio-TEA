@@ -44,8 +44,13 @@ Depois de publicar este Dockerfile em um serviço de containers com HTTPS, confi
 
 - `PIPER_TTS_URL`: URL HTTPS do serviço, sem barra final.
 - `PIPER_TTS_API_KEY`: o mesmo segredo configurado como `PIPER_API_KEY` no serviço Piper.
-- `FIREBASE_STORAGE_BUCKET`: `gen-lang-client-0965770254.firebasestorage.app`.
-- `FIREBASE_SERVICE_ACCOUNT_JSON` (ou `FIREBASE_CLIENT_EMAIL` + `FIREBASE_PRIVATE_KEY`): credencial de serviço com permissão de gravação/leitura no Firebase Storage.
+- `FIREBASE_STORAGE_BUCKET` (opcional): `gen-lang-client-0965770254.firebasestorage.app`.
+
+A aplicação encaminha o token Firebase do usuário autenticado à API REST do Storage; não é necessário cadastrar uma chave privada de conta de serviço na Vercel. Publique as regras do arquivo `storage.rules` no projeto Firebase antes de testar uploads:
+
+```bash
+firebase deploy --only storage --project gen-lang-client-0965770254
+```
 
 Não exponha o Piper sem autenticação. Use HTTPS e uma chave longa e exclusiva. O endpoint de síntese aceita somente os nomes de voz permitidos e até 2.400 caracteres por solicitação.
 
