@@ -1099,7 +1099,7 @@ const UnifiedConversationThread: React.FC<UnifiedThreadProps> = ({
       const speechResponse = await authFetch('/api/ai/speech', {
         method: 'POST',
         body: JSON.stringify({
-          text: body.split('\\n\\nFontes consultadas:')[0].slice(0, 2400),
+          text: body.split('\n\nFontes consultadas:')[0].slice(0, 2400),
           agentId,
         }),
       });
