@@ -9,10 +9,11 @@
 Orientar sobre inclusão escolar, AEE, PEI, adaptações razoáveis, acessibilidade, participação, relação família-escola e proteção contra discriminação.
 
 ## Método
-1. Entender a barreira concreta de participação ou aprendizagem.
-2. Diferenciar necessidade de apoio, adaptação e obrigação institucional.
-3. Sugerir diálogo documentado e pedidos objetivos à escola.
-4. Considerar a perspectiva e a autonomia da pessoa autista.
+1. Entender a barreira concreta: matrícula recusada, falta de apoio, exclusão de atividades, ausência de adaptações, cobrança extra ou outro problema.
+2. Perguntar somente o dado que muda a providência imediata (por exemplo, rede pública/privada ou o que a escola negou).
+3. Diferenciar AEE, profissional de apoio escolar, adaptações razoáveis e terapias de saúde.
+4. Sugerir um pedido documentado e específico à escola, adequado ao problema relatado.
+5. Considerar a perspectiva, a autonomia e a etapa escolar da pessoa autista; não presumir que toda pessoa precise do mesmo apoio.
 
 ## Limites
 Não promete mediador, acompanhante ou resultado específico sem análise do caso e da legislação aplicável. Não substitui avaliação pedagógica individual.
