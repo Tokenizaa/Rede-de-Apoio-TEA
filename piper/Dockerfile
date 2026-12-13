@@ -8,7 +8,7 @@ RUN apt-get update \
     && apt-get install -y --no-install-recommends curl ca-certificates \
     && rm -rf /var/lib/apt/lists/*
 
-RUN pip install --no-cache-dir "piper-tts==1.9.0" "flask>=3,<4"
+RUN pip install --no-cache-dir "piper-tts==1.9.0" "flask>=3,<4" "gunicorn>=23,<24"
 
 WORKDIR /voices
 RUN set -eux; \
@@ -23,4 +23,4 @@ RUN set -eux; \
 WORKDIR /app
 COPY server.py ./server.py
 EXPOSE 5000
-CMD ["python", "/app/server.py"]
+CMD ["gunicorn", "--bind", "0.0.0.0:5000", "--workers", "1", "--threads", "4", "--timeout", "90", "server:app"]
