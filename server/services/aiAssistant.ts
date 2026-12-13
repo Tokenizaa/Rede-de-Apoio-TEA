@@ -494,9 +494,9 @@ export class AIAssistantService {
     const explicitlySummoned = detectSummonedAgentIds(cleanQuestion).map((id) =>
       normalizeCanonicalAgentId(id),
     );
-    // Roteamento automático escolhe um único especialista principal. Colaboração adicional
-    // só acontece quando a família menciona agentes explicitamente ou há interseção real.
-    const routedAgents = routeSpecialistAgents(cleanQuestion, 1);
+    // Mantém dois candidatos para detectar interseções quando a família escolhe um especialista.
+    // No modo automático, apenas o primeiro candidato será publicado como resposta.
+    const routedAgents = routeSpecialistAgents(cleanQuestion, 2);
     const safetyOverride = routedAgents.some((a) => a.id === 'seguranca-protecao');
     const requestedCanonical =
       params.requestedAgentId && params.requestedAgentId !== 'auto'
