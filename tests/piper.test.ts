@@ -26,7 +26,7 @@ test('Piper: seleciona uma voz brasileira por agente e envia a requisição aute
     async (input, init) => {
       requestUrl = String(input);
       requestInit = init;
-      return new Response(wavBuffer(), { status: 200, headers: { 'content-type': 'audio/wav' } });
+      return new Response(new Uint8Array(wavBuffer()), { status: 200, headers: { 'content-type': 'audio/wav' } });
     },
   );
   assert.equal(requestUrl, 'https://piper.example.test/synthesize');
