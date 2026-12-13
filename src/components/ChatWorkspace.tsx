@@ -1092,6 +1092,38 @@ const UnifiedConversationThread: React.FC<UnifiedThreadProps> = ({
     }
   };
 
+  const sendAgentMessageWithVoice = async (body: string, agentId: string): Promise<boolean> => {
+    let attachmentUrl: string | undefined;
+    let attachmentName: string | undefined;
+    try {
+      const speechResponse = await authFetch('/api/ai/speech', {
+        method: 'POST',
+        body: JSON.stringify({
+          text: body.split('\\n\\nFontes consultadas:')[0].slice(0, 2400),
+          agentId,
+        }),
+      });
+      const speechData = await readApiResponse<{ url?: string; originalName?: string; error?: string }>(speechResponse);
+      if (speechResponse.ok && speechData.url) {
+        attachmentUrl = speechData.url;
+        attachmentName = speechData.originalName || `mensagem-de-voz-${agentId}.wav`;
+      }
+    } catch {
+      // A falha de TTS nunca deve bloquear a resposta textual do agente.
+    }
+
+    await sendChatMessage({
+      conversationId: conversation.id,
+      senderUid: profile.uid,
+      senderName: profile.displayName,
+      body,
+      agentId,
+      attachmentUrl,
+      attachmentName,
+    });
+    return Boolean(attachmentUrl);
+  };
+
   const invokeAgentsForMessage = async (promptText: string, overrideAgentId?: string) => {
     const explicitMode = overrideAgentId ?? selectedAgentMode;
     const requestedAgentId = explicitMode || 'auto';
@@ -1166,6 +1198,7 @@ const UnifiedConversationThread: React.FC<UnifiedThreadProps> = ({
             },
           ];
 
+      let missingAgentVoice = false;
       for (let i = 0; i < turns.length; i += 1) {
         const turn = turns[i];
         const canonicalId = turn.agentId === 'orientacao-geral' || turn.agentId === 'helena' ? 'stella' : turn.agentId;
@@ -1174,13 +1207,11 @@ const UnifiedConversationThread: React.FC<UnifiedThreadProps> = ({
             ? `${turn.content}\n\nFontes consultadas:\n${sourceLines.join('\n')}`
             : turn.content;
 
-        await sendChatMessage({
-          conversationId: conversation.id,
-          senderUid: profile.uid,
-          senderName: profile.displayName,
-          body: bodyWithSources,
-          agentId: canonicalId,
-        });
+        const voiceAttached = await sendAgentMessageWithVoice(bodyWithSources, canonicalId);
+        if (!voiceAttached) missingAgentVoice = true;
+      }
+      if (missingAgentVoice) {
+        setNotice('As respostas em texto foram enviadas. A mensagem de voz dos agentes ficará disponível quando o serviço Piper estiver conectado.');
       }
 
       const newlyJoined = Array.from(
@@ -1414,16 +1445,11 @@ const UnifiedConversationThread: React.FC<UnifiedThreadProps> = ({
             promoteToGroup: true,
           });
         }
-        await sendChatMessage({
-          conversationId: conversation.id,
-          senderUid: profile.uid,
-          senderName: profile.displayName,
-          body: data.answer,
-          agentId:
-            data.respondingAgent?.id === 'orientacao-geral' || data.respondingAgent?.id === 'helena'
-              ? 'stella'
-              : data.respondingAgent?.id || 'stella',
-        });
+        const prepAgentId =
+          data.respondingAgent?.id === 'orientacao-geral' || data.respondingAgent?.id === 'helena'
+            ? 'stella'
+            : data.respondingAgent?.id || 'stella';
+        await sendAgentMessageWithVoice(data.answer, prepAgentId);
       } else {
         setNotice(data.error || 'Não foi possível gerar o roteiro agora.');
       }
