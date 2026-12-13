@@ -1,5 +1,10 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import http from 'node:http';
+import type { DecodedIdToken } from 'firebase-admin/auth';
+import { createApp } from '../server/app.ts';
+import { setTokenVerifierForTesting } from '../server/middleware/auth.ts';
+import { removeUploadArtifacts } from '../server/services/uploads.ts';
 import { PIPER_VOICE_BY_AGENT, PiperTtsUnavailableError, synthesizeAgentSpeech } from '../server/services/speech/synthesize.ts';
 
 function wavBuffer(): Buffer {
@@ -51,4 +56,72 @@ test('Piper: rejeita respostas que não sejam WAV válido', async () => {
     ),
     (error: unknown) => error instanceof PiperTtsUnavailableError,
   );
+});
+
+
+test('API Piper: autentica, gera WAV e disponibiliza o anexo protegido para o chat', async () => {
+  const previousUrl = process.env.PIPER_TTS_URL;
+  const previousKey = process.env.PIPER_TTS_API_KEY;
+  process.env.PIPER_TTS_API_KEY = 'integration-secret';
+
+  const piperServer = http.createServer((req, res) => {
+    if (req.method !== 'POST' || req.url !== '/synthesize' || req.headers.authorization !== 'Bearer integration-secret') {
+      res.writeHead(401).end();
+      return;
+    }
+    res.writeHead(200, { 'Content-Type': 'audio/wav' });
+    res.end(wavBuffer());
+  });
+  await new Promise<void>((resolve) => piperServer.listen(0, '127.0.0.1', resolve));
+  const piperPort = (piperServer.address() as { port: number }).port;
+  process.env.PIPER_TTS_URL = `http://127.0.0.1:${piperPort}`;
+
+  setTokenVerifierForTesting(async (token: string) => {
+    if (token === 'piper-integration-token') {
+      return {
+        uid: 'piper-agent-test',
+        email: 'teste@exemplo.com.br',
+        email_verified: true,
+      } as DecodedIdToken;
+    }
+    throw new Error('invalid token');
+  });
+
+  const appServer = http.createServer(createApp());
+  await new Promise<void>((resolve) => appServer.listen(0, '127.0.0.1', resolve));
+  const appPort = (appServer.address() as { port: number }).port;
+  const baseUrl = `http://127.0.0.1:${appPort}`;
+  let uploadId = '';
+
+  try {
+    const response = await fetch(`${baseUrl}/api/ai/speech`, {
+      method: 'POST',
+      headers: {
+        Authorization: 'Bearer piper-integration-token',
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ text: 'Olá, sou a Stella.', agentId: 'stella' }),
+    });
+    assert.equal(response.status, 201);
+    const result = await response.json() as { url: string; originalName: string; voice: string };
+    assert.match(result.url, /^\/api\/uploads\//);
+    assert.equal(result.voice, 'pt_BR-faber-medium');
+    uploadId = result.url.split('/').pop() || '';
+
+    const playback = await fetch(`${baseUrl}${result.url}`, {
+      headers: { Authorization: 'Bearer piper-integration-token' },
+    });
+    assert.equal(playback.status, 200);
+    assert.match(playback.headers.get('content-type') || '', /audio\/wav/);
+    assert.equal(Buffer.from(await playback.arrayBuffer()).subarray(0, 4).toString('ascii'), 'RIFF');
+  } finally {
+    if (uploadId) removeUploadArtifacts(uploadId);
+    setTokenVerifierForTesting(null);
+    await new Promise<void>((resolve) => appServer.close(() => resolve()));
+    await new Promise<void>((resolve) => piperServer.close(() => resolve()));
+    if (previousUrl === undefined) delete process.env.PIPER_TTS_URL;
+    else process.env.PIPER_TTS_URL = previousUrl;
+    if (previousKey === undefined) delete process.env.PIPER_TTS_API_KEY;
+    else process.env.PIPER_TTS_API_KEY = previousKey;
+  }
 });
