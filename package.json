@@ -10,7 +10,7 @@
     "preview": "vite preview",
     "clean": "rm -rf dist server.js",
     "lint": "tsc --noEmit",
-    "test": "NODE_ENV=test tsx --test tests/platform.test.ts tests/scenarios.test.ts tests/voice.test.ts",
+    "test": "NODE_ENV=test tsx --test tests/platform.test.ts tests/scenarios.test.ts tests/voice.test.ts tests/nvidia-degraded.test.ts",
     "emulator:start": "firebase emulators:start --only auth,firestore,ui",
     "emulator:seed": "tsx scripts/seed-test-users.ts",
     "emulator:reset": "firebase emulators:exec --only auth,firestore \"tsx scripts/seed-test-users.ts\""
@@ -44,6 +44,7 @@
     "tailwindcss": "^4.3.3",
     "tsx": "^4.21.0",
     "typescript": "^5.9.3",
+    "vite": "^8.3.0",
     "vite-plugin-pwa": "^2.0.0"
   },
   "overrides": {
