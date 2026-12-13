@@ -1,6 +1,8 @@
 import fs from 'fs';
 import path from 'path';
 import crypto from 'crypto';
+import { getStorage } from 'firebase-admin/storage';
+import { adminApp } from '../../src/lib/firebase-admin.ts';
 
 const BASE_UPLOAD_ROOT = process.env.VERCEL ? '/tmp/rede-apoio-tea' : process.cwd();
 const UPLOAD_DIR = path.resolve(BASE_UPLOAD_ROOT, '.uploads');
@@ -202,4 +204,70 @@ export function removeUploadArtifacts(id: string): void {
 
 export function clearUploadRegistryForTesting(): void {
   uploadRegistry.clear();
+}
+
+
+/**
+ * Persistent Firebase Storage adapter for serverless deployments.
+ * The legacy local implementation remains available for local tests/development.
+ */
+export async function saveValidatedBase64UploadToStorage(params: {
+  base64Data: string;
+  mimeType: string;
+  originalName: string;
+  uploadedByUid: string;
+}): Promise<StoredUpload> {
+  const localRecord = saveValidatedBase64Upload(params);
+  const local = resolveSafeUpload(localRecord.id);
+  if (!local) {
+    removeUploadArtifacts(localRecord.id);
+    throw new Error('Não foi possível preparar o arquivo para armazenamento.');
+  }
+
+  try {
+    const bucketName = process.env.FIREBASE_STORAGE_BUCKET?.trim();
+    const bucket = getStorage(adminApp).bucket(bucketName || undefined);
+    const objectPath = `chat-uploads/${localRecord.id}/${localRecord.fileName}`;
+    const metadataPath = `chat-uploads/${localRecord.id}/metadata.json`;
+    await bucket.file(objectPath).save(fs.readFileSync(local.filePath), {
+      resumable: false,
+      metadata: {
+        contentType: localRecord.mimeType,
+        metadata: {
+          uploadedByUid: localRecord.uploadedByUid,
+          originalName: localRecord.originalName,
+        },
+      },
+    });
+    await bucket.file(metadataPath).save(JSON.stringify({ ...localRecord, storagePath: objectPath }), {
+      resumable: false,
+      metadata: { contentType: 'application/json' },
+    });
+    return localRecord;
+  } catch (error) {
+    throw new Error(
+      error instanceof Error
+        ? `Falha ao salvar o arquivo no Firebase Storage: ${error.message}`
+        : 'Falha ao salvar o arquivo no Firebase Storage.',
+    );
+  } finally {
+    removeUploadArtifacts(localRecord.id);
+  }
+}
+
+export async function readStoredUploadFromStorage(id: string): Promise<{ meta: StoredUpload; buffer: Buffer } | null> {
+  if (!/^[a-zA-Z0-9]+$/.test(id)) return null;
+  const bucketName = process.env.FIREBASE_STORAGE_BUCKET?.trim();
+  const bucket = getStorage(adminApp).bucket(bucketName || undefined);
+  const metadataFile = bucket.file(`chat-uploads/${id}/metadata.json`);
+  const [metadataExists] = await metadataFile.exists();
+  if (!metadataExists) return null;
+
+  const [rawMetadata] = await metadataFile.download();
+  const parsed = JSON.parse(rawMetadata.toString('utf-8')) as StoredUpload & { storagePath?: string };
+  if (!parsed.storagePath || !parsed.storagePath.startsWith(`chat-uploads/${id}/`)) return null;
+
+  const [buffer] = await bucket.file(parsed.storagePath).download();
+  const { storagePath: _storagePath, ...meta } = parsed;
+  return { meta, buffer };
 }
