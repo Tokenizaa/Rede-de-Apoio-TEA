@@ -227,7 +227,7 @@ async function uploadFirebaseStorageObject(
   authToken: string,
   fetcher: typeof fetch,
 ): Promise<void> {
-  if (!/^Bearer\\s+\\S+$/i.test(authToken)) {
+  if (!/^Bearer\s+\S+$/i.test(authToken)) {
     throw new Error('Token Firebase ausente para armazenar o anexo.');
   }
   const response = await fetcher(firebaseStorageObjectUrl(bucket, objectPath, true), {
@@ -236,7 +236,7 @@ async function uploadFirebaseStorageObject(
       Authorization: authToken,
       'Content-Type': mimeType,
     },
-    body,
+    body: new Uint8Array(body).buffer as ArrayBuffer,
   });
   if (!response.ok) {
     const detail = (await response.text()).slice(0, 240);
