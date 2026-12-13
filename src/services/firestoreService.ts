@@ -1193,6 +1193,7 @@ export async function promoteLegacyAIThreadToUnifiedConversation(params: {
       senderName: params.myName,
       body: cleanBody,
       ...(msg.role === 'assistant' ? { agentId: msg.agentId || params.agentIds[0] || 'stella' } : {}),
+      notifyParticipants: false,
     });
   }
   return convId;
@@ -1208,6 +1209,7 @@ export async function sendChatMessage(params: {
   replyToPreview?: string;
   attachmentUrl?: string;
   attachmentName?: string;
+  notifyParticipants?: boolean;
 }): Promise<string> {
   try {
     const msgRef = doc(collection(db, 'conversations', params.conversationId, 'messages'));
@@ -1233,6 +1235,7 @@ export async function sendChatMessage(params: {
 
     // Notifica os demais participantes sem bloquear o envio caso a notificação falhe.
     try {
+      if (params.notifyParticipants === false) return msgRef.id;
       const conversationSnap = await getDoc(doc(db, 'conversations', params.conversationId));
       const participantUids = conversationSnap.exists()
         ? (conversationSnap.data().participantUids as string[] | undefined) ?? []
@@ -1244,7 +1247,7 @@ export async function sendChatMessage(params: {
           await setDoc(doc(db, 'notifications', notificationId), cleanUndefined({
             recipientUid,
             type: 'message',
-            title: params.agentId ? `Nova resposta de ${params.agentId}` : `Nova mensagem de ${params.senderName}`,
+            title: params.agentId ? 'Nova resposta de um agente' : `Nova mensagem de ${params.senderName}`,
             body: params.body.trim().slice(0, 300) || 'Você recebeu um anexo.',
             read: false,
             conversationId: params.conversationId,
