@@ -1,0 +1,27 @@
+rules_version = '2';
+
+service firebase.storage {
+  match /b/{bucket}/o {
+    match /chat-uploads/{uploadId}/{fileName} {
+      // Upload IDs are random; the API additionally requires a valid Firebase ID token.
+      allow read: if request.auth != null;
+      allow create: if request.auth != null
+        && request.resource.size <= 5 * 1024 * 1024
+        && request.resource.contentType in [
+          'image/jpeg',
+          'image/png',
+          'image/webp',
+          'application/pdf',
+          'application/json',
+          'audio/webm',
+          'audio/ogg',
+          'audio/mp4',
+          'audio/m4a',
+          'audio/wav',
+          'audio/mpeg',
+          'audio/mp3'
+        ];
+      allow update, delete: if false;
+    }
+  }
+}
