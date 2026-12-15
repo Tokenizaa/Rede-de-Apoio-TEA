@@ -8,6 +8,7 @@ import {
   CheckCircle2,
   ClipboardList,
   Copy,
+  FileDown,
   Flag,
   Info,
   MessageCircle,
@@ -35,6 +36,7 @@ import {
   updateDoc,
   where,
 } from 'firebase/firestore';
+import { INITIAL_EDITORIAL_CATALOG } from '../../shared/editorialCatalog';
 import {
   buildSpecialistThreadTitle,
   findSpecialistAgent,
@@ -48,11 +50,11 @@ import {
   createOrOpenDirectConversation,
   createOrOpenGroupConversation,
   createReport,
+  createSelfAgentReplyNotification,
   createUnifiedConversation,
   ensureConversationMember,
   saveConversationMemory,
   sendChatMessage,
-  toggleMessageReaction,
   updateConversationAgents,
 } from '../services/firestoreService';
 import type {
@@ -65,6 +67,12 @@ import type {
   RagCitationItem,
   SupportGroup,
 } from '../types/domain';
+import {
+  exportConversationToPdf,
+  isImageAttachment,
+  loadImageAsDataUrl,
+  type PdfConversationMessage,
+} from '../utils/pdfExport';
 import { buildVoiceMessageBody, useVoiceComposer, type VoiceSendPayload } from '../hooks/useVoiceComposer';
 import { AgentAvatar } from './AgentAvatar';
 import { ProtectedAttachment } from './ProtectedAttachment';
@@ -80,6 +88,7 @@ const QUICK_EMOJIS = ['❤️', '👍', '🤗', '🙏', '👏', '✨', '😊', '
 interface Props {
   profile: PublicProfile;
   onNavigate: (tab: ActiveTab) => void;
+  onOpenContent?: (contentId: string) => void;
   conversations: Conversation[];
   groups: SupportGroup[];
   directoryUsers: PublicProfile[];
@@ -88,6 +97,8 @@ interface Props {
   syncActive: boolean;
   activeConversationId: string | null;
   onSelectConversation: (id: string | null) => void;
+  unreadByConversation?: Record<string, number>;
+  onClearUnreadForConversation?: (conversationId: string) => void;
   onThreadOpenChange?: (isOpen: boolean) => void;
 }
 
@@ -126,6 +137,7 @@ function detectExplicitAgentMention(text: string): boolean {
 export const ChatWorkspace: React.FC<Props> = ({
   profile,
   onNavigate,
+  onOpenContent,
   conversations,
   groups,
   directoryUsers,
@@ -134,6 +146,8 @@ export const ChatWorkspace: React.FC<Props> = ({
   syncActive,
   activeConversationId,
   onSelectConversation,
+  unreadByConversation,
+  onClearUnreadForConversation,
   onThreadOpenChange,
 }) => {
   const [threads, setThreads] = useState<AIConversation[]>([]);
@@ -505,17 +519,22 @@ export const ChatWorkspace: React.FC<Props> = ({
                 ? inferSpecialistIdFromTitle(c.title) || 'stella'
                 : c.item.agentIds?.[0] || 'stella';
 
+            const unreadCount = c.kind === 'human' ? unreadByConversation?.[c.id] ?? 0 : 0;
+
             return (
               <button
                 key={`${c.kind}:${c.id}`}
                 type="button"
-                onClick={() =>
+                onClick={() => {
+                  if (c.kind === 'human') {
+                    onClearUnreadForConversation?.(c.id);
+                  }
                   setActive(
                     c.kind === 'ai'
                       ? { type: 'ai', id: c.id, agentId: inferSpecialistIdFromTitle(c.title), title: c.title }
                       : { type: c.item.type === 'group' ? 'group' : 'human', id: c.id, title: c.title },
-                  )
-                }
+                  );
+                }}
                 className={`w-full flex items-center gap-3 px-3.5 py-3 text-left transition-colors ${
                   selected(c.id, c.kind)
                     ? 'bg-[#E9F5F1] dark:bg-[#192B25]'
@@ -546,9 +565,19 @@ export const ChatWorkspace: React.FC<Props> = ({
                     <span className="font-semibold text-[14px] text-[#111B21] dark:text-[#E9EDEF] truncate">
                       {c.title}
                     </span>
-                    <span className="text-[11px] text-[#667781] dark:text-[#8696A0] tabular-nums shrink-0">
-                      {timeLabel(c.updated)}
-                    </span>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <span className="text-[11px] text-[#667781] dark:text-[#8696A0] tabular-nums">
+                        {timeLabel(c.updated)}
+                      </span>
+                      {unreadCount > 0 && (
+                        <span
+                          aria-label={`${unreadCount} mensagens não lidas`}
+                          className="min-w-5 h-5 px-1.5 rounded-full bg-[#008069] text-white text-[10px] font-bold inline-flex items-center justify-center tabular-nums"
+                        >
+                          {unreadCount}
+                        </span>
+                      )}
+                    </div>
                   </div>
                   <p className="text-[13px] text-[#54656D] dark:text-[#AEBAC1] truncate mt-0.5">
                     {c.preview || 'Toque para conversar'}
@@ -593,6 +622,7 @@ export const ChatWorkspace: React.FC<Props> = ({
             blockedUids={blockedUids}
             onBack={() => setActive(null)}
             onNavigate={onNavigate}
+            onOpenContent={onOpenContent}
             onPromotedToUnified={(newConvId) => setActive({ type: 'group', id: newConvId })}
             onDeletedThread={() => setActive(null)}
           />
@@ -605,6 +635,7 @@ export const ChatWorkspace: React.FC<Props> = ({
             groups={groups}
             blockedUids={blockedUids}
             onNavigate={onNavigate}
+            onOpenContent={onOpenContent}
             onBack={() => setActive(null)}
           />
         ) : (
@@ -905,6 +936,7 @@ interface UnifiedThreadProps {
   groups: SupportGroup[];
   blockedUids: Set<string>;
   onNavigate: (tab: ActiveTab) => void;
+  onOpenContent?: (contentId: string) => void;
   onBack: () => void;
 }
 
@@ -915,6 +947,7 @@ const UnifiedConversationThread: React.FC<UnifiedThreadProps> = ({
   groups,
   blockedUids,
   onNavigate,
+  onOpenContent,
   onBack,
 }) => {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
@@ -938,6 +971,11 @@ const UnifiedConversationThread: React.FC<UnifiedThreadProps> = ({
   const [prepOpen, setPrepOpen] = useState(false);
   const [prepSpecialty, setPrepSpecialty] = useState('Neuropediatria');
   const [prepObs, setPrepObs] = useState('');
+  const [pdfModalOpen, setPdfModalOpen] = useState(false);
+  const [pdfRangeMode, setPdfRangeMode] = useState<'all' | 'range'>('all');
+  const [pdfStartIndex, setPdfStartIndex] = useState(1);
+  const [pdfEndIndex, setPdfEndIndex] = useState(1);
+  const [exportingPdf, setExportingPdf] = useState(false);
 
   // Default responder selection: if room has active agents or is agent-started, default to 'auto';
   // if pure human room/group, default to '' (people only) unless user selects an agent or mentions @Nome.
@@ -950,6 +988,14 @@ const UnifiedConversationThread: React.FC<UnifiedThreadProps> = ({
 
   const listRef = useRef<HTMLDivElement>(null);
   const endRef = useRef<HTMLDivElement>(null);
+  const mountedRef = useRef(true);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
 
   useEffect(() => {
     if (conversation.agentIds?.length && !conversation.groupId && selectedAgentMode === '') {
@@ -1166,6 +1212,7 @@ const UnifiedConversationThread: React.FC<UnifiedThreadProps> = ({
             },
           ];
 
+      const citationIds = citations.map((c) => c.docId).filter(Boolean).slice(0, 8);
       for (let i = 0; i < turns.length; i += 1) {
         const turn = turns[i];
         const canonicalId = turn.agentId === 'orientacao-geral' || turn.agentId === 'helena' ? 'stella' : turn.agentId;
@@ -1174,13 +1221,25 @@ const UnifiedConversationThread: React.FC<UnifiedThreadProps> = ({
             ? `${turn.content}\n\nFontes consultadas:\n${sourceLines.join('\n')}`
             : turn.content;
 
-        await sendChatMessage({
+        const messageId = await sendChatMessage({
           conversationId: conversation.id,
           senderUid: profile.uid,
           senderName: profile.displayName,
           body: bodyWithSources,
           agentId: canonicalId,
+          citationIds: i === turns.length - 1 && citationIds.length > 0 ? citationIds : undefined,
         });
+
+        if (!mountedRef.current) {
+          void createSelfAgentReplyNotification({
+            recipientUid: profile.uid,
+            conversationId: conversation.id,
+            messageId,
+            agentName: turn.agentName,
+            agentId: canonicalId,
+            body: turn.content,
+          });
+        }
       }
 
       const newlyJoined = Array.from(
@@ -1474,6 +1533,20 @@ const UnifiedConversationThread: React.FC<UnifiedThreadProps> = ({
           <div className="flex items-center gap-1 shrink-0">
             <button
               type="button"
+              onClick={() => {
+                setPdfRangeMode('all');
+                setPdfStartIndex(1);
+                setPdfEndIndex(Math.max(1, messages.length));
+                setPdfModalOpen(true);
+              }}
+              aria-label="Exportar PDF"
+              title="Exportar conversa em PDF"
+              className="min-h-[40px] min-w-[40px] rounded-full text-[#54656D] dark:text-[#AEBAC1] hover:bg-black/5 flex items-center justify-center"
+            >
+              <FileDown size={18} />
+            </button>
+            <button
+              type="button"
               onClick={() => setSearchOpen((v) => !v)}
               aria-label="Pesquisar mensagens"
               title="Pesquisar mensagens"
@@ -1585,19 +1658,6 @@ const UnifiedConversationThread: React.FC<UnifiedThreadProps> = ({
                       >
                         <Reply size={13} />
                       </button>
-                      {['❤️', '👍', '🤗'].map((emoji) => (
-                        <button
-                          key={emoji}
-                          type="button"
-                          onClick={() =>
-                            void toggleMessageReaction(conversation.id, m.id, m.reactions ?? [], emoji)
-                          }
-                          aria-label={`Reagir com ${emoji}`}
-                          className="text-xs leading-none hover:scale-125 transition-transform px-0.5"
-                        >
-                          {emoji}
-                        </button>
-                      ))}
                       {isAgent && <SpeakMessageButton text={m.body} />}
                       <button
                         type="button"
@@ -1658,25 +1718,39 @@ const UnifiedConversationThread: React.FC<UnifiedThreadProps> = ({
                     />
                   )}
 
-                  <div className="flex items-center justify-between gap-2 pt-0.5">
-                    <div className="flex flex-wrap items-center gap-1">
-                      {m.reactions?.map((reaction) => (
-                        <button
-                          key={reaction}
-                          type="button"
-                          onClick={() =>
-                            void toggleMessageReaction(conversation.id, m.id, m.reactions ?? [], reaction)
-                          }
-                          className="inline-flex items-center justify-center min-w-6 h-5 px-1.5 rounded-full bg-black/5 dark:bg-white/10 text-xs"
-                        >
-                          {reaction === 'acolher' ? '🤗' : reaction}
-                        </button>
-                      ))}
-                    </div>
-                    <div className="flex items-center gap-1 text-[10px] text-[#667781] dark:text-[#AEBAC1] tabular-nums ml-auto">
-                      <span>{timeLabel(m.createdAt)}</span>
-                      {mine && <CheckCircle2 size={11} aria-label="Mensagem enviada" />}
-                    </div>
+                  {isAgent && onOpenContent && (() => {
+                    const matchedIds = Array.from(
+                      new Set([
+                        ...(m.citationIds ?? []),
+                        ...INITIAL_EDITORIAL_CATALOG.filter((item) =>
+                          m.body.toLowerCase().includes(item.title.toLowerCase()),
+                        ).map((item) => item.id),
+                      ]),
+                    ).slice(0, 4);
+                    if (matchedIds.length === 0) return null;
+                    return (
+                      <div className="flex flex-wrap gap-1.5 pt-1">
+                        {matchedIds.map((cid) => {
+                          const catItem = INITIAL_EDITORIAL_CATALOG.find((c) => c.id === cid);
+                          return (
+                            <button
+                              key={cid}
+                              type="button"
+                              onClick={() => onOpenContent(cid)}
+                              className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-[#EFF3F1] dark:bg-[#192B25] text-[11px] font-medium text-[#008069] dark:text-[#4DB69F] hover:underline"
+                            >
+                              <BookOpen size={11} />
+                              <span className="truncate max-w-[210px]">{catItem?.title || cid}</span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    );
+                  })()}
+
+                  <div className="flex items-center justify-end gap-1 text-[10px] text-[#667781] dark:text-[#AEBAC1] tabular-nums pt-0.5">
+                    <span>{timeLabel(m.createdAt)}</span>
+                    {mine && <CheckCircle2 size={11} aria-label="Mensagem enviada" />}
                   </div>
                 </div>
               </div>
@@ -2004,6 +2078,20 @@ const UnifiedConversationThread: React.FC<UnifiedThreadProps> = ({
             <div className="space-y-2 pt-3 border-t border-[#EFF3F1] dark:border-[#24332D]">
               <button
                 type="button"
+                onClick={() => {
+                  setDetailsDrawerOpen(false);
+                  setPdfRangeMode('all');
+                  setPdfStartIndex(1);
+                  setPdfEndIndex(Math.max(1, messages.length));
+                  setPdfModalOpen(true);
+                }}
+                className="w-full min-h-[40px] px-3 rounded-xl border border-[#DDE3E7] dark:border-[#34434B] text-xs font-medium flex items-center gap-2 hover:bg-[#F5F6F6] dark:hover:bg-[#202C33]"
+              >
+                <FileDown size={15} className="text-[#008069] dark:text-[#4DB69F]" />
+                <span>Exportar conversa em PDF</span>
+              </button>
+              <button
+                type="button"
                 onClick={() => onNavigate('library')}
                 className="w-full min-h-[40px] px-3 rounded-xl border border-[#DDE3E7] dark:border-[#34434B] text-xs font-medium flex items-center gap-2 hover:bg-[#F5F6F6] dark:hover:bg-[#202C33]"
               >
@@ -2249,6 +2337,144 @@ const UnifiedConversationThread: React.FC<UnifiedThreadProps> = ({
               </button>
             </div>
           </form>
+        </div>
+      )}
+      {/* PDF Export Modal */}
+      {pdfModalOpen && (
+        <div
+          className="fixed inset-0 z-50 bg-black/45 flex items-center justify-center p-4"
+          onClick={() => setPdfModalOpen(false)}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="Exportar conversa em PDF"
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md bg-white dark:bg-[#202C33] rounded-2xl p-5 space-y-4 shadow-xl"
+          >
+            <div className="flex items-center justify-between">
+              <h3 className="text-base font-semibold text-[#111B21] dark:text-[#E9EDEF]">Exportar conversa em PDF</h3>
+              <button type="button" onClick={() => setPdfModalOpen(false)} aria-label="Fechar">
+                <X size={18} />
+              </button>
+            </div>
+            <p className="text-xs text-[#667781] dark:text-[#AEBAC1]">
+              Gera documento paginado com cabeçalho, rodapé, participantes, identificação dos agentes, imagens anexas, indicação de áudios e referências.
+            </p>
+            <div className="space-y-2 text-xs">
+              <label className="flex items-center gap-2 cursor-pointer">
+                <input
+                  type="radio"
+                  name="unified-pdf-range"
+                  checked={pdfRangeMode === 'all'}
+                  onChange={() => setPdfRangeMode('all')}
+                />
+                <span>Conversa inteira ({messages.length} mensagens)</span>
+              </label>
+              <label className="flex items-center gap-2 cursor-pointer">
+                <input
+                  type="radio"
+                  name="unified-pdf-range"
+                  checked={pdfRangeMode === 'range'}
+                  onChange={() => setPdfRangeMode('range')}
+                />
+                <span>Intervalo de mensagens</span>
+              </label>
+            </div>
+            {pdfRangeMode === 'range' && (
+              <div className="grid grid-cols-2 gap-3 text-xs">
+                <label className="space-y-1">
+                  <span className="block text-[#667781] dark:text-[#AEBAC1]">Da mensagem nº</span>
+                  <input
+                    type="number"
+                    min={1}
+                    max={Math.max(1, messages.length)}
+                    value={pdfStartIndex}
+                    onChange={(e) => setPdfStartIndex(Math.max(1, Number(e.target.value) || 1))}
+                    className="w-full h-10 px-3 rounded-xl bg-[#F0F2F5] dark:bg-[#2A3942]"
+                  />
+                </label>
+                <label className="space-y-1">
+                  <span className="block text-[#667781] dark:text-[#AEBAC1]">Até a mensagem nº</span>
+                  <input
+                    type="number"
+                    min={1}
+                    max={Math.max(1, messages.length)}
+                    value={pdfEndIndex}
+                    onChange={(e) => setPdfEndIndex(Math.max(1, Number(e.target.value) || 1))}
+                    className="w-full h-10 px-3 rounded-xl bg-[#F0F2F5] dark:bg-[#2A3942]"
+                  />
+                </label>
+              </div>
+            )}
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setPdfModalOpen(false)}
+                className="min-h-[40px] px-4 rounded-xl border border-[#DDE3E7] dark:border-[#34434B] text-sm"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                disabled={exportingPdf || messages.length === 0}
+                onClick={async () => {
+                  setExportingPdf(true);
+                  try {
+                    const startIdx = pdfRangeMode === 'range' ? Math.max(0, pdfStartIndex - 1) : 0;
+                    const endIdx = pdfRangeMode === 'range' ? Math.min(messages.length - 1, Math.max(startIdx, pdfEndIndex - 1)) : messages.length - 1;
+                    const participants = [
+                      ...participantProfiles.map((p) => p.displayName),
+                      ...activeAgentIds.map((id) => {
+                        const ag = findSpecialistAgent(id);
+                        return ag ? `${ag.name} (${ag.specialty})` : id;
+                      }),
+                    ];
+                    const pdfMessages: PdfConversationMessage[] = await Promise.all(
+                      messages.map(async (m, idx) => {
+                        const isSelected = idx >= startIdx && idx <= endIdx;
+                        const isAgentMsg = Boolean(m.agentId);
+                        const ag = m.agentId ? findSpecialistAgent(m.agentId) : undefined;
+                        const imageDataUrl =
+                          isSelected && m.attachmentUrl && isImageAttachment(m.attachmentUrl, m.attachmentName)
+                            ? await loadImageAsDataUrl(m.attachmentUrl, authFetch)
+                            : null;
+                        const citations = (m.citationIds ?? [])
+                          .map((cid) => INITIAL_EDITORIAL_CATALOG.find((c) => c.id === cid)?.title || cid)
+                          .filter(Boolean);
+                        return {
+                          id: m.id,
+                          senderName: isAgentMsg ? ag?.name || 'Agente' : m.senderName,
+                          isAgent: isAgentMsg,
+                          agentLabel: isAgentMsg && ag ? `${ag.name} · ${ag.specialty}` : undefined,
+                          timestampLabel: timeLabel(m.createdAt),
+                          body: m.body,
+                          replyToPreview: m.replyToPreview,
+                          citations: citations.length > 0 ? citations : undefined,
+                          attachmentUrl: m.attachmentUrl,
+                          attachmentName: m.attachmentName,
+                          imageDataUrl,
+                        };
+                      }),
+                    );
+                    exportConversationToPdf({
+                      conversationTitle: conversation.title,
+                      participants,
+                      messages: pdfMessages,
+                      range: pdfRangeMode === 'range' ? { startIndex: startIdx, endIndex: endIdx } : undefined,
+                    });
+                    setPdfModalOpen(false);
+                    setNotice('PDF da conversa gerado e baixado.');
+                  } finally {
+                    setExportingPdf(false);
+                  }
+                }}
+                className="min-h-[40px] px-4 rounded-xl bg-[#00A884] text-white text-sm font-medium disabled:opacity-50"
+              >
+                {exportingPdf ? 'Gerando PDF...' : 'Baixar PDF'}
+              </button>
+            </div>
+          </div>
         </div>
       )}
     </div>

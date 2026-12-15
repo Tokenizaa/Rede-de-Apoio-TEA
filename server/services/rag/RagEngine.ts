@@ -1,5 +1,10 @@
 import fs from 'fs';
 import path from 'path';
+import {
+  getPublishedEditorialCatalog,
+  resolveEffectiveEditorialStatus,
+  type EditorialCatalogItem,
+} from '../../../shared/editorialCatalog.ts';
 import { sanitizeText } from '../moderation.ts';
 
 const RAG_DATA_ROOT = process.env.VERCEL ? '/tmp/rede-apoio-tea' : process.cwd();
@@ -10,6 +15,8 @@ export interface RagDocumentInput {
   title: string;
   category: string;
   author: string;
+  agentId?: string;
+  isPlatformContent?: boolean;
   sourceName: string;
   sourceUrl?: string;
   publishedAt: string;
@@ -23,6 +30,8 @@ export interface RagChunk {
   title: string;
   category: string;
   author: string;
+  agentId?: string;
+  isPlatformContent?: boolean;
   sourceName: string;
   sourceUrl?: string;
   publishedAt: string;
@@ -36,6 +45,8 @@ export interface RagCitation {
   title: string;
   category: string;
   author: string;
+  agentId?: string;
+  isPlatformContent?: boolean;
   sourceName: string;
   sourceUrl?: string;
   publishedAt: string;
@@ -133,6 +144,8 @@ export function chunkDocument(doc: RagDocumentInput, chunkSize = 620, overlap = 
         title: doc.title,
         category: doc.category,
         author: doc.author,
+        agentId: doc.agentId,
+        isPlatformContent: doc.isPlatformContent,
         sourceName: doc.sourceName,
         sourceUrl: doc.sourceUrl,
         publishedAt: doc.publishedAt,
@@ -240,6 +253,7 @@ export class RagEngine {
     for (const doc of INITIAL_VERIFIED_CORPUS) {
       this.ingestDocumentSync(doc);
     }
+    this.syncPublishedCatalog(getPublishedEditorialCatalog());
     if (this.persistToDisk) {
       this.loadCustomDocsFromDisk();
     }
@@ -320,6 +334,47 @@ export class RagEngine {
     return Array.from(this.docs.values());
   }
 
+  removeDocument(id: string): boolean {
+    const existed = this.docs.delete(id);
+    this.chunks = this.chunks.filter((c) => c.docId !== id);
+    if (this.customDocIds.delete(id)) {
+      this.saveCustomDocsToDisk();
+    }
+    return existed;
+  }
+
+  syncPublishedCatalog(
+    items: EditorialCatalogItem[],
+    now: Date = new Date(),
+  ): { added: number; removed: number } {
+    let added = 0;
+    let removed = 0;
+    for (const item of items) {
+      const effective = resolveEffectiveEditorialStatus(item, now);
+      if (effective !== 'published' || item.isOutdated) {
+        if (this.removeDocument(item.id)) {
+          removed += 1;
+        }
+        continue;
+      }
+      this.ingestDocumentSync({
+        id: item.id,
+        title: item.title,
+        category: item.category,
+        author: item.author,
+        agentId: item.agentId,
+        isPlatformContent: true,
+        sourceName: item.sourceName,
+        sourceUrl: item.sourceUrl,
+        publishedAt: item.publishedAt,
+        technicalReviewer: item.technicalReviewer,
+        body: `${item.summary}\n\n${item.body}`,
+      });
+      added += 1;
+    }
+    return { added, removed };
+  }
+
   private async fetchNvidiaEmbeddings(
     inputs: string[],
     inputType: 'passage' | 'query',
@@ -376,8 +431,19 @@ export class RagEngine {
       }
     }
 
-    const queryTokens = normalizeTokens(cleanedQuery);
-    const querySet = new Set(queryTokens);
+    const rawQueryTokens = Array.from(
+      new Set(
+        cleanedQuery
+          .toLowerCase()
+          .normalize('NFD')
+          .replace(/[\u0300-\u036f]/g, '')
+          .replace(/[^a-z0-9\s]/g, ' ')
+          .split(/\s+/)
+          .filter((t) => t.length >= 2 && !PT_STOPWORDS.has(t)),
+      ),
+    );
+    const expandedQuerySet = new Set(normalizeTokens(cleanedQuery));
+    const rawQuerySet = new Set(rawQueryTokens);
 
     const scored = this.chunks.map((chunk) => {
       if (queryVector && chunk.embedding) {
@@ -387,19 +453,33 @@ export class RagEngine {
 
       const chunkTokens = normalizeTokens(`${chunk.title} ${chunk.category} ${chunk.text}`);
       const chunkSet = new Set(chunkTokens);
-      let overlapCount = 0;
-      for (const qt of querySet) {
-        if (chunkSet.has(qt)) overlapCount += 1;
+      let overlapScore = 0;
+      let rawMatchedCount = 0;
+      for (const qt of expandedQuerySet) {
+        if (chunkSet.has(qt)) {
+          if (rawQuerySet.has(qt)) {
+            rawMatchedCount += 1;
+            overlapScore += 1.0;
+          } else {
+            overlapScore += 0.35;
+          }
+        }
       }
 
-      const titleLower = chunk.title.toLowerCase();
+      const titleLower = chunk.title
+        .toLowerCase()
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '');
       let titleBonus = 0;
-      for (const qt of querySet) {
-        if (titleLower.includes(qt)) titleBonus += 0.35;
+      for (const qt of expandedQuerySet) {
+        if (titleLower.includes(qt)) {
+          titleBonus += rawQuerySet.has(qt) ? 0.45 : 0.15;
+        }
       }
 
-      const denom = Math.max(1, Math.sqrt(querySet.size) * 2.2);
-      const score = Number(((overlapCount + titleBonus) / denom).toFixed(4));
+      const denom = Math.max(1, Math.sqrt(Math.max(1, rawQuerySet.size)) * 2.2);
+      const singleTokenPenalty = rawQuerySet.size >= 3 && rawMatchedCount < 2 ? 0.4 : 1;
+      const score = Number((((overlapScore + titleBonus) / denom) * singleTokenPenalty).toFixed(4));
       return { chunk, score };
     });
 
@@ -417,6 +497,8 @@ export class RagEngine {
         title: item.chunk.title,
         category: item.chunk.category,
         author: item.chunk.author,
+        agentId: item.chunk.agentId,
+        isPlatformContent: item.chunk.isPlatformContent,
         sourceName: item.chunk.sourceName,
         sourceUrl: item.chunk.sourceUrl,
         publishedAt: item.chunk.publishedAt,

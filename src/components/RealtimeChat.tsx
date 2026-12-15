@@ -50,7 +50,6 @@ import {
   createReport,
   deleteAIConversation,
   sendChatMessage,
-  toggleMessageReaction,
 } from '../services/firestoreService';
 import type {
   ActiveTab,
@@ -1158,25 +1157,6 @@ export const RealtimeChat: React.FC<RealtimeChatProps> = ({
                             >
                               <Reply className="w-3.5 h-3.5" />
                             </button>
-                            {['❤️', '👍', '😂', '🤗'].map((emoji) => (
-                              <button
-                                key={emoji}
-                                type="button"
-                                onClick={() =>
-                                  void toggleMessageReaction(
-                                    activeHumanConversation?.id ?? '',
-                                    msg.id,
-                                    msg.reactions ?? [],
-                                    emoji,
-                                  )
-                                }
-                                aria-label={`Reagir com ${emoji}`}
-                                title={`Reagir com ${emoji}`}
-                                className="text-sm leading-none hover:scale-125 transition-transform"
-                              >
-                                {emoji}
-                              </button>
-                            ))}
                             {isMine && (
                               <>
                                 <button
@@ -1235,20 +1215,6 @@ export const RealtimeChat: React.FC<RealtimeChatProps> = ({
                             alt={msg.attachmentName || 'Anexo da mensagem'}
                             compact
                           />
-                        )}
-
-                        {msg.reactions && msg.reactions.length > 0 && (
-                          <div className="flex flex-wrap items-center gap-1 pt-1" aria-label="Reações da mensagem">
-                            {msg.reactions.map((reaction) => (
-                              <span
-                                key={reaction}
-                                className="inline-flex items-center justify-center min-w-7 h-6 px-1.5 rounded-full bg-black/5 dark:bg-white/10 text-xs"
-                                title={reaction === 'acolher' ? 'Acolhimento' : reaction}
-                              >
-                                {reaction === 'acolher' ? '🤗' : reaction}
-                              </span>
-                            ))}
-                          </div>
                         )}
                       </div>
                     </div>

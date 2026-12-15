@@ -10,7 +10,7 @@
     "preview": "vite preview",
     "clean": "rm -rf dist server.js",
     "lint": "tsc --noEmit",
-    "test": "NODE_ENV=test tsx --test tests/platform.test.ts tests/scenarios.test.ts tests/voice.test.ts tests/nvidia-degraded.test.ts tests/agent-orchestration.test.ts tests/notifications.test.ts",
+    "test": "NODE_ENV=test tsx --test tests/platform.test.ts tests/scenarios.test.ts tests/voice.test.ts tests/nvidia-degraded.test.ts tests/agent-orchestration.test.ts tests/notifications.test.ts tests/editorial.test.ts tests/pdf-export.test.ts tests/chat-editorial-ui.test.ts",
     "emulator:start": "firebase emulators:start --only auth,firestore,ui",
     "emulator:seed": "tsx scripts/seed-test-users.ts",
     "emulator:reset": "firebase emulators:exec --only auth,firestore \"tsx scripts/seed-test-users.ts\""
@@ -26,6 +26,7 @@
     "express": "^4.21.2",
     "firebase": "^13.5.0",
     "firebase-admin": "^14.6.0",
+    "jspdf": "^4.2.1",
     "lucide-react": "^0.546.0",
     "motion": "^12.23.24",
     "react": "^19.0.1",

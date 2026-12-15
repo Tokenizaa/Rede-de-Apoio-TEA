@@ -58,3 +58,31 @@ test('índice composto suporta notificações do usuário por data mais recente'
     && index.fields.some((field) => field.fieldPath === 'createdAt' && field.order === 'DESCENDING')
   ));
 });
+
+test('sendChatMessage incrementa unreadCount do destinatário e suporta notificação para respostas de agente e resumo editorial', () => {
+  const service = read('src/services/firestoreService.ts');
+  const send = service.slice(service.indexOf('export async function sendChatMessage'), service.indexOf('export async function toggleMessageReaction'));
+  assert.match(send, /unreadCount:\s*increment\(1\)/);
+  assert.match(service, /export async function createSelfAgentReplyNotification/);
+  assert.match(service, /export async function createDailyEditorialDigestNotification/);
+  assert.match(service, /export async function markAllNotificationsRead/);
+  assert.match(service, /export async function markConversationNotificationsRead/);
+});
+
+test('regras e App suportam notificações editoriais, resumo diário, contador em Mensagens e marcar todas como lidas', () => {
+  const rules = read('firestore.rules');
+  const fnSection = rules.slice(rules.indexOf('function isValidNotification'), rules.indexOf('function isValidAIConversation'));
+  assert.match(fnSection, /'content'/);
+
+  const profileView = read('src/components/ProfileAndLgpdView.tsx');
+  assert.match(profileView, /notifyEditorial/);
+  assert.match(profileView, /VITE_FIREBASE_VAPID_KEY/);
+
+  const app = read('src/App.tsx');
+  assert.match(app, /unreadByConversation/);
+  assert.match(app, /unreadMessagesCount/);
+  assert.match(app, /Marcar todas como lidas/);
+  assert.match(app, /createDailyEditorialDigestNotification/);
+  assert.match(app, /else if \(n\.contentId\) handleOpenContentItem\(n\.contentId\)/);
+});
+

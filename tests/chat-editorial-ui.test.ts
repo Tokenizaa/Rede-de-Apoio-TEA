@@ -1,0 +1,50 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import test from 'node:test';
+
+const read = (file: string) => fs.readFileSync(path.resolve(process.cwd(), file), 'utf8');
+
+test('Chat remove botões e containers de reações com emojis sem deixar espaço residual', () => {
+  const workspace = read('src/components/ChatWorkspace.tsx');
+  const realtime = read('src/components/RealtimeChat.tsx');
+
+  assert.doesNotMatch(workspace, /toggleMessageReaction/);
+  assert.doesNotMatch(workspace, /Reagir com/);
+  assert.doesNotMatch(realtime, /toggleMessageReaction/);
+  assert.doesNotMatch(realtime, /Reagir com/);
+});
+
+test('Chat oferece exportação em PDF (completa ou por intervalo) e citações clicáveis para a Biblioteca', () => {
+  const workspace = read('src/components/ChatWorkspace.tsx');
+  const thread = read('src/components/WhatsAppAIThread.tsx');
+
+  for (const src of [workspace, thread]) {
+    assert.match(src, /Exportar PDF/);
+    assert.match(src, /Conversa inteira/);
+    assert.match(src, /Intervalo de mensagens/);
+    assert.match(src, /onOpenContent/);
+    assert.match(src, /citationIds/);
+  }
+});
+
+test('Biblioteca expõe filtros completos, conteúdos relacionados e exportação individual e em lote', () => {
+  const lib = read('src/components/KnowledgeLibrary.tsx');
+  assert.match(lib, /INITIAL_EDITORIAL_CATALOG/);
+  assert.match(lib, /Filtrar por agente/);
+  assert.match(lib, /Filtrar por tema/);
+  assert.match(lib, /Filtrar por categoria/);
+  assert.match(lib, /exportSingleContentToPdf/);
+  assert.match(lib, /exportBatchContentsToPdf/);
+  assert.match(lib, /Conteúdos relacionados na Biblioteca/);
+});
+
+test('Painel administrativo contém Central Editorial com sincronização, auditoria e fluxo de aprovação', () => {
+  const admin = read('src/components/AdminPanelView.tsx');
+  assert.match(admin, /Central Editorial/);
+  assert.match(admin, /Sincronizar catálogo \(57\)/);
+  assert.match(admin, /Publicar agendados vencidos agora/);
+  assert.match(admin, /Auditar calendário/);
+  assert.match(admin, /generate-daily/);
+  assert.match(admin, /isEditorialTransitionAllowed/);
+});

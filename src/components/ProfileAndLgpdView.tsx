@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Download, Lock, Plus, Shield, Trash2, User } from 'lucide-react';
+import { Bell, Download, Lock, Plus, Shield, Trash2, User } from 'lucide-react';
 import { authFetch, logOut } from '../lib/firebase';
 import {
   addChildPrivateProfile,
@@ -36,6 +36,11 @@ export const ProfileAndLgpdView: React.FC<ProfileAndLgpdViewProps> = ({
   const [notifyCommunity, setNotifyCommunity] = useState(privateProfile.notifyCommunity);
   const [notifyMessages, setNotifyMessages] = useState(privateProfile.notifyMessages);
   const [notifyEvents, setNotifyEvents] = useState(privateProfile.notifyEvents);
+  const [notifyEditorial, setNotifyEditorial] = useState(privateProfile.notifyEditorial !== false);
+  const [browserPermission, setBrowserPermission] = useState<string>(() =>
+    typeof window !== 'undefined' && 'Notification' in window ? Notification.permission : 'unsupported',
+  );
+  const vapidConfigured = Boolean(import.meta.env.VITE_FIREBASE_VAPID_KEY);
 
   const [childrenList, setChildrenList] = useState<ChildPrivateProfile[]>([]);
   const [childNickname, setChildNickname] = useState('');
@@ -65,6 +70,7 @@ export const ProfileAndLgpdView: React.FC<ProfileAndLgpdViewProps> = ({
       notifyCommunity,
       notifyMessages,
       notifyEvents,
+      notifyEditorial,
     });
 
     onPublicUpdated({
@@ -81,6 +87,7 @@ export const ProfileAndLgpdView: React.FC<ProfileAndLgpdViewProps> = ({
       notifyCommunity,
       notifyMessages,
       notifyEvents,
+      notifyEditorial,
     });
     setStatusMsg('Preferências e perfil atualizados com segurança.');
   };
@@ -259,6 +266,51 @@ export const ProfileAndLgpdView: React.FC<ProfileAndLgpdViewProps> = ({
               />
               <span>Receber lembretes de eventos inscritos</span>
             </label>
+            <label className="flex items-center gap-2.5 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={notifyEditorial}
+                onChange={(e) => setNotifyEditorial(e.target.checked)}
+              />
+              <span>Receber resumo diário de novos conteúdos publicados pelos agentes</span>
+            </label>
+          </div>
+
+          <div className="p-3.5 rounded-xl bg-[#F6F8F7] dark:bg-[#0D1311] border border-[#DDE5E1] dark:border-[#24332D] space-y-2 text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="font-semibold inline-flex items-center gap-1.5">
+                <Bell className="w-3.5 h-3.5 text-[#1E6B5C] dark:text-[#4DB69F]" />
+                Alertas no navegador
+              </span>
+              <span className="text-[#4A5A54] dark:text-[#A3B5AE]">
+                {browserPermission === 'granted'
+                  ? 'Permitidos'
+                  : browserPermission === 'denied'
+                    ? 'Bloqueados no navegador'
+                    : browserPermission === 'unsupported'
+                      ? 'Navegador sem suporte'
+                      : 'Aguardando permissão'}
+              </span>
+            </div>
+            {browserPermission === 'default' && (
+              <button
+                type="button"
+                onClick={async () => {
+                  if (typeof window !== 'undefined' && 'Notification' in window) {
+                    const result = await Notification.requestPermission();
+                    setBrowserPermission(result);
+                  }
+                }}
+                className="min-h-[36px] px-3 py-1.5 rounded-lg bg-[#1E6B5C] text-white font-medium"
+              >
+                Ativar avisos neste navegador
+              </button>
+            )}
+            <p className="text-[#6B7B74] dark:text-[#84968F]">
+              {vapidConfigured
+                ? 'Push em segundo plano (FCM) configurado neste ambiente.'
+                : 'Avisos funcionam em tempo real com o aplicativo aberto; Web Push em segundo plano requer VITE_FIREBASE_VAPID_KEY configurada no ambiente.'}
+            </p>
           </div>
 
           <button

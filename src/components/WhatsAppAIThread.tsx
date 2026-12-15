@@ -5,6 +5,7 @@ import {
   BookOpen,
   ClipboardList,
   Copy,
+  FileDown,
   Info,
   Mic,
   Search,
@@ -15,6 +16,7 @@ import {
   X,
 } from 'lucide-react';
 import { collection, limit, onSnapshot, orderBy, query } from 'firebase/firestore';
+import { INITIAL_EDITORIAL_CATALOG } from '../../shared/editorialCatalog';
 import { findSpecialistAgent, findSpecialistAgentByName, SPECIALIST_AGENT_CATALOG } from '../constants/agents';
 import { authFetch, db, handleFirestoreError, OperationType, readApiResponse } from '../lib/firebase';
 import {
@@ -30,6 +32,12 @@ import type {
   PublicProfile,
   RagCitationItem,
 } from '../types/domain';
+import {
+  exportConversationToPdf,
+  isImageAttachment,
+  loadImageAsDataUrl,
+  type PdfConversationMessage,
+} from '../utils/pdfExport';
 import { buildVoiceMessageBody, useVoiceComposer, type VoiceSendPayload } from '../hooks/useVoiceComposer';
 import { AgentAvatar } from './AgentAvatar';
 import { ProtectedAttachment } from './ProtectedAttachment';
@@ -46,6 +54,7 @@ interface Props {
   blockedUids: Set<string>;
   onBack: () => void;
   onNavigate: (tab: ActiveTab) => void;
+  onOpenContent?: (contentId: string) => void;
   onPromotedToUnified: (conversationId: string) => void;
   onDeletedThread: () => void;
 }
@@ -83,6 +92,7 @@ export const WhatsAppAIThread: React.FC<Props> = ({
   blockedUids,
   onBack,
   onNavigate,
+  onOpenContent,
   onPromotedToUnified,
   onDeletedThread,
 }) => {
@@ -101,6 +111,11 @@ export const WhatsAppAIThread: React.FC<Props> = ({
   const [prepOpen, setPrepOpen] = useState(false);
   const [prepSpecialty, setPrepSpecialty] = useState('Neuropediatria');
   const [prepObs, setPrepObs] = useState('');
+  const [pdfModalOpen, setPdfModalOpen] = useState(false);
+  const [pdfRangeMode, setPdfRangeMode] = useState<'all' | 'range'>('all');
+  const [pdfStartIndex, setPdfStartIndex] = useState(1);
+  const [pdfEndIndex, setPdfEndIndex] = useState(1);
+  const [exportingPdf, setExportingPdf] = useState(false);
   const endRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -212,6 +227,7 @@ export const WhatsAppAIThread: React.FC<Props> = ({
       if (data.emergencyGuidance) setEmergency(data.emergencyGuidance);
       const citations = Array.isArray(data.citations) ? data.citations : [];
       const citationStrings = citations.map((c) => `${c.title} (${c.sourceName})`);
+      const citationIds = citations.map((c) => c.docId).filter(Boolean).slice(0, 8);
 
       if (Array.isArray(data.agentTurns) && data.agentTurns.length > 0) {
         for (let i = 0; i < data.agentTurns.length; i += 1) {
@@ -223,6 +239,7 @@ export const WhatsAppAIThread: React.FC<Props> = ({
             modelUsed: label,
             fallbackUsed: Boolean(data.fallbackUsed),
             citations: i === data.agentTurns.length - 1 ? citationStrings : undefined,
+            citationIds: i === data.agentTurns.length - 1 && citationIds.length > 0 ? citationIds : undefined,
           });
         }
       } else {
@@ -233,6 +250,7 @@ export const WhatsAppAIThread: React.FC<Props> = ({
           modelUsed: `${responder}${data.modelUsed || 'Assistente'}`.slice(0, 120),
           fallbackUsed: Boolean(data.fallbackUsed),
           citations: citationStrings,
+          citationIds: citationIds.length > 0 ? citationIds : undefined,
         });
       }
 
@@ -321,6 +339,20 @@ export const WhatsAppAIThread: React.FC<Props> = ({
         </div>
 
         <div className="flex items-center gap-1 shrink-0">
+          <button
+            type="button"
+            onClick={() => {
+              setPdfRangeMode('all');
+              setPdfStartIndex(1);
+              setPdfEndIndex(Math.max(1, messages.length));
+              setPdfModalOpen(true);
+            }}
+            aria-label="Exportar PDF"
+            title="Exportar conversa em PDF"
+            className="min-h-[40px] min-w-[40px] rounded-full text-[#54656D] dark:text-[#AEBAC1] hover:bg-black/5 flex items-center justify-center"
+          >
+            <FileDown size={18} />
+          </button>
           <button
             type="button"
             onClick={() => setSearchOpen((v) => !v)}
@@ -468,9 +500,27 @@ export const WhatsAppAIThread: React.FC<Props> = ({
                   <details className="mt-1.5 pt-1 border-t border-black/10 dark:border-white/10 text-[11px] text-[#54656D] dark:text-[#B4C0C6]">
                     <summary className="cursor-pointer font-medium">Fontes consultadas ({message.citations.length})</summary>
                     <div className="pt-1 space-y-1">
-                      {message.citations.map((citation, index) => (
-                        <p key={index}>· {citation}</p>
-                      ))}
+                      {message.citations.map((citation, index) => {
+                        const explicitId = message.citationIds?.[index];
+                        const matchedCatalog =
+                          (explicitId ? INITIAL_EDITORIAL_CATALOG.find((c) => c.id === explicitId) : undefined) ??
+                          INITIAL_EDITORIAL_CATALOG.find((c) =>
+                            citation.toLowerCase().includes(c.title.toLowerCase()),
+                          );
+                        const targetId = explicitId || matchedCatalog?.id;
+                        return targetId && onOpenContent ? (
+                          <button
+                            key={index}
+                            type="button"
+                            onClick={() => onOpenContent(targetId)}
+                            className="block text-left text-[#008069] dark:text-[#4DB69F] hover:underline"
+                          >
+                            · {citation} (abrir na Biblioteca)
+                          </button>
+                        ) : (
+                          <p key={index}>· {citation}</p>
+                        );
+                      })}
                     </div>
                   </details>
                 ) : null}
@@ -647,6 +697,20 @@ export const WhatsAppAIThread: React.FC<Props> = ({
                 type="button"
                 onClick={() => {
                   setDetailsOpen(false);
+                  setPdfRangeMode('all');
+                  setPdfStartIndex(1);
+                  setPdfEndIndex(Math.max(1, messages.length));
+                  setPdfModalOpen(true);
+                }}
+                className="w-full min-h-[44px] px-3 rounded-xl border border-[#DDE3E7] dark:border-[#34434B] text-xs font-medium flex items-center gap-2 hover:bg-[#F5F6F6] dark:hover:bg-[#2A3942]"
+              >
+                <FileDown size={16} className="text-[#008069] dark:text-[#4DB69F]" />
+                <span>Exportar conversa em PDF</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setDetailsOpen(false);
                   setInviteOpen(true);
                 }}
                 className="w-full min-h-[44px] px-3 rounded-xl border border-[#DDE3E7] dark:border-[#34434B] text-xs font-medium flex items-center gap-2 hover:bg-[#F5F6F6] dark:hover:bg-[#2A3942]"
@@ -769,6 +833,128 @@ export const WhatsAppAIThread: React.FC<Props> = ({
               </button>
             </div>
           </form>
+        </div>
+      )}
+      {pdfModalOpen && (
+        <div className="fixed inset-0 z-50 bg-black/45 flex items-center justify-center p-4" onClick={() => setPdfModalOpen(false)}>
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="Exportar conversa em PDF"
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md bg-white dark:bg-[#202C33] rounded-2xl p-5 space-y-4 shadow-xl"
+          >
+            <div className="flex items-center justify-between">
+              <h3 className="text-base font-semibold text-[#111B21] dark:text-[#E9EDEF]">Exportar conversa em PDF</h3>
+              <button type="button" onClick={() => setPdfModalOpen(false)} aria-label="Fechar">
+                <X size={18} />
+              </button>
+            </div>
+            <p className="text-xs text-[#667781] dark:text-[#AEBAC1]">
+              Inclui identificação dos participantes e agentes, datas, horários, anexos e referências citadas.
+            </p>
+            <div className="space-y-2 text-xs">
+              <label className="flex items-center gap-2 cursor-pointer">
+                <input
+                  type="radio"
+                  name="ai-pdf-range"
+                  checked={pdfRangeMode === 'all'}
+                  onChange={() => setPdfRangeMode('all')}
+                />
+                <span>Conversa inteira ({messages.length} mensagens)</span>
+              </label>
+              <label className="flex items-center gap-2 cursor-pointer">
+                <input
+                  type="radio"
+                  name="ai-pdf-range"
+                  checked={pdfRangeMode === 'range'}
+                  onChange={() => setPdfRangeMode('range')}
+                />
+                <span>Intervalo de mensagens</span>
+              </label>
+            </div>
+            {pdfRangeMode === 'range' && (
+              <div className="grid grid-cols-2 gap-3 text-xs">
+                <label className="space-y-1">
+                  <span className="block text-[#667781] dark:text-[#AEBAC1]">Da mensagem nº</span>
+                  <input
+                    type="number"
+                    min={1}
+                    max={Math.max(1, messages.length)}
+                    value={pdfStartIndex}
+                    onChange={(e) => setPdfStartIndex(Math.max(1, Number(e.target.value) || 1))}
+                    className="w-full h-10 px-3 rounded-xl bg-[#F0F2F5] dark:bg-[#2A3942]"
+                  />
+                </label>
+                <label className="space-y-1">
+                  <span className="block text-[#667781] dark:text-[#AEBAC1]">Até a mensagem nº</span>
+                  <input
+                    type="number"
+                    min={1}
+                    max={Math.max(1, messages.length)}
+                    value={pdfEndIndex}
+                    onChange={(e) => setPdfEndIndex(Math.max(1, Number(e.target.value) || 1))}
+                    className="w-full h-10 px-3 rounded-xl bg-[#F0F2F5] dark:bg-[#2A3942]"
+                  />
+                </label>
+              </div>
+            )}
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setPdfModalOpen(false)}
+                className="min-h-[40px] px-4 rounded-xl border border-[#DDE3E7] dark:border-[#34434B] text-sm"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                disabled={exportingPdf || messages.length === 0}
+                onClick={async () => {
+                  setExportingPdf(true);
+                  try {
+                    const startIdx = pdfRangeMode === 'range' ? Math.max(0, pdfStartIndex - 1) : 0;
+                    const endIdx = pdfRangeMode === 'range' ? Math.min(messages.length - 1, Math.max(startIdx, pdfEndIndex - 1)) : messages.length - 1;
+                    const pdfMessages: PdfConversationMessage[] = await Promise.all(
+                      messages.map(async (m, idx) => {
+                        const isSelected = idx >= startIdx && idx <= endIdx;
+                        const headerInfo = extractAgentHeader(m.modelUsed, activeAgent?.name);
+                        const imageDataUrl =
+                          isSelected && m.attachmentUrl && isImageAttachment(m.attachmentUrl, m.attachmentName)
+                            ? await loadImageAsDataUrl(m.attachmentUrl, authFetch)
+                            : null;
+                        return {
+                          id: m.id,
+                          senderName: m.role === 'user' ? profile.displayName : headerInfo.name,
+                          isAgent: m.role === 'assistant',
+                          agentLabel: m.role === 'assistant' ? headerInfo.name : undefined,
+                          timestampLabel: timestamp(m.createdAt),
+                          body: m.content,
+                          citations: m.citations,
+                          attachmentUrl: m.attachmentUrl,
+                          attachmentName: m.attachmentName,
+                          imageDataUrl,
+                        };
+                      }),
+                    );
+                    exportConversationToPdf({
+                      conversationTitle: threadTitle || activeAgent?.name || 'Conversa Stella',
+                      participants: [profile.displayName, activeAgent?.name || 'Stella'],
+                      messages: pdfMessages,
+                      range: pdfRangeMode === 'range' ? { startIndex: startIdx, endIndex: endIdx } : undefined,
+                    });
+                    setPdfModalOpen(false);
+                    setNotice('PDF da conversa gerado e baixado.');
+                  } finally {
+                    setExportingPdf(false);
+                  }
+                }}
+                className="min-h-[40px] px-4 rounded-xl bg-[#00A884] text-white text-sm font-medium disabled:opacity-50"
+              >
+                {exportingPdf ? 'Gerando PDF...' : 'Baixar PDF'}
+              </button>
+            </div>
+          </div>
         </div>
       )}
     </div>

@@ -5,6 +5,7 @@ import {
   doc,
   getDoc,
   getDocs,
+  increment,
   limit,
   orderBy,
   query,
@@ -14,6 +15,7 @@ import {
   where,
   writeBatch,
 } from 'firebase/firestore';
+import type { EditorialCatalogItem } from '../../shared/editorialCatalog';
 import { auth, BOOTSTRAPPED_ADMIN_EMAIL, db, handleFirestoreError, OperationType } from '../lib/firebase';
 import type {
   AIConversation,
@@ -209,6 +211,7 @@ export async function bootstrapUserAccount(params: {
         notifyCommunity: true,
         notifyMessages: true,
         notifyEvents: true,
+        notifyEditorial: true,
         updatedAt: serverTimestamp(),
       };
       await setDoc(privRef, privPayload);
@@ -227,6 +230,7 @@ export async function bootstrapUserAccount(params: {
         notifyCommunity: true,
         notifyMessages: true,
         notifyEvents: true,
+        notifyEditorial: true,
       };
     } else {
       privateProfile = privSnap.data() as PrivateProfile;
@@ -1205,6 +1209,7 @@ export async function sendChatMessage(params: {
   senderName: string;
   body: string;
   agentId?: string;
+  citationIds?: string[];
   replyToId?: string;
   replyToPreview?: string;
   attachmentUrl?: string;
@@ -1220,6 +1225,7 @@ export async function sendChatMessage(params: {
         senderName: params.senderName,
         body: params.body.trim(),
         agentId: params.agentId || undefined,
+        citationIds: params.citationIds?.slice(0, 8),
         replyToId: params.replyToId || undefined,
         replyToPreview: params.replyToPreview ? params.replyToPreview.slice(0, 160) : undefined,
         attachmentUrl: params.attachmentUrl || undefined,
@@ -1233,30 +1239,41 @@ export async function sendChatMessage(params: {
       lastMessageAt: serverTimestamp(),
     });
 
-    // Notifica os demais participantes sem bloquear o envio caso a notificação falhe.
+    // Notifica os demais participantes e incrementa unreadCount sem bloquear o envio.
     try {
       if (params.notifyParticipants === false) return msgRef.id;
       const conversationSnap = await getDoc(doc(db, 'conversations', params.conversationId));
       const participantUids = conversationSnap.exists()
         ? (conversationSnap.data().participantUids as string[] | undefined) ?? []
         : [];
-      await Promise.all(participantUids
-        .filter((uid) => uid && uid !== params.senderUid)
-        .map(async (recipientUid) => {
-          const notificationId = `msg_${msgRef.id.slice(0, 40)}_${recipientUid.slice(0, 60)}`;
-          await setDoc(doc(db, 'notifications', notificationId), cleanUndefined({
-            recipientUid,
-            type: 'message',
-            title: params.agentId ? 'Nova resposta de um agente' : `Nova mensagem de ${params.senderName}`,
-            body: params.body.trim().slice(0, 300) || 'Você recebeu um anexo.',
-            read: false,
-            conversationId: params.conversationId,
-            messageId: msgRef.id,
-            senderUid: params.senderUid,
-            senderName: params.senderName.slice(0, 80),
-            createdAt: serverTimestamp(),
-          }));
-        }));
+      await Promise.all(
+        participantUids
+          .filter((uid) => uid && uid !== params.senderUid)
+          .map(async (recipientUid) => {
+            await updateDoc(
+              doc(db, 'conversations', params.conversationId, 'members', recipientUid),
+              { unreadCount: increment(1) },
+            ).catch(() => undefined);
+
+            const notificationId = `msg_${msgRef.id.slice(0, 40)}_${recipientUid.slice(0, 60)}`;
+            await setDoc(
+              doc(db, 'notifications', notificationId),
+              cleanUndefined({
+                recipientUid,
+                type: 'message',
+                title: params.agentId ? 'Nova resposta de um agente' : `Nova mensagem de ${params.senderName}`,
+                body: params.body.trim().slice(0, 300) || 'Você recebeu um anexo.',
+                read: false,
+                conversationId: params.conversationId,
+                messageId: msgRef.id,
+                agentId: params.agentId || undefined,
+                senderUid: params.senderUid,
+                senderName: params.senderName.slice(0, 80),
+                createdAt: serverTimestamp(),
+              }),
+            ).catch(() => undefined);
+          }),
+      );
     } catch (notificationError) {
       console.warn('Mensagem enviada, mas não foi possível criar a notificação:', notificationError);
     }
@@ -1339,6 +1356,101 @@ export async function createEducationalContent(
   } catch (error) {
     handleFirestoreError(error, OperationType.CREATE, 'educational_contents');
   }
+}
+
+export async function upsertEditorialContent(
+  actorUid: string,
+  item: Omit<EducationalContent, 'createdAt'>,
+): Promise<void> {
+  const ref = doc(db, 'educational_contents', item.id);
+  try {
+    const existing = await getDoc(ref);
+    const payload = cleanUndefined({
+      title: item.title.slice(0, 180),
+      summary: item.summary.slice(0, 400),
+      body: item.body.slice(0, 12000),
+      category: item.category.slice(0, 80),
+      contentType: item.contentType,
+      author: item.author.slice(0, 120),
+      agentId: item.agentId?.slice(0, 64),
+      collaborativeAgents: item.collaborativeAgents?.slice(0, 12),
+      themes: item.themes?.slice(0, 10),
+      sourceName: item.sourceName.slice(0, 160),
+      sourceUrl: item.sourceUrl?.slice(0, 500),
+      publishedAt: item.publishedAt.slice(0, 40),
+      scheduledFor: item.scheduledFor?.slice(0, 40),
+      scheduleSlot: item.scheduleSlot,
+      calendarDay: item.calendarDay,
+      status: item.status ?? 'draft',
+      requiresEditorialValidation: item.requiresEditorialValidation,
+      validationStatus: item.validationStatus,
+      technicalReviewer: item.technicalReviewer?.slice(0, 120),
+      references: item.references?.slice(0, 10),
+      relatedContentIds: item.relatedContentIds?.slice(0, 10),
+      imageUrl: item.imageUrl?.slice(0, 500),
+      expandedImageUrl: item.expandedImageUrl?.slice(0, 500),
+      editorialNote: item.editorialNote?.slice(0, 500),
+      isOutdated: Boolean(item.isOutdated),
+      isDemo: false,
+      createdByUid: existing.exists()
+        ? String(existing.data()?.createdByUid || actorUid)
+        : actorUid,
+      createdAt: existing.exists() ? existing.data()?.createdAt : serverTimestamp(),
+    });
+    await setDoc(ref, payload);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, `educational_contents/${item.id}`);
+  }
+}
+
+export async function updateEditorialContentWorkflow(
+  contentId: string,
+  actorUid: string,
+  patch: Partial<EducationalContent>,
+): Promise<void> {
+  try {
+    await updateDoc(
+      doc(db, 'educational_contents', contentId),
+      cleanUndefined({
+        status: patch.status,
+        validationStatus: patch.validationStatus,
+        scheduledFor: patch.scheduledFor,
+        publishedAt: patch.publishedAt,
+        technicalReviewer: patch.technicalReviewer,
+        editorialNote: patch.editorialNote,
+        isOutdated: patch.isOutdated,
+      }),
+    );
+    await setDoc(doc(collection(db, 'audit_logs')), {
+      actorUid,
+      action: `editorial:${patch.status || patch.validationStatus || 'update'}`,
+      targetPath: `educational_contents/${contentId}`,
+      details: patch.editorialNote ? patch.editorialNote.slice(0, 300) : undefined,
+      createdAt: serverTimestamp(),
+    }).catch(() => undefined);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, `educational_contents/${contentId}`);
+  }
+}
+
+export async function syncEditorialCatalogToFirestore(
+  actorUid: string,
+  items: EditorialCatalogItem[],
+): Promise<{ synced: number; errors: number }> {
+  let synced = 0;
+  let errors = 0;
+  for (const item of items) {
+    try {
+      await upsertEditorialContent(actorUid, {
+        ...item,
+        createdByUid: actorUid,
+      });
+      synced += 1;
+    } catch {
+      errors += 1;
+    }
+  }
+  return { synced, errors };
 }
 
 // Professionals
@@ -1574,6 +1686,7 @@ export async function appendAIMessage(
         modelUsed: msg.modelUsed ? msg.modelUsed.slice(0, 120) : undefined,
         fallbackUsed: msg.fallbackUsed,
         citations: msg.citations?.slice(0, 8),
+        citationIds: msg.citationIds?.slice(0, 8),
         attachmentUrl: msg.attachmentUrl ? msg.attachmentUrl.slice(0, 500) : undefined,
         attachmentName: msg.attachmentName ? msg.attachmentName.slice(0, 180) : undefined,
         createdAt: serverTimestamp(),
@@ -1644,12 +1757,102 @@ export async function createUserNotification(
   }
 }
 
+export async function createSelfAgentReplyNotification(params: {
+  recipientUid: string;
+  conversationId: string;
+  messageId: string;
+  agentName: string;
+  agentId: string;
+  body: string;
+}): Promise<void> {
+  try {
+    const notifId = `self_agent_${params.messageId.slice(0, 40)}_${params.recipientUid.slice(0, 40)}`;
+    await setDoc(
+      doc(db, 'notifications', notifId),
+      cleanUndefined({
+        recipientUid: params.recipientUid,
+        type: 'message',
+        title: `${params.agentName} respondeu na conversa`,
+        body: params.body.trim().slice(0, 300) || 'Nova resposta disponível.',
+        read: false,
+        conversationId: params.conversationId,
+        messageId: params.messageId,
+        agentId: params.agentId.slice(0, 64),
+        senderUid: params.recipientUid,
+        senderName: params.agentName.slice(0, 80),
+        createdAt: serverTimestamp(),
+      }),
+    );
+  } catch {
+    // non-fatal notification failure
+  }
+}
+
+export async function createDailyEditorialDigestNotification(params: {
+  uid: string;
+  dateKey: string;
+  publishedItems: EducationalContent[];
+  notifyEditorial?: boolean;
+}): Promise<void> {
+  if (params.notifyEditorial === false || params.publishedItems.length === 0) return;
+  const safeDate = params.dateKey.replace(/[^a-zA-Z0-9_-]/g, '_');
+  const notifId = `editorial_${safeDate}_${params.uid.slice(0, 48)}`;
+  const ref = doc(db, 'notifications', notifId);
+  try {
+    const existing = await getDoc(ref);
+    if (existing.exists()) return;
+    const count = params.publishedItems.length;
+    const sampleTitles = params.publishedItems
+      .slice(0, 2)
+      .map((i) => i.title)
+      .join(' • ');
+    await setDoc(
+      ref,
+      cleanUndefined({
+        recipientUid: params.uid,
+        type: 'content',
+        title:
+          count === 1
+            ? 'Novo conteúdo publicado pelos agentes'
+            : `${count} novos conteúdos publicados hoje na Biblioteca`,
+        body: sampleTitles.slice(0, 300),
+        read: false,
+        contentId: params.publishedItems[0].id,
+        agentId: params.publishedItems[0].agentId,
+        targetTab: 'library',
+        createdAt: serverTimestamp(),
+      }),
+    );
+  } catch {
+    // non-fatal daily digest notification failure
+  }
+}
+
 export async function markNotificationRead(notifId: string): Promise<void> {
   try {
     await updateDoc(doc(db, 'notifications', notifId), { read: true });
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, `notifications/${notifId}`);
   }
+}
+
+export async function markConversationNotificationsRead(
+  notifications: NotificationItem[],
+  conversationId: string,
+): Promise<void> {
+  const unread = notifications.filter((n) => !n.read && n.conversationId === conversationId);
+  if (unread.length === 0) return;
+  await Promise.all(
+    unread.map((n) => updateDoc(doc(db, 'notifications', n.id), { read: true }).catch(() => undefined)),
+  );
+}
+
+export async function markAllNotificationsRead(notifications: NotificationItem[]): Promise<void> {
+  const unread = notifications.filter((n) => !n.read);
+  if (unread.length === 0) return;
+  await Promise.all(
+    unread.map((n) => updateDoc(doc(db, 'notifications', n.id), { read: true }).catch(() => undefined)),
+  );
 }
 
 export async function deleteAllMyUserData(uid: string): Promise<void> {

@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Bell,
   BookOpen,
@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import { onAuthStateChanged, type User as FirebaseUser } from 'firebase/auth';
 import { collection, limit, onSnapshot, orderBy, query, where } from 'firebase/firestore';
+import { getPublishedEditorialCatalog } from '../shared/editorialCatalog';
 import { AdminPanelView } from './components/AdminPanelView';
 import { AuthScreen } from './components/AuthScreen';
 import { CommunityFeed } from './components/CommunityFeed';
@@ -42,8 +43,11 @@ import {
 } from './lib/firebase';
 import {
   bootstrapUserAccount,
+  createDailyEditorialDigestNotification,
   getUserLikedPostIds,
   listPublicProfiles,
+  markAllNotificationsRead,
+  markConversationNotificationsRead,
   markNotificationRead,
 } from './services/firestoreService';
 import type {
@@ -101,10 +105,14 @@ export default function App() {
   const [directoryUsersError, setDirectoryUsersError] = useState<string | null>(null);
   const [blockedUids, setBlockedUids] = useState<Set<string>>(new Set());
   const [contents, setContents] = useState<EducationalContent[]>([]);
+  const [selectedLibraryContentId, setSelectedLibraryContentId] = useState<string | null>(null);
   const [favoriteLibIds, setFavoriteLibIds] = useState<Set<string>>(new Set());
   const [professionals, setProfessionals] = useState<ProfessionalProfile[]>([]);
   const [events, setEvents] = useState<CommunityEvent[]>([]);
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
+  const notifInitRef = useRef(false);
+  const seenNotifIdsRef = useRef<Set<string>>(new Set());
+  const lastDigestKeyRef = useRef<string | null>(null);
 
   useEffect(() => {
     const root = document.documentElement;
@@ -253,7 +261,7 @@ export default function App() {
       query(
         collection(db, 'educational_contents'),
         where('contentType', 'in', ['article', 'guide', 'material', 'video', 'document', 'faq']),
-        limit(40),
+        limit(100),
       ),
       (snap) => {
         setContents(
@@ -303,11 +311,34 @@ export default function App() {
         limit(50),
       ),
       (snap) => {
-        setNotifications(
-          snap.docs
-            .map((d) => ({ id: d.id, ...(d.data() as Omit<NotificationItem, 'id'>) }))
-            .sort((a, b) => toEpochMs(b.createdAt) - toEpochMs(a.createdAt)),
-        );
+        const nextList = snap.docs
+          .map((d) => ({ id: d.id, ...(d.data() as Omit<NotificationItem, 'id'>) }))
+          .sort((a, b) => toEpochMs(b.createdAt) - toEpochMs(a.createdAt));
+
+        if (!notifInitRef.current) {
+          notifInitRef.current = true;
+          seenNotifIdsRef.current = new Set(nextList.map((n) => n.id));
+        } else {
+          for (const item of nextList) {
+            if (!seenNotifIdsRef.current.has(item.id)) {
+              seenNotifIdsRef.current.add(item.id);
+              if (
+                !item.read
+                && typeof window !== 'undefined'
+                && 'Notification' in window
+                && Notification.permission === 'granted'
+              ) {
+                try {
+                  new Notification(item.title, { body: item.body });
+                } catch {
+                  // non-fatal browser notification error
+                }
+              }
+            }
+          }
+        }
+
+        setNotifications(nextList);
       },
       (err) => handleFirestoreError(err, OperationType.LIST, 'notifications'),
     );
@@ -332,6 +363,52 @@ export default function App() {
     () => notifications.filter((n) => !n.read).length,
     [notifications],
   );
+
+  const unreadByConversation = useMemo(() => {
+    const map: Record<string, number> = {};
+    for (const n of notifications) {
+      if (!n.read && n.conversationId) {
+        map[n.conversationId] = (map[n.conversationId] ?? 0) + 1;
+      }
+    }
+    return map;
+  }, [notifications]);
+
+  const unreadMessagesCount = useMemo(
+    () => Object.values(unreadByConversation).reduce((acc, count) => acc + count, 0),
+    [unreadByConversation],
+  );
+
+  useEffect(() => {
+    if (activeTab === 'chat' && activeConversationId) {
+      void markConversationNotificationsRead(notifications, activeConversationId);
+    }
+  }, [activeTab, activeConversationId, notifications]);
+
+  useEffect(() => {
+    if (!authReady || !isVerifiedUser || !firebaseUser || !publicProfile || !privateProfile) return;
+    if (privateProfile.notifyEditorial === false) return;
+    const brasiliaDateKey = new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'America/Sao_Paulo',
+    }).format(new Date());
+    const memoKey = `${firebaseUser.uid}_${brasiliaDateKey}`;
+    if (lastDigestKeyRef.current === memoKey) return;
+    lastDigestKeyRef.current = memoKey;
+
+    const publishedToday = getPublishedEditorialCatalog(new Date()).filter(
+      (item) => item.publishedAt === brasiliaDateKey,
+    );
+    const fallbackRecent = publishedToday.length > 0
+      ? publishedToday
+      : getPublishedEditorialCatalog(new Date()).slice(-3);
+
+    void createDailyEditorialDigestNotification({
+      uid: firebaseUser.uid,
+      dateKey: brasiliaDateKey,
+      publishedItems: fallbackRecent,
+      notifyEditorial: privateProfile.notifyEditorial,
+    });
+  }, [authReady, isVerifiedUser, firebaseUser, publicProfile, privateProfile]);
 
   if (!authReady || (firebaseUser && isVerifiedUser && bootstrapping && !publicProfile)) {
     return (
@@ -398,6 +475,14 @@ export default function App() {
     setNotifDrawerOpen(false);
   };
 
+  const handleOpenContentItem = (contentId: string) => {
+    setSelectedLibraryContentId(contentId);
+    setActiveTab('library');
+    setChatThreadOpen(false);
+    setMoreMenuOpen(false);
+    setNotifDrawerOpen(false);
+  };
+
   const hideMobileChrome = activeTab === 'chat' && chatThreadOpen;
 
   return (
@@ -425,6 +510,7 @@ export default function App() {
           <nav className="space-y-1">
             {navItems.map((item) => {
               const selected = activeTab === item.id;
+              const navBadge = item.id === 'chat' ? unreadMessagesCount : 0;
               return (
                 <button
                   key={item.id}
@@ -432,14 +518,21 @@ export default function App() {
                   onClick={() => handleSelectTab(item.id)}
                   aria-current={selected ? 'page' : undefined}
                   title={item.label}
-                  className={`w-full min-h-[44px] px-2.5 xl:px-3 rounded-xl flex items-center justify-center xl:justify-start gap-3 text-xs font-medium transition-colors whitespace-nowrap ${
+                  className={`w-full min-h-[44px] px-2.5 xl:px-3 rounded-xl flex items-center justify-center xl:justify-between gap-2 text-xs font-medium transition-colors whitespace-nowrap ${
                     selected
                       ? 'bg-[#D9FDD3] dark:bg-[#005C4B] text-[#0B251F] dark:text-[#E9EDEF] font-semibold'
                       : 'text-[#54656F] dark:text-[#AEBAC1] hover:bg-black/5 dark:hover:bg-white/5'
                   }`}
                 >
-                  <span className="shrink-0">{item.icon}</span>
-                  <span className="hidden xl:inline truncate">{item.label}</span>
+                  <span className="inline-flex items-center gap-3 min-w-0">
+                    <span className="shrink-0">{item.icon}</span>
+                    <span className="hidden xl:inline truncate">{item.label}</span>
+                  </span>
+                  {navBadge > 0 && (
+                    <span className="px-1.5 py-0.5 rounded-full bg-[#008069] text-white text-[10px] font-semibold tabular-nums">
+                      {navBadge}
+                    </span>
+                  )}
                 </button>
               );
             })}
@@ -532,15 +625,26 @@ export default function App() {
         {/* Notifications Panel */}
         {notifDrawerOpen && (
           <div className="fixed right-4 top-16 lg:top-4 z-50 w-80 max-w-[calc(100vw-2rem)] bg-white dark:bg-[#141D1A] border border-[#DDE5E1] dark:border-[#24332D] rounded-2xl p-4 shadow-lg space-y-3">
-            <div className="flex items-center justify-between">
+            <div className="flex items-center justify-between gap-2">
               <h2 className="text-sm font-semibold">Notificações</h2>
-              <button
-                type="button"
-                onClick={() => setNotifDrawerOpen(false)}
-                className="text-xs text-[#6B7B74] hover:text-[#14201C] dark:hover:text-[#EDF2EF]"
-              >
-                Fechar
-              </button>
+              <div className="flex items-center gap-2.5">
+                {unreadNotifCount > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => void markAllNotificationsRead(notifications)}
+                    className="text-[11px] font-medium text-[#1E6B5C] dark:text-[#4DB69F] hover:underline"
+                  >
+                    Marcar todas como lidas
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setNotifDrawerOpen(false)}
+                  className="text-xs text-[#6B7B74] hover:text-[#14201C] dark:hover:text-[#EDF2EF]"
+                >
+                  Fechar
+                </button>
+              </div>
             </div>
             {notifications.length === 0 ? (
               <p className="text-xs text-[#6B7B74]">Nenhuma notificação recente.</p>
@@ -554,6 +658,7 @@ export default function App() {
                       void markNotificationRead(n.id);
                       if (n.conversationId) handleOpenGroupChat(n.conversationId);
                       else if (n.postId) handleSelectTab('community');
+                      else if (n.contentId) handleOpenContentItem(n.contentId);
                       else setNotifDrawerOpen(false);
                     }}
                     className="w-full text-left py-2.5 text-xs space-y-0.5"
@@ -602,6 +707,7 @@ export default function App() {
             <ChatWorkspace
               profile={publicProfile}
               onNavigate={handleSelectTab}
+              onOpenContent={handleOpenContentItem}
               conversations={conversations}
               groups={groups}
               directoryUsers={directoryUsers}
@@ -610,6 +716,8 @@ export default function App() {
               syncActive={realtimeSync.connected}
               activeConversationId={activeConversationId}
               onSelectConversation={setActiveConversationId}
+              unreadByConversation={unreadByConversation}
+              onClearUnreadForConversation={(cid) => void markConversationNotificationsRead(notifications, cid)}
               onThreadOpenChange={setChatThreadOpen}
             />
           )}
@@ -627,6 +735,8 @@ export default function App() {
               profile={publicProfile}
               contents={contents}
               favoriteIds={favoriteLibIds}
+              selectedContentId={selectedLibraryContentId}
+              onClearSelectedContent={() => setSelectedLibraryContentId(null)}
             />
           )}
 
@@ -675,18 +785,24 @@ export default function App() {
             { id: 'library' as ActiveTab, label: 'Biblioteca', icon: <BookOpen className="w-5 h-5" /> },
           ].map((item) => {
             const selected = activeTab === item.id;
+            const navBadge = item.id === 'chat' ? unreadMessagesCount : 0;
             return (
               <button
                 key={item.id}
                 type="button"
                 onClick={() => handleSelectTab(item.id)}
                 aria-current={selected ? 'page' : undefined}
-                className={`h-full min-w-0 flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium transition-colors ${
+                className={`h-full min-w-0 flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium transition-colors relative ${
                   selected ? 'text-[#008069] dark:text-[#4DB69F]' : 'text-[#667781] dark:text-[#AEBAC1]'
                 }`}
               >
-                <span className={`w-11 h-7 rounded-full flex items-center justify-center ${selected ? 'bg-[#D9FDD3] dark:bg-[#164D3B]' : ''}`}>
+                <span className={`w-11 h-7 rounded-full flex items-center justify-center relative ${selected ? 'bg-[#D9FDD3] dark:bg-[#164D3B]' : ''}`}>
                   {item.icon}
+                  {navBadge > 0 && (
+                    <span className="absolute -top-0.5 right-0.5 min-w-4 h-4 px-1 rounded-full bg-[#008069] text-white text-[9px] font-bold flex items-center justify-center tabular-nums">
+                      {navBadge}
+                    </span>
+                  )}
                 </span>
                 <span className="truncate max-w-full px-1">{item.label}</span>
               </button>

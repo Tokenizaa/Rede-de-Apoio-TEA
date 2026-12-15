@@ -36,6 +36,8 @@ export interface PrivateProfile {
   notifyCommunity: boolean;
   notifyMessages: boolean;
   notifyEvents: boolean;
+  notifyEditorial?: boolean;
+  pushEnabled?: boolean;
   updatedAt?: unknown;
 }
 
@@ -135,6 +137,7 @@ export interface ChatMessage {
   senderName: string;
   body: string;
   agentId?: string;
+  citationIds?: string[];
   replyToId?: string;
   replyToPreview?: string;
   attachmentUrl?: string;
@@ -151,12 +154,25 @@ export interface EducationalContent {
   category: string;
   contentType: 'article' | 'guide' | 'material' | 'video' | 'document' | 'faq';
   author: string;
+  agentId?: string;
+  collaborativeAgents?: string[];
+  themes?: string[];
   sourceName: string;
   sourceUrl?: string;
   publishedAt: string;
+  scheduledFor?: string;
+  scheduleSlot?: '09:00' | '13:00' | '18:00';
+  calendarDay?: number;
+  status?: 'draft' | 'in_review' | 'approved' | 'scheduled' | 'published' | 'archived';
+  requiresEditorialValidation?: boolean;
+  validationStatus?: 'pending' | 'validated' | 'needs_revision';
   technicalReviewer?: string;
   references?: string[];
+  relatedContentIds?: string[];
   imageUrl?: string;
+  expandedImageUrl?: string;
+  editorialNote?: string;
+  isOutdated?: boolean;
   isDemo: boolean;
   createdByUid: string;
   createdAt?: unknown;
@@ -211,7 +227,7 @@ export interface ModerationReport {
 export interface NotificationItem {
   id: string;
   recipientUid: string;
-  type: 'message' | 'comment' | 'group' | 'event' | 'moderation';
+  type: 'message' | 'comment' | 'group' | 'event' | 'moderation' | 'content';
   title: string;
   body: string;
   read: boolean;
@@ -219,6 +235,9 @@ export interface NotificationItem {
   messageId?: string;
   postId?: string;
   commentId?: string;
+  contentId?: string;
+  agentId?: string;
+  targetTab?: ActiveTab;
   senderUid?: string;
   senderName?: string;
   createdAt?: unknown;
@@ -241,6 +260,7 @@ export interface AIMessage {
   modelUsed?: string;
   fallbackUsed?: boolean;
   citations?: string[];
+  citationIds?: string[];
   specialistsUsed?: string[];
   attachmentUrl?: string;
   attachmentName?: string;
@@ -252,6 +272,8 @@ export interface RagCitationItem {
   title: string;
   category: string;
   author: string;
+  agentId?: string;
+  isPlatformContent?: boolean;
   sourceName: string;
   sourceUrl?: string;
   publishedAt: string;

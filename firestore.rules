@@ -59,7 +59,7 @@ service cloud.firestore {
 
     function isValidPrivateProfile(data) {
       return data.keys().hasAll(['uid', 'email', 'lgpdConsentVersion', 'lgpdConsentAccepted', 'notifyCommunity', 'notifyMessages', 'notifyEvents', 'updatedAt'])
-        && data.keys().hasOnly(['uid', 'email', 'lgpdConsentVersion', 'lgpdConsentAccepted', 'notifyCommunity', 'notifyMessages', 'notifyEvents', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'email', 'lgpdConsentVersion', 'lgpdConsentAccepted', 'notifyCommunity', 'notifyMessages', 'notifyEvents', 'notifyEditorial', 'pushEnabled', 'updatedAt'])
         && isValidId(data.uid)
         && data.email is string && data.email.size() <= 180
         && data.lgpdConsentVersion is string && data.lgpdConsentVersion.size() >= 1 && data.lgpdConsentVersion.size() <= 40
@@ -67,6 +67,8 @@ service cloud.firestore {
         && data.notifyCommunity is bool
         && data.notifyMessages is bool
         && data.notifyEvents is bool
+        && (!('notifyEditorial' in data) || data.notifyEditorial is bool)
+        && (!('pushEnabled' in data) || data.pushEnabled is bool)
         && data.updatedAt is timestamp;
     }
 
@@ -202,11 +204,12 @@ service cloud.firestore {
 
     function isValidChatMessage(data) {
       return data.keys().hasAll(['senderUid', 'senderName', 'body', 'createdAt'])
-        && data.keys().hasOnly(['senderUid', 'senderName', 'body', 'agentId', 'replyToId', 'replyToPreview', 'attachmentUrl', 'attachmentName', 'reactions', 'createdAt'])
+        && data.keys().hasOnly(['senderUid', 'senderName', 'body', 'agentId', 'citationIds', 'replyToId', 'replyToPreview', 'attachmentUrl', 'attachmentName', 'reactions', 'createdAt'])
         && isValidId(data.senderUid)
         && data.senderName is string && data.senderName.size() >= 1 && data.senderName.size() <= 80
         && data.body is string && data.body.size() >= 1 && data.body.size() <= 8000
         && (!('agentId' in data) || (data.agentId is string && data.agentId in ['helena', 'direitos-legislacao', 'educacao-inclusiva', 'comunicacao-caa', 'desenvolvimento-aprendizagem', 'saude-terapias', 'assistencia-social', 'acolhimento-familiar', 'conhecimento-cientifico', 'rede-servicos', 'seguranca-protecao', 'stella']))
+        && (!('citationIds' in data) || (data.citationIds is list && data.citationIds.size() <= 8 && (data.citationIds.size() == 0 || data.citationIds[0] is string)))
         && (!('replyToId' in data) || (data.replyToId is string && data.replyToId.size() <= 128))
         && (!('replyToPreview' in data) || (data.replyToPreview is string && data.replyToPreview.size() <= 160))
         && (!('attachmentUrl' in data) || (data.attachmentUrl is string && data.attachmentUrl.size() <= 500))
@@ -226,19 +229,32 @@ service cloud.firestore {
 
     function isValidEducationalContent(data) {
       return data.keys().hasAll(['title', 'summary', 'body', 'category', 'contentType', 'author', 'sourceName', 'publishedAt', 'isDemo', 'createdByUid', 'createdAt'])
-        && data.keys().hasOnly(['title', 'summary', 'body', 'category', 'contentType', 'author', 'sourceName', 'sourceUrl', 'publishedAt', 'technicalReviewer', 'references', 'imageUrl', 'isDemo', 'createdByUid', 'createdAt'])
+        && data.keys().hasOnly(['title', 'summary', 'body', 'category', 'contentType', 'author', 'agentId', 'collaborativeAgents', 'themes', 'sourceName', 'sourceUrl', 'publishedAt', 'scheduledFor', 'scheduleSlot', 'calendarDay', 'status', 'requiresEditorialValidation', 'validationStatus', 'technicalReviewer', 'references', 'relatedContentIds', 'imageUrl', 'expandedImageUrl', 'editorialNote', 'isOutdated', 'isDemo', 'createdByUid', 'createdAt'])
         && data.title is string && data.title.size() >= 3 && data.title.size() <= 180
         && data.summary is string && data.summary.size() >= 10 && data.summary.size() <= 400
         && data.body is string && data.body.size() >= 20 && data.body.size() <= 12000
         && data.category is string && data.category.size() >= 2 && data.category.size() <= 80
         && data.contentType in ['article', 'guide', 'material', 'video', 'document', 'faq']
         && data.author is string && data.author.size() >= 2 && data.author.size() <= 120
+        && (!('agentId' in data) || (data.agentId is string && data.agentId.size() <= 64))
+        && (!('collaborativeAgents' in data) || (data.collaborativeAgents is list && data.collaborativeAgents.size() <= 12 && (data.collaborativeAgents.size() == 0 || data.collaborativeAgents[0] is string)))
+        && (!('themes' in data) || (data.themes is list && data.themes.size() <= 10 && (data.themes.size() == 0 || data.themes[0] is string)))
         && data.sourceName is string && data.sourceName.size() >= 2 && data.sourceName.size() <= 160
         && (!('sourceUrl' in data) || (data.sourceUrl is string && data.sourceUrl.size() <= 500))
         && data.publishedAt is string && data.publishedAt.size() >= 4 && data.publishedAt.size() <= 40
+        && (!('scheduledFor' in data) || (data.scheduledFor is string && data.scheduledFor.size() <= 40))
+        && (!('scheduleSlot' in data) || data.scheduleSlot in ['09:00', '13:00', '18:00'])
+        && (!('calendarDay' in data) || (data.calendarDay is int && data.calendarDay >= 1 && data.calendarDay <= 366))
+        && (!('status' in data) || data.status in ['draft', 'in_review', 'approved', 'scheduled', 'published', 'archived'])
+        && (!('requiresEditorialValidation' in data) || data.requiresEditorialValidation is bool)
+        && (!('validationStatus' in data) || data.validationStatus in ['pending', 'validated', 'needs_revision'])
         && (!('technicalReviewer' in data) || (data.technicalReviewer is string && data.technicalReviewer.size() <= 120))
         && (!('references' in data) || (data.references is list && data.references.size() <= 10 && (data.references.size() == 0 || data.references[0] is string)))
+        && (!('relatedContentIds' in data) || (data.relatedContentIds is list && data.relatedContentIds.size() <= 10 && (data.relatedContentIds.size() == 0 || data.relatedContentIds[0] is string)))
         && (!('imageUrl' in data) || (data.imageUrl is string && data.imageUrl.size() <= 500))
+        && (!('expandedImageUrl' in data) || (data.expandedImageUrl is string && data.expandedImageUrl.size() <= 500))
+        && (!('editorialNote' in data) || (data.editorialNote is string && data.editorialNote.size() <= 500))
+        && (!('isOutdated' in data) || data.isOutdated is bool)
         && data.isDemo is bool
         && isValidId(data.createdByUid)
         && data.createdAt is timestamp;
@@ -313,9 +329,9 @@ service cloud.firestore {
 
     function isValidNotification(data) {
       return data.keys().hasAll(['recipientUid', 'type', 'title', 'body', 'read', 'createdAt'])
-        && data.keys().hasOnly(['recipientUid', 'type', 'title', 'body', 'read', 'conversationId', 'messageId', 'postId', 'commentId', 'senderUid', 'senderName', 'createdAt'])
+        && data.keys().hasOnly(['recipientUid', 'type', 'title', 'body', 'read', 'conversationId', 'messageId', 'postId', 'commentId', 'contentId', 'agentId', 'targetTab', 'senderUid', 'senderName', 'createdAt'])
         && isValidId(data.recipientUid)
-        && data.type in ['message', 'comment', 'group', 'event', 'moderation']
+        && data.type in ['message', 'comment', 'group', 'event', 'moderation', 'content']
         && data.title is string && data.title.size() >= 2 && data.title.size() <= 120
         && data.body is string && data.body.size() >= 2 && data.body.size() <= 300
         && data.read is bool
@@ -323,6 +339,9 @@ service cloud.firestore {
         && (!('messageId' in data) || isValidId(data.messageId))
         && (!('postId' in data) || isValidId(data.postId))
         && (!('commentId' in data) || isValidId(data.commentId))
+        && (!('contentId' in data) || isValidId(data.contentId))
+        && (!('agentId' in data) || (data.agentId is string && data.agentId.size() <= 64))
+        && (!('targetTab' in data) || (data.targetTab is string && data.targetTab.size() <= 32))
         && (!('senderUid' in data) || isValidId(data.senderUid))
         && (!('senderName' in data) || (data.senderName is string && data.senderName.size() <= 80))
         && data.createdAt is timestamp;
@@ -341,12 +360,13 @@ service cloud.firestore {
 
     function isValidAIMessage(data) {
       return data.keys().hasAll(['role', 'content', 'createdAt'])
-        && data.keys().hasOnly(['role', 'content', 'modelUsed', 'fallbackUsed', 'citations', 'attachmentUrl', 'attachmentName', 'createdAt'])
+        && data.keys().hasOnly(['role', 'content', 'modelUsed', 'fallbackUsed', 'citations', 'citationIds', 'attachmentUrl', 'attachmentName', 'createdAt'])
         && data.role in ['user', 'assistant']
         && data.content is string && data.content.size() >= 1 && data.content.size() <= 8000
         && (!('modelUsed' in data) || (data.modelUsed is string && data.modelUsed.size() <= 120))
         && (!('fallbackUsed' in data) || data.fallbackUsed is bool)
         && (!('citations' in data) || (data.citations is list && data.citations.size() <= 8 && (data.citations.size() == 0 || data.citations[0] is string)))
+        && (!('citationIds' in data) || (data.citationIds is list && data.citationIds.size() <= 8 && (data.citationIds.size() == 0 || data.citationIds[0] is string)))
         && (!('attachmentUrl' in data) || (data.attachmentUrl is string && data.attachmentUrl.size() <= 500))
         && (!('attachmentName' in data) || (data.attachmentName is string && data.attachmentName.size() <= 180))
         && data.createdAt is timestamp;
@@ -398,7 +418,7 @@ service cloud.firestore {
       allow get: if isValidId(uid) && (isOwner(uid) || isAdmin());
       allow list: if isVerified() && resource.data.uid == request.auth.uid;
       allow create: if isValidId(uid) && isOwner(uid) && isValidPrivateProfile(incoming()) && incoming().uid == uid && incoming().updatedAt == request.time;
-      allow update: if isValidId(uid) && (isOwner(uid) || isAdmin()) && isValidPrivateProfile(incoming()) && incoming().uid == existing().uid && incoming().updatedAt == request.time && incoming().diff(existing()).affectedKeys().hasOnly(['email', 'lgpdConsentVersion', 'lgpdConsentAccepted', 'notifyCommunity', 'notifyMessages', 'notifyEvents', 'updatedAt']);
+      allow update: if isValidId(uid) && (isOwner(uid) || isAdmin()) && isValidPrivateProfile(incoming()) && incoming().uid == existing().uid && incoming().updatedAt == request.time && incoming().diff(existing()).affectedKeys().hasOnly(['email', 'lgpdConsentVersion', 'lgpdConsentAccepted', 'notifyCommunity', 'notifyMessages', 'notifyEvents', 'notifyEditorial', 'pushEnabled', 'updatedAt']);
       allow delete: if isValidId(uid) && (isOwner(uid) || isAdmin());
     }
 
@@ -629,9 +649,9 @@ service cloud.firestore {
       allow create: if isValidId(contentId) && isVerified() && isValidEducationalContent(incoming())
         && incoming().createdByUid == request.auth.uid && incoming().createdAt == request.time
         && (isAdmin() || isModeratorOrAdmin() || incoming().isDemo == true);
-      allow update: if isValidId(contentId) && isAdmin() && isValidEducationalContent(incoming())
+      allow update: if isValidId(contentId) && isModeratorOrAdmin() && isValidEducationalContent(incoming())
         && incoming().createdByUid == existing().createdByUid && incoming().createdAt == existing().createdAt;
-      allow delete: if isValidId(contentId) && isAdmin();
+      allow delete: if isValidId(contentId) && isModeratorOrAdmin();
     }
 
     match /library_favorites/{favId} {

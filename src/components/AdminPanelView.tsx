@@ -1,14 +1,30 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Activity,
+  Archive,
   BadgeCheck,
+  CalendarClock,
   Check,
+  CheckCircle2,
   Cpu,
+  FileCheck2,
   RefreshCw,
   ShieldAlert,
+  Sparkles,
   X,
 } from 'lucide-react';
 import { collection, getDocs, limit, orderBy, query } from 'firebase/firestore';
+import {
+  auditEditorialCatalog,
+  EDITORIAL_AGENT_LABELS,
+  INITIAL_EDITORIAL_CATALOG,
+  isEditorialTransitionAllowed,
+  resolveEffectiveEditorialStatus,
+  type EditorialAuditReport,
+  type EditorialCatalogItem,
+  type EditorialStatus,
+} from '../../shared/editorialCatalog';
+import { SPECIALIST_AGENT_CATALOG } from '../constants/agents';
 import { authFetch, db } from '../lib/firebase';
 import {
   adminModeratePost,
@@ -18,6 +34,9 @@ import {
   listAuditLogs,
   resolveModerationReport,
   seedInitialPlatformExamples,
+  syncEditorialCatalogToFirestore,
+  updateEditorialContentWorkflow,
+  upsertEditorialContent,
 } from '../services/firestoreService';
 import type {
   CommunityEvent,
@@ -134,8 +153,59 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
   const [libSummary, setLibSummary] = useState('');
   const [libBody, setLibBody] = useState('');
 
+  // Central Editorial & Daily AI Content Production state
+  const [editorialStatusFilter, setEditorialStatusFilter] = useState<'all' | EditorialStatus>('all');
+  const [editorialDayFilter, setEditorialDayFilter] = useState<'all' | number>('all');
+  const [editorialBusyId, setEditorialBusyId] = useState<string | null>(null);
+  const [syncingEditorial, setSyncingEditorial] = useState(false);
+  const [auditReport, setAuditReport] = useState<EditorialAuditReport | null>(null);
+  const [genAgentId, setGenAgentId] = useState('stella');
+  const [genTopic, setGenTopic] = useState('');
+  const [genType, setGenType] = useState<EducationalContent['contentType']>('guide');
+  const [genNotes, setGenNotes] = useState('');
+  const [generatingDraft, setGeneratingDraft] = useState(false);
+  const [generatedPreview, setGeneratedPreview] = useState<EditorialCatalogItem | null>(null);
+
   const isAdmin = role === 'superadmin' || role === 'admin';
   const isModOrAdmin = isAdmin || role === 'moderator';
+
+  const mergedEditorialItems = useMemo(() => {
+    const now = new Date();
+    const map = new Map<string, EducationalContent>();
+    for (const item of INITIAL_EDITORIAL_CATALOG) {
+      map.set(item.id, {
+        ...item,
+        status: resolveEffectiveEditorialStatus(item, now),
+      });
+    }
+    for (const custom of contents) {
+      const effective = resolveEffectiveEditorialStatus(
+        {
+          status: custom.status ?? 'published',
+          scheduledFor: custom.scheduledFor,
+          requiresEditorialValidation: Boolean(custom.requiresEditorialValidation),
+          validationStatus: custom.validationStatus ?? 'validated',
+          isOutdated: custom.isOutdated,
+        },
+        now,
+      );
+      map.set(custom.id, { ...custom, status: effective });
+    }
+    return Array.from(map.values()).sort((a, b) => {
+      const dayDiff = (a.calendarDay ?? 99) - (b.calendarDay ?? 99);
+      if (dayDiff !== 0) return dayDiff;
+      return String(a.scheduleSlot || '').localeCompare(String(b.scheduleSlot || ''));
+    });
+  }, [contents]);
+
+  const filteredEditorialItems = useMemo(() => {
+    return mergedEditorialItems.filter((item) => {
+      const st = item.status ?? 'published';
+      if (editorialStatusFilter !== 'all' && st !== editorialStatusFilter) return false;
+      if (editorialDayFilter !== 'all' && item.calendarDay !== editorialDayFilter) return false;
+      return true;
+    });
+  }, [mergedEditorialItems, editorialStatusFilter, editorialDayFilter]);
 
   const loadAiStatus = async () => {
     if (!isAdmin) return;
@@ -294,6 +364,180 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
     setFeedback('Conteúdo publicado na biblioteca e indexado no RAG.');
   };
 
+  const handleSyncEditorialCatalog = async () => {
+    setSyncingEditorial(true);
+    setFeedback(null);
+    try {
+      const res = await syncEditorialCatalogToFirestore(currentUid, INITIAL_EDITORIAL_CATALOG);
+      const dueRes = await authFetch('/api/editorial/publish-due', { method: 'POST' });
+      const dueData = dueRes.ok ? await dueRes.json() : null;
+      setFeedback(
+        `Catálogo editorial sincronizado: ${res.synced} gravado(s) no Firestore (${res.errors} erro(s)). RAG atualizado (${dueData?.syncedRag?.added ?? 0} indexado(s)).`,
+      );
+    } finally {
+      setSyncingEditorial(false);
+    }
+  };
+
+  const handlePublishDueNow = async () => {
+    setFeedback(null);
+    const res = await authFetch('/api/editorial/publish-due', { method: 'POST' });
+    if (res.ok) {
+      const data = await res.json();
+      setFeedback(
+        `Publicações programadas processadas: ${data.publishedIds?.length ?? 0} ativo(s), ${data.archivedIds?.length ?? 0} arquivado(s) no RAG.`,
+      );
+    }
+  };
+
+  const handleAuditEditorial = async () => {
+    setFeedback(null);
+    const res = await authFetch('/api/editorial/audit', { method: 'POST' });
+    if (res.ok) {
+      const report = (await res.json()) as EditorialAuditReport;
+      setAuditReport(report);
+      setFeedback(
+        report.ok
+          ? `Auditoria aprovada: ${report.totalCount}/${report.expectedCount} conteúdos distribuídos em ${report.daysCount} dias.`
+          : `Auditoria identificou ${report.errors.length} inconsistência(s).`,
+      );
+    } else {
+      const localReport = auditEditorialCatalog();
+      setAuditReport(localReport);
+    }
+  };
+
+  const handleGenerateDailyDraft = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setGeneratingDraft(true);
+    setFeedback(null);
+    try {
+      const res = await authFetch('/api/editorial/generate-daily', {
+        method: 'POST',
+        body: JSON.stringify({
+          agentId: genAgentId,
+          topic: genTopic,
+          contentType: genType,
+          customInstructions: genNotes,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.draft) {
+        setFeedback(data.error || 'Não foi possível gerar o rascunho diário.');
+        return;
+      }
+      setGeneratedPreview(data.draft as EditorialCatalogItem);
+      setFeedback('Rascunho diário gerado pelo agente. Revise e salve no fluxo editorial.');
+    } finally {
+      setGeneratingDraft(false);
+    }
+  };
+
+  const handleSaveGeneratedDraft = async (targetStatus: 'draft' | 'in_review') => {
+    if (!generatedPreview) return;
+    await upsertEditorialContent(currentUid, {
+      ...generatedPreview,
+      status: targetStatus,
+      createdByUid: currentUid,
+    });
+    setFeedback(
+      `Rascunho "${generatedPreview.title}" salvo no Firestore em estado "${targetStatus === 'in_review' ? 'Em revisão' : 'Rascunho'}".`,
+    );
+    setGeneratedPreview(null);
+    setGenTopic('');
+    setGenNotes('');
+  };
+
+  const handleEditorialWorkflowAction = async (
+    item: EducationalContent,
+    action: 'validate' | EditorialStatus,
+  ) => {
+    setEditorialBusyId(item.id);
+    setFeedback(null);
+    try {
+      const existsInFirestore = contents.some((c) => c.id === item.id);
+      const currentStatus = (item.status ?? 'published') as EditorialStatus;
+
+      if (action === 'validate') {
+        const nextFields = {
+          ...item,
+          validationStatus: 'validated' as const,
+          technicalReviewer: item.technicalReviewer || currentDisplayName,
+        };
+        if (existsInFirestore) {
+          await updateEditorialContentWorkflow(item.id, currentUid, {
+            validationStatus: 'validated',
+            technicalReviewer: nextFields.technicalReviewer,
+          });
+        } else {
+          await upsertEditorialContent(currentUid, {
+            ...nextFields,
+            isDemo: false,
+            createdByUid: currentUid,
+          });
+        }
+        setFeedback(`"${item.title}" marcado como validado por ${nextFields.technicalReviewer}.`);
+        return;
+      }
+
+      const check = isEditorialTransitionAllowed(currentStatus, action, {
+        requiresEditorialValidation: item.requiresEditorialValidation,
+        validationStatus: item.validationStatus,
+        references: item.references,
+        sourceName: item.sourceName,
+        technicalReviewer: item.technicalReviewer,
+      });
+      if (!check.allowed) {
+        setFeedback(check.reason || 'Transição editorial não permitida.');
+        return;
+      }
+
+      const patch: Partial<EducationalContent> = {
+        status: action,
+        isOutdated: action === 'archived',
+        ...(action === 'published' ? { publishedAt: new Date().toISOString().slice(0, 10) } : {}),
+      };
+
+      if (existsInFirestore) {
+        await updateEditorialContentWorkflow(item.id, currentUid, patch);
+      } else {
+        await upsertEditorialContent(currentUid, {
+          ...item,
+          ...patch,
+          isDemo: false,
+          createdByUid: currentUid,
+        });
+      }
+
+      if (action === 'published') {
+        await authFetch('/api/rag/ingest', {
+          method: 'POST',
+          body: JSON.stringify({
+            id: item.id,
+            title: item.title,
+            category: item.category,
+            author: item.author,
+            agentId: item.agentId,
+            isPlatformContent: true,
+            sourceName: item.sourceName,
+            sourceUrl: item.sourceUrl,
+            publishedAt: patch.publishedAt || item.publishedAt,
+            technicalReviewer: item.technicalReviewer,
+            body: `${item.summary}\n\n${item.body}`,
+          }),
+        });
+      } else if (action === 'archived') {
+        await authFetch(`/api/rag/documents/${encodeURIComponent(item.id)}`, {
+          method: 'DELETE',
+        });
+      }
+
+      setFeedback(`Status de "${item.title}" atualizado para "${action}".`);
+    } finally {
+      setEditorialBusyId(null);
+    }
+  };
+
   return (
     <div className="space-y-6">
       <div>
@@ -371,7 +615,7 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
                   : 'bg-white dark:bg-[#141D1A] border border-[#DDE5E1] dark:border-[#24332D]'
               }`}
             >
-              Publicar na Biblioteca RAG
+              Central Editorial & Biblioteca RAG
             </button>
             <button
               type="button"
@@ -692,103 +936,370 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
         </div>
       )}
 
-      {/* Section: Publish to Library + RAG */}
+      {/* Section: Central Editorial & Library + RAG */}
       {section === 'library' && isAdmin && (
-        <form
-          onSubmit={handleAddLibraryAndRag}
-          className="bg-white dark:bg-[#141D1A] border border-[#DDE5E1] dark:border-[#24332D] rounded-2xl p-6 space-y-3"
-        >
-          <h3 className="text-base font-semibold">Publicar conteúdo verificado na Biblioteca + Índice RAG</h3>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <input
-              type="text"
-              required
-              value={libTitle}
-              onChange={(e) => setLibTitle(e.target.value)}
-              placeholder="Título do material"
-              className="min-h-[42px] px-3.5 py-2 rounded-xl bg-[#F6F8F7] dark:bg-[#0D1311] border border-[#DDE5E1] dark:border-[#24332D] text-sm"
-            />
-            <input
-              type="text"
-              required
-              value={libCategory}
-              onChange={(e) => setLibCategory(e.target.value)}
-              placeholder="Categoria"
-              className="min-h-[42px] px-3.5 py-2 rounded-xl bg-[#F6F8F7] dark:bg-[#0D1311] border border-[#DDE5E1] dark:border-[#24332D] text-sm"
-            />
-            <input
-              type="text"
-              required
-              value={libAuthor}
-              onChange={(e) => setLibAuthor(e.target.value)}
-              placeholder="Autoria"
-              className="min-h-[42px] px-3.5 py-2 rounded-xl bg-[#F6F8F7] dark:bg-[#0D1311] border border-[#DDE5E1] dark:border-[#24332D] text-sm"
-            />
-            <input
-              type="text"
-              required
-              value={libSource}
-              onChange={(e) => setLibSource(e.target.value)}
-              placeholder="Fonte oficial (obrigatório)"
-              className="min-h-[42px] px-3.5 py-2 rounded-xl bg-[#F6F8F7] dark:bg-[#0D1311] border border-[#DDE5E1] dark:border-[#24332D] text-sm"
-            />
+        <div className="space-y-6">
+          {/* Action bar */}
+          <div className="bg-white dark:bg-[#141D1A] border border-[#DDE5E1] dark:border-[#24332D] rounded-2xl p-5 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h3 className="text-base font-semibold flex items-center gap-2">
+                  <CalendarClock className="w-4 h-4 text-[#1E6B5C] dark:text-[#4DB69F]" />
+                  Central Editorial e Produção Diária (57 conteúdos / 19 dias)
+                </h3>
+                <p className="text-xs text-[#6B7B74] dark:text-[#84968F]">
+                  Publicações programadas às 09:00, 13:00 e 18:00 (horário de Brasília) com validação editorial para temas sensíveis.
+                </p>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  disabled={syncingEditorial}
+                  onClick={handleSyncEditorialCatalog}
+                  className="min-h-[38px] px-3.5 py-1.5 rounded-xl bg-[#1E6B5C] text-white text-xs font-medium"
+                >
+                  {syncingEditorial ? 'Sincronizando...' : 'Sincronizar catálogo (57) no Firestore e RAG'}
+                </button>
+                <button
+                  type="button"
+                  onClick={handlePublishDueNow}
+                  className="min-h-[38px] px-3.5 py-1.5 rounded-xl border border-[#DDE5E1] dark:border-[#24332D] text-xs font-medium hover:bg-[#EFF3F1] dark:hover:bg-[#192420]"
+                >
+                  Publicar agendados vencidos agora
+                </button>
+                <button
+                  type="button"
+                  onClick={handleAuditEditorial}
+                  className="min-h-[38px] px-3.5 py-1.5 rounded-xl border border-[#DDE5E1] dark:border-[#24332D] text-xs font-medium hover:bg-[#EFF3F1] dark:hover:bg-[#192420]"
+                >
+                  Auditar calendário (57/57)
+                </button>
+              </div>
+            </div>
+
+            {auditReport && (
+              <div className="p-3.5 rounded-xl bg-[#F6F8F7] dark:bg-[#0D1311] border border-[#DDE5E1] dark:border-[#24332D] text-xs space-y-1">
+                <p className="font-semibold">
+                  Auditoria: {auditReport.ok ? 'Aprovada' : 'Com pendências'} · {auditReport.totalCount}/{auditReport.expectedCount} itens · {auditReport.daysCount} dias
+                </p>
+                {auditReport.errors.length > 0 && (
+                  <p className="text-red-600">{auditReport.errors.join(' | ')}</p>
+                )}
+                {auditReport.warnings.length > 0 && (
+                  <p className="text-amber-600">{auditReport.warnings.length} alerta(s) de revisão pendente.</p>
+                )}
+              </div>
+            )}
           </div>
-          <input
-            type="text"
-            value={libReviewer}
-            onChange={(e) => setLibReviewer(e.target.value)}
-            placeholder="Revisão técnica (nome e registro profissional, opcional)"
-            className="w-full min-h-[42px] px-3.5 py-2 rounded-xl bg-[#F6F8F7] dark:bg-[#0D1311] border border-[#DDE5E1] dark:border-[#24332D] text-sm"
-          />
-          <input
-            type="text"
-            required
-            value={libSummary}
-            onChange={(e) => setLibSummary(e.target.value)}
-            placeholder="Resumo curto"
-            className="w-full min-h-[42px] px-3.5 py-2 rounded-xl bg-[#F6F8F7] dark:bg-[#0D1311] border border-[#DDE5E1] dark:border-[#24332D] text-sm"
-          />
-          <textarea
-            rows={4}
-            required
-            value={libBody}
-            onChange={(e) => setLibBody(e.target.value)}
-            placeholder="Texto completo com referências verificáveis..."
-            className="w-full p-3 rounded-xl bg-[#F6F8F7] dark:bg-[#0D1311] border border-[#DDE5E1] dark:border-[#24332D] text-sm"
-          />
-          <div className="flex flex-wrap items-center gap-2">
+
+          {/* Daily AI Generator */}
+          <form
+            onSubmit={handleGenerateDailyDraft}
+            className="bg-white dark:bg-[#141D1A] border border-[#DDE5E1] dark:border-[#24332D] rounded-2xl p-5 space-y-3"
+          >
+            <h3 className="text-base font-semibold flex items-center gap-2">
+              <Sparkles className="w-4 h-4 text-[#1E6B5C] dark:text-[#4DB69F]" />
+              Gerar rascunho diário com agente especialista
+            </h3>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <select
+                value={genAgentId}
+                onChange={(e) => setGenAgentId(e.target.value)}
+                className="min-h-[40px] px-3 py-1.5 rounded-xl bg-[#F6F8F7] dark:bg-[#0D1311] border border-[#DDE5E1] dark:border-[#24332D] text-xs font-medium"
+              >
+                {SPECIALIST_AGENT_CATALOG.map((ag) => (
+                  <option key={ag.id} value={ag.id}>
+                    {ag.name} — {ag.specialty}
+                  </option>
+                ))}
+              </select>
+              <select
+                value={genType}
+                onChange={(e) => setGenType(e.target.value as EducationalContent['contentType'])}
+                className="min-h-[40px] px-3 py-1.5 rounded-xl bg-[#F6F8F7] dark:bg-[#0D1311] border border-[#DDE5E1] dark:border-[#24332D] text-xs font-medium"
+              >
+                <option value="guide">Guia prático</option>
+                <option value="article">Artigo</option>
+                <option value="material">Material educativo</option>
+                <option value="faq">Perguntas frequentes</option>
+                <option value="document">Documento</option>
+              </select>
+              <input
+                type="text"
+                value={genTopic}
+                onChange={(e) => setGenTopic(e.target.value)}
+                placeholder="Tema do conteúdo (ex.: Adaptação sensorial no refeitório)"
+                className="min-h-[40px] px-3 py-1.5 rounded-xl bg-[#F6F8F7] dark:bg-[#0D1311] border border-[#DDE5E1] dark:border-[#24332D] text-xs"
+              />
+            </div>
+            <input
+              type="text"
+              value={genNotes}
+              onChange={(e) => setGenNotes(e.target.value)}
+              placeholder="Diretrizes ou enfoque específico para o rascunho (opcional)"
+              className="w-full min-h-[40px] px-3 py-1.5 rounded-xl bg-[#F6F8F7] dark:bg-[#0D1311] border border-[#DDE5E1] dark:border-[#24332D] text-xs"
+            />
             <button
               type="submit"
-              className="min-h-[42px] px-5 py-2 rounded-xl bg-[#1E6B5C] text-white text-xs font-medium"
+              disabled={generatingDraft}
+              className="min-h-[40px] px-4 py-2 rounded-xl bg-[#1E6B5C] text-white text-xs font-medium"
             >
-              Publicar e indexar no RAG
+              {generatingDraft ? 'Gerando rascunho...' : 'Gerar rascunho com IA'}
             </button>
-            <button
-              type="button"
-              onClick={handleSyncRagLibrary}
-              className="min-h-[42px] px-4 py-2 rounded-xl border border-[#DDE5E1] dark:border-[#24332D] text-xs font-medium hover:bg-[#EFF3F1] dark:hover:bg-[#192420]"
-            >
-              Reindexar biblioteca atual ({contents.length})
-            </button>
-            <button
-              type="button"
-              onClick={async () => {
-                setFeedback(null);
-                const res = await seedInitialPlatformExamples(currentUid, currentDisplayName);
-                const errText =
-                  res.errors.length > 0
-                    ? ` · ${res.errors.length} erro(s): ${res.errors[0].target} (${res.errors[0].message})`
-                    : '';
-                setFeedback(
-                  `Exemplos iniciais: ${res.created} criado(s), ${res.skippedExisting} já existente(s)${errText}.`,
+
+            {generatedPreview && (
+              <div className="p-4 rounded-xl bg-[#EFF3F1] dark:bg-[#192420] border border-[#DDE5E1] dark:border-[#24332D] space-y-2 text-xs">
+                <p className="font-semibold text-sm">{generatedPreview.title}</p>
+                <p className="text-[#4A5A54] dark:text-[#A3B5AE]">{generatedPreview.summary}</p>
+                <p className="whitespace-pre-line max-h-40 overflow-y-auto text-[#2C3A35] dark:text-[#D1DDD8]">
+                  {generatedPreview.body}
+                </p>
+                <div className="flex flex-wrap gap-2 pt-2">
+                  <button
+                    type="button"
+                    onClick={() => void handleSaveGeneratedDraft('draft')}
+                    className="min-h-[36px] px-3 py-1.5 rounded-lg bg-white dark:bg-[#141D1A] border border-[#DDE5E1] dark:border-[#24332D] font-medium"
+                  >
+                    Salvar como rascunho
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void handleSaveGeneratedDraft('in_review')}
+                    className="min-h-[36px] px-3 py-1.5 rounded-lg bg-[#1E6B5C] text-white font-medium"
+                  >
+                    Enviar para revisão editorial
+                  </button>
+                </div>
+              </div>
+            )}
+          </form>
+
+          {/* Editorial Calendar & Status Workflow */}
+          <div className="bg-white dark:bg-[#141D1A] border border-[#DDE5E1] dark:border-[#24332D] rounded-2xl p-5 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <h3 className="text-base font-semibold">
+                Calendário Editorial e Fluxo de Aprovação ({filteredEditorialItems.length})
+              </h3>
+              <div className="flex flex-wrap gap-2">
+                <select
+                  aria-label="Filtrar por estado editorial"
+                  value={editorialStatusFilter}
+                  onChange={(e) => setEditorialStatusFilter(e.target.value as 'all' | EditorialStatus)}
+                  className="min-h-[38px] px-3 py-1.5 rounded-xl bg-[#F6F8F7] dark:bg-[#0D1311] border border-[#DDE5E1] dark:border-[#24332D] text-xs"
+                >
+                  <option value="all">Todos os estados</option>
+                  <option value="draft">Rascunho</option>
+                  <option value="in_review">Em revisão</option>
+                  <option value="approved">Aprovado</option>
+                  <option value="scheduled">Agendado</option>
+                  <option value="published">Publicado</option>
+                  <option value="archived">Arquivado</option>
+                </select>
+                <select
+                  aria-label="Filtrar por dia do calendário"
+                  value={editorialDayFilter}
+                  onChange={(e) =>
+                    setEditorialDayFilter(e.target.value === 'all' ? 'all' : Number(e.target.value))
+                  }
+                  className="min-h-[38px] px-3 py-1.5 rounded-xl bg-[#F6F8F7] dark:bg-[#0D1311] border border-[#DDE5E1] dark:border-[#24332D] text-xs"
+                >
+                  <option value="all">Todos os dias (1 a 19)</option>
+                  {Array.from({ length: 19 }, (_, idx) => idx + 1).map((d) => (
+                    <option key={d} value={d}>
+                      Dia {d} (09:00, 13:00, 18:00)
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
+            <div className="divide-y divide-[#DDE5E1] dark:divide-[#24332D] max-h-[540px] overflow-y-auto pr-1">
+              {filteredEditorialItems.map((item) => {
+                const effStatus = (item.status ?? 'published') as EditorialStatus;
+                const agentName = item.agentId ? EDITORIAL_AGENT_LABELS[item.agentId]?.name ?? item.agentId : item.author;
+                const needsValidation = Boolean(item.requiresEditorialValidation) && item.validationStatus !== 'validated';
+                const isBusy = editorialBusyId === item.id;
+                return (
+                  <div key={item.id} className="py-3 flex flex-col lg:flex-row lg:items-center justify-between gap-3 text-xs">
+                    <div className="space-y-1 min-w-0">
+                      <div className="flex flex-wrap items-center gap-2 text-[11px] text-[#6B7B74] dark:text-[#84968F]">
+                        {item.calendarDay && (
+                          <span className="font-semibold text-[#1E6B5C] dark:text-[#4DB69F]">
+                            Dia {item.calendarDay} · {item.scheduleSlot || '09:00'} BRT
+                          </span>
+                        )}
+                        <span>{agentName}</span>
+                        <span>· Status: <strong>{effStatus}</strong></span>
+                        {item.requiresEditorialValidation && (
+                          <span className={needsValidation ? 'text-amber-600 font-medium' : 'text-emerald-700 dark:text-emerald-400'}>
+                            · {needsValidation ? 'Validação pendente' : 'Validado'}
+                          </span>
+                        )}
+                      </div>
+                      <p className="font-semibold text-sm truncate">{item.title}</p>
+                      <p className="text-[#4A5A54] dark:text-[#A3B5AE] truncate">
+                        Fonte: {item.sourceName}
+                      </p>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                      {needsValidation && (
+                        <button
+                          type="button"
+                          disabled={isBusy}
+                          onClick={() => void handleEditorialWorkflowAction(item, 'validate')}
+                          className="px-2.5 py-1.5 rounded-lg bg-amber-600 text-white font-medium inline-flex items-center gap-1"
+                        >
+                          <FileCheck2 className="w-3.5 h-3.5" />
+                          Validar
+                        </button>
+                      )}
+                      {effStatus !== 'approved' && effStatus !== 'published' && effStatus !== 'archived' && (
+                        <button
+                          type="button"
+                          disabled={isBusy}
+                          onClick={() => void handleEditorialWorkflowAction(item, 'approved')}
+                          className="px-2.5 py-1.5 rounded-lg border border-[#DDE5E1] dark:border-[#24332D] hover:bg-[#EFF3F1] dark:hover:bg-[#192420]"
+                        >
+                          Aprovar
+                        </button>
+                      )}
+                      {(effStatus === 'approved' || effStatus === 'draft' || effStatus === 'in_review') && (
+                        <button
+                          type="button"
+                          disabled={isBusy}
+                          onClick={() => void handleEditorialWorkflowAction(item, 'published')}
+                          className="px-2.5 py-1.5 rounded-lg bg-[#1E6B5C] text-white font-medium inline-flex items-center gap-1"
+                        >
+                          <CheckCircle2 className="w-3.5 h-3.5" />
+                          Publicar
+                        </button>
+                      )}
+                      {effStatus === 'approved' && (
+                        <button
+                          type="button"
+                          disabled={isBusy}
+                          onClick={() => void handleEditorialWorkflowAction(item, 'scheduled')}
+                          className="px-2.5 py-1.5 rounded-lg border border-[#DDE5E1] dark:border-[#24332D]"
+                        >
+                          Agendar
+                        </button>
+                      )}
+                      {effStatus !== 'archived' && (
+                        <button
+                          type="button"
+                          disabled={isBusy}
+                          onClick={() => void handleEditorialWorkflowAction(item, 'archived')}
+                          className="px-2.5 py-1.5 rounded-lg border border-red-300 text-red-600 inline-flex items-center gap-1"
+                        >
+                          <Archive className="w-3.5 h-3.5" />
+                          Arquivar
+                        </button>
+                      )}
+                    </div>
+                  </div>
                 );
-              }}
-              className="min-h-[42px] px-4 py-2 rounded-xl border border-[#DDE5E1] dark:border-[#24332D] text-xs font-medium hover:bg-[#EFF3F1] dark:hover:bg-[#192420]"
-            >
-              Verificar/popular exemplos iniciais
-            </button>
+              })}
+            </div>
           </div>
-        </form>
+
+          {/* Manual single-item form */}
+          <form
+            onSubmit={handleAddLibraryAndRag}
+            className="bg-white dark:bg-[#141D1A] border border-[#DDE5E1] dark:border-[#24332D] rounded-2xl p-6 space-y-3"
+          >
+            <h3 className="text-base font-semibold">Publicar conteúdo manual verificado na Biblioteca + Índice RAG</h3>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <input
+                type="text"
+                required
+                value={libTitle}
+                onChange={(e) => setLibTitle(e.target.value)}
+                placeholder="Título do material"
+                className="min-h-[42px] px-3.5 py-2 rounded-xl bg-[#F6F8F7] dark:bg-[#0D1311] border border-[#DDE5E1] dark:border-[#24332D] text-sm"
+              />
+              <input
+                type="text"
+                required
+                value={libCategory}
+                onChange={(e) => setLibCategory(e.target.value)}
+                placeholder="Categoria"
+                className="min-h-[42px] px-3.5 py-2 rounded-xl bg-[#F6F8F7] dark:bg-[#0D1311] border border-[#DDE5E1] dark:border-[#24332D] text-sm"
+              />
+              <input
+                type="text"
+                required
+                value={libAuthor}
+                onChange={(e) => setLibAuthor(e.target.value)}
+                placeholder="Autoria"
+                className="min-h-[42px] px-3.5 py-2 rounded-xl bg-[#F6F8F7] dark:bg-[#0D1311] border border-[#DDE5E1] dark:border-[#24332D] text-sm"
+              />
+              <input
+                type="text"
+                required
+                value={libSource}
+                onChange={(e) => setLibSource(e.target.value)}
+                placeholder="Fonte oficial (obrigatório)"
+                className="min-h-[42px] px-3.5 py-2 rounded-xl bg-[#F6F8F7] dark:bg-[#0D1311] border border-[#DDE5E1] dark:border-[#24332D] text-sm"
+              />
+            </div>
+            <input
+              type="text"
+              value={libReviewer}
+              onChange={(e) => setLibReviewer(e.target.value)}
+              placeholder="Revisão técnica (nome e registro profissional, opcional)"
+              className="w-full min-h-[42px] px-3.5 py-2 rounded-xl bg-[#F6F8F7] dark:bg-[#0D1311] border border-[#DDE5E1] dark:border-[#24332D] text-sm"
+            />
+            <input
+              type="text"
+              required
+              value={libSummary}
+              onChange={(e) => setLibSummary(e.target.value)}
+              placeholder="Resumo curto"
+              className="w-full min-h-[42px] px-3.5 py-2 rounded-xl bg-[#F6F8F7] dark:bg-[#0D1311] border border-[#DDE5E1] dark:border-[#24332D] text-sm"
+            />
+            <textarea
+              rows={4}
+              required
+              value={libBody}
+              onChange={(e) => setLibBody(e.target.value)}
+              placeholder="Texto completo com referências verificáveis..."
+              className="w-full p-3 rounded-xl bg-[#F6F8F7] dark:bg-[#0D1311] border border-[#DDE5E1] dark:border-[#24332D] text-sm"
+            />
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="submit"
+                className="min-h-[42px] px-5 py-2 rounded-xl bg-[#1E6B5C] text-white text-xs font-medium"
+              >
+                Publicar e indexar no RAG
+              </button>
+              <button
+                type="button"
+                onClick={handleSyncRagLibrary}
+                className="min-h-[42px] px-4 py-2 rounded-xl border border-[#DDE5E1] dark:border-[#24332D] text-xs font-medium hover:bg-[#EFF3F1] dark:hover:bg-[#192420]"
+              >
+                Reindexar biblioteca atual ({contents.length})
+              </button>
+              <button
+                type="button"
+                onClick={async () => {
+                  setFeedback(null);
+                  const res = await seedInitialPlatformExamples(currentUid, currentDisplayName);
+                  const errText =
+                    res.errors.length > 0
+                      ? ` · ${res.errors.length} erro(s): ${res.errors[0].target} (${res.errors[0].message})`
+                      : '';
+                  setFeedback(
+                    `Exemplos iniciais: ${res.created} criado(s), ${res.skippedExisting} já existente(s)${errText}.`,
+                  );
+                }}
+                className="min-h-[42px] px-4 py-2 rounded-xl border border-[#DDE5E1] dark:border-[#24332D] text-xs font-medium hover:bg-[#EFF3F1] dark:hover:bg-[#192420]"
+              >
+                Verificar/popular exemplos iniciais
+              </button>
+            </div>
+          </form>
+        </div>
       )}
 
       {/* Section: User Roles */}

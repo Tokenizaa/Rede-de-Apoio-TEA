@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 600" width="800" height="600" role="img" aria-label="Ilustração editorial Stella">
+  <defs>
+    <linearGradient id="g_2261552387" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#EEF6F3"/>
+      <stop offset="100%" stop-color="#D8EBE5"/>
+    </linearGradient>
+  </defs>
+  <rect width="800" height="600" fill="url(#g_2261552387)"/>
+  <ellipse cx="-112" cy="66" rx="44" ry="27" transform="rotate(-12 -112 66)" fill="#B5D7CA" opacity="0.7"/>
+  <ellipse cx="376" cy="-36" rx="105" ry="71" transform="rotate(14 376 -36)" fill="#6FA996" opacity="0.5"/>
+  <path d="M96 516 C 280 264, 528 252, 704 516 Z" fill="#145345" opacity="0.2"/>
+</svg>

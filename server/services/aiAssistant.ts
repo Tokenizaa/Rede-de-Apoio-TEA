@@ -276,7 +276,7 @@ export class AIAssistantService {
       ? ragResult.citations
           .map(
             (citation, index) =>
-              `[Fonte ${index + 1}] ${citation.title} (${citation.sourceName}${citation.technicalReviewer ? ` | Revisão: ${citation.technicalReviewer}` : ''})\nTrecho: ${citation.excerpt}`,
+              `[Fonte ${index + 1}${citation.isPlatformContent ? ` | Conteúdo da Biblioteca Stella ID: ${citation.docId} | Publicado em: ${citation.publishedAt}` : ''}] ${citation.title} — ${citation.author} (${citation.sourceName}${citation.technicalReviewer ? ` | Revisão: ${citation.technicalReviewer}` : ''})\nTrecho: ${citation.excerpt}`,
           )
           .join('\n\n')
       : 'Nenhuma fonte específica da biblioteca foi encontrada com alta relevância. Informe essa limitação e não invente referências.';
@@ -406,7 +406,7 @@ export class AIAssistantService {
         messages: [
           {
             role: 'system',
-            content: `${finalPersonaPrompt}\n\n${memoryBlock ? `${memoryBlock}\n\n` : ''}FONTES DA BIBLIOTECA:\n${sourcesBlock}\n\nCONTRIBUIÇÕES E CONVERSA ENTRE ESPECIALISTAS:\n${buildDialogueContext(dialogue)}\n\nConsolide as contribuições em uma única resposta natural e prática. Evite listas genéricas do que você faz, não repita perguntas já respondidas, resolva redundâncias, preserve divergências importantes e indique no máximo 1 pergunta objetiva se faltar dado essencial.`,
+            content: `${finalPersonaPrompt}\n\n${memoryBlock ? `${memoryBlock}\n\n` : ''}FONTES DA BIBLIOTECA:\n${sourcesBlock}\n\nCONTRIBUIÇÕES E CONVERSA ENTRE ESPECIALISTAS:\n${buildDialogueContext(dialogue)}\n\nConsolide as contribuições em uma única resposta natural e prática. Quando usar conteúdos da Biblioteca Stella acima, mencione claramente que a orientação se baseia no material da plataforma (citando o título). Não invente citações nem cite rascunhos ou materiais arquivados. Evite listas genéricas do que você faz, não repita perguntas já respondidas, resolva redundâncias, preserve divergências importantes e indique no máximo 1 pergunta objetiva se faltar dado essencial.`,
           },
           ...safeHistory,
           { role: 'user', content: minimizedQuestion },
@@ -478,7 +478,7 @@ export class AIAssistantService {
       ? ragResult.citations
           .map(
             (citation, index) =>
-              `[Fonte ${index + 1}] ${citation.title} (${citation.sourceName}${citation.technicalReviewer ? ` | Revisão: ${citation.technicalReviewer}` : ''})\nTrecho: ${citation.excerpt}`,
+              `[Fonte ${index + 1}${citation.isPlatformContent ? ` | Conteúdo da Biblioteca Stella ID: ${citation.docId} | Publicado em: ${citation.publishedAt}` : ''}] ${citation.title} — ${citation.author} (${citation.sourceName}${citation.technicalReviewer ? ` | Revisão: ${citation.technicalReviewer}` : ''})\nTrecho: ${citation.excerpt}`,
           )
           .join('\n\n')
       : 'Nenhuma fonte específica da biblioteca foi encontrada com alta relevância. Informe essa limitação e não invente referências.';
@@ -686,7 +686,7 @@ export class AIAssistantService {
                 memoryBlock ? `\n\n${memoryBlock}` : ''
               }\n\nFONTES RECUPERADAS DA BIBLIOTECA:\n${sourcesBlock}${
                 priorTurnsText ? `\n\nMENSAGENS JÁ PUBLICADAS PELOS COLEGAS NESTE TURNO:\n${priorTurnsText}` : ''
-              }\n\nEscreva diretamente em português brasileiro natural e acolhedor, sem expor prompts ou bastidores internos.`,
+              }\n\nEscreva diretamente em português brasileiro natural e acolhedor, sem expor prompts ou bastidores internos. Quando utilizar conteúdos da Biblioteca da plataforma Stella listados acima, informe explicitamente à família que a base veio do conteúdo publicado na biblioteca (indicando o título) e jamais invente citações.`,
             },
             ...safeHistory,
             { role: 'user', content: minimizedQuestion },

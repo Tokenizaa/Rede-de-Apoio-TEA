@@ -10,6 +10,13 @@ import { ragEngine } from './services/rag/RagEngine.ts';
 import { SPECIALIST_AGENTS } from './services/agents/specialistAgents.ts';
 import { SpeechTranscriptionUnavailableError, transcribeAudioBase64 } from './services/speech/transcribe.ts';
 import { resolveSafeUpload, saveValidatedBase64Upload } from './services/uploads.ts';
+import {
+  auditEditorialCatalog,
+  generateDailyAgentDraft,
+  getResolvedEditorialCatalog,
+  publishDueEditorialContents,
+} from './services/editorial/editorialService.ts';
+import { INITIAL_EDITORIAL_CATALOG } from '../shared/editorialCatalog.ts';
 
 dotenv.config();
 
@@ -100,7 +107,19 @@ export function createApp() {
   });
 
   app.post('/api/rag/ingest', requireAdmin, apiLimiter, async (req: AuthRequest, res) => {
-    const { id, title, category, author, sourceName, sourceUrl, publishedAt, technicalReviewer, body } = req.body ?? {};
+    const {
+      id,
+      title,
+      category,
+      author,
+      agentId,
+      isPlatformContent,
+      sourceName,
+      sourceUrl,
+      publishedAt,
+      technicalReviewer,
+      body,
+    } = req.body ?? {};
     if (!id || !title || !category || !author || !sourceName || !publishedAt || !body) {
       res.status(400).json({ error: 'Campos obrigatórios ausentes para indexação na biblioteca.' });
       return;
@@ -110,6 +129,8 @@ export function createApp() {
       title: sanitizeText(String(title)),
       category: sanitizeText(String(category)),
       author: sanitizeText(String(author)),
+      agentId: typeof agentId === 'string' ? sanitizeText(agentId) : undefined,
+      isPlatformContent: typeof isPlatformContent === 'boolean' ? isPlatformContent : true,
       sourceName: sanitizeText(String(sourceName)),
       sourceUrl: typeof sourceUrl === 'string' ? sanitizeText(sourceUrl) : undefined,
       publishedAt: sanitizeText(String(publishedAt)),
@@ -117,6 +138,62 @@ export function createApp() {
       body: sanitizeText(String(body)),
     });
     res.status(201).json(result);
+  });
+
+  app.delete('/api/rag/documents/:docId', requireAdmin, apiLimiter, (req: AuthRequest, res) => {
+    const docId = Array.isArray(req.params.docId) ? req.params.docId[0] : req.params.docId;
+    const removed = ragEngine.removeDocument(sanitizeText(String(docId || '')));
+    res.json({ ok: true, removed });
+  });
+
+  // Central Editorial & Daily Agent Content Production APIs
+  app.get('/api/editorial/catalog', requireAuth, apiLimiter, (req: AuthRequest, res) => {
+    const includeUnpublished = Boolean(req.isAdmin && req.query.includeUnpublished === 'true');
+    const now = new Date();
+    ragEngine.syncPublishedCatalog(INITIAL_EDITORIAL_CATALOG, now);
+    const items = getResolvedEditorialCatalog({ includeUnpublished, now });
+    res.json({
+      items,
+      serverNowIso: now.toISOString(),
+      ...(req.isAdmin ? { audit: auditEditorialCatalog(INITIAL_EDITORIAL_CATALOG) } : {}),
+    });
+  });
+
+  app.post('/api/editorial/publish-due', requireAuth, apiLimiter, (_req: AuthRequest, res) => {
+    const now = new Date();
+    const outcome = publishDueEditorialContents(INITIAL_EDITORIAL_CATALOG, now);
+    res.json({
+      ...outcome,
+      serverNowIso: now.toISOString(),
+    });
+  });
+
+  app.post('/api/editorial/generate-daily', requireAdmin, aiLimiter, async (req: AuthRequest, res) => {
+    const { agentId, topic, customInstructions, contentType } = req.body ?? {};
+    const requestedAgentId = typeof agentId === 'string' && agentId.trim() ? agentId.trim() : 'stella';
+    const isKnown = requestedAgentId === 'stella' || SPECIALIST_AGENTS.some((a) => a.id === requestedAgentId);
+    if (!isKnown) {
+      res.status(400).json({ error: 'Agente não reconhecido para produção diária.' });
+      return;
+    }
+    try {
+      const draft = await generateDailyAgentDraft({
+        agentId: requestedAgentId,
+        topic: typeof topic === 'string' ? topic : undefined,
+        customInstructions: typeof customInstructions === 'string' ? customInstructions : undefined,
+        contentType: typeof contentType === 'string' ? (contentType as 'guide' | 'article' | 'material' | 'faq' | 'document' | 'video') : undefined,
+      });
+      res.status(201).json({ draft });
+    } catch (err: unknown) {
+      res.status(500).json({ error: err instanceof Error ? err.message : 'Falha ao gerar rascunho diário.' });
+    }
+  });
+
+  app.post('/api/editorial/audit', requireAdmin, apiLimiter, (req: AuthRequest, res) => {
+    const candidateItems = Array.isArray(req.body?.items) && req.body.items.length > 0
+      ? req.body.items
+      : INITIAL_EDITORIAL_CATALOG;
+    res.json(auditEditorialCatalog(candidateItems));
   });
 
   // NVIDIA Nemotron Assistant endpoints
