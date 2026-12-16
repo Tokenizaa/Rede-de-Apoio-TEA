@@ -224,6 +224,14 @@ export interface ModerationReport {
   updatedAt?: unknown;
 }
 
+export interface ConversationMember {
+  uid: string;
+  displayName: string;
+  unreadCount: number;
+  muted?: boolean;
+  joinedAt?: unknown;
+}
+
 export interface NotificationItem {
   id: string;
   recipientUid: string;
@@ -236,6 +244,8 @@ export interface NotificationItem {
   postId?: string;
   commentId?: string;
   contentId?: string;
+  groupId?: string;
+  eventId?: string;
   agentId?: string;
   targetTab?: ActiveTab;
   senderUid?: string;

@@ -31,12 +31,14 @@ import {
   type PostComment,
   type PublicProfile,
 } from '../types/domain';
+import { extractMentionedUids } from '../utils/chatPagination';
 
 interface CommunityFeedProps {
   profile: PublicProfile;
   posts: CommunityPost[];
   savedPostIds: Set<string>;
   likedPostIds: Set<string>;
+  directoryUsers?: PublicProfile[];
   loading: boolean;
 }
 
@@ -45,6 +47,7 @@ export const CommunityFeed: React.FC<CommunityFeedProps> = ({
   posts,
   savedPostIds,
   likedPostIds,
+  directoryUsers = [],
   loading,
 }) => {
   const [selectedCategory, setSelectedCategory] = useState<string>('Todas');
@@ -71,6 +74,7 @@ export const CommunityFeed: React.FC<CommunityFeedProps> = ({
   // Report Modal
   const [reportTarget, setReportTarget] = useState<CommunityPost | null>(null);
   const [reportReason, setReportReason] = useState('');
+  const [reportBusy, setReportBusy] = useState(false);
   const [reportSent, setReportSent] = useState<string | null>(null);
 
   // AI Discussion Summary
@@ -83,6 +87,8 @@ export const CommunityFeed: React.FC<CommunityFeedProps> = ({
   const [editTitle, setEditTitle] = useState('');
   const [editBody, setEditBody] = useState('');
   const [editCategory, setEditCategory] = useState<string>(COMMUNITY_CATEGORIES[0]);
+  const [editBusy, setEditBusy] = useState(false);
+  const [deletingPostId, setDeletingPostId] = useState<string | null>(null);
 
   useEffect(() => {
     setLocalLiked(new Set(likedPostIds));
@@ -97,7 +103,7 @@ export const CommunityFeed: React.FC<CommunityFeedProps> = ({
       return next;
     });
     try {
-      await togglePostLike(post.id, profile.uid, post.likesCount);
+      await togglePostLike(post.id, profile.uid, post.likesCount, profile.displayName);
     } catch {
       setLocalLiked((prev) => {
         const next = new Set(prev);
@@ -105,6 +111,8 @@ export const CommunityFeed: React.FC<CommunityFeedProps> = ({
         else next.delete(post.id);
         return next;
       });
+      setShareToast('Não foi possível registrar seu apoio agora.');
+      setTimeout(() => setShareToast(null), 3000);
     }
   };
 
@@ -155,6 +163,7 @@ export const CommunityFeed: React.FC<CommunityFeedProps> = ({
       });
     } finally {
       setUploading(false);
+      e.target.value = '';
     }
   };
 
@@ -237,35 +246,48 @@ export const CommunityFeed: React.FC<CommunityFeedProps> = ({
       return;
     }
     setExpandedPostId(postId);
-    const loaded = await listPostComments(postId);
-    setCommentsByPost((prev) => ({ ...prev, [postId]: loaded }));
+    try {
+      const loaded = await listPostComments(postId);
+      setCommentsByPost((prev) => ({ ...prev, [postId]: loaded }));
+    } catch {
+      setShareToast('Não foi possível carregar os comentários agora.');
+      setTimeout(() => setShareToast(null), 3000);
+    }
   };
 
   const handleAddComment = async (post: CommunityPost) => {
-    if (!commentDraft.trim()) return;
+    const cleanComment = commentDraft.trim();
+    if (!cleanComment) return;
     setCommentBusy(true);
     try {
       const screenRes = await authFetch('/api/moderation/screen', {
         method: 'POST',
-        body: JSON.stringify({ text: commentDraft }),
+        body: JSON.stringify({ text: cleanComment }),
       });
       const screen = await screenRes.json();
-      if (!screen.allowed) {
-        setComposerFeedback({ type: 'error', text: screen.reasons?.[0] || 'Comentário não permitido.' });
+      if (!screenRes.ok || !screen.allowed) {
+        setComposerFeedback({ type: 'error', text: screen.reasons?.[0] || screen.error || 'Comentário não permitido.' });
         return;
       }
+      const mentionedUids = extractMentionedUids(cleanComment, directoryUsers, profile.uid);
       await addPostComment({
         postId: post.id,
         authorUid: profile.uid,
         authorName: profile.displayName,
-        body: commentDraft,
+        body: cleanComment,
         parentCommentId: replyingTo?.id,
         currentCommentsCount: post.commentsCount,
+        mentionedUids,
       });
       setCommentDraft('');
       setReplyingTo(null);
       const refreshed = await listPostComments(post.id);
       setCommentsByPost((prev) => ({ ...prev, [post.id]: refreshed }));
+    } catch (err: unknown) {
+      setComposerFeedback({
+        type: 'error',
+        text: err instanceof Error ? err.message : 'Não foi possível enviar o comentário agora.',
+      });
     } finally {
       setCommentBusy(false);
     }
@@ -294,6 +316,8 @@ export const CommunityFeed: React.FC<CommunityFeedProps> = ({
         modelUsed: data.modelUsed,
         fallbackUsed: Boolean(data.fallbackUsed),
       });
+    } catch {
+      setComposerFeedback({ type: 'warning', text: 'Não foi possível resumir a discussão agora.' });
     } finally {
       setSummarizingId(null);
     }
@@ -308,17 +332,30 @@ export const CommunityFeed: React.FC<CommunityFeedProps> = ({
 
   const handleReportSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!reportTarget || reportReason.trim().length < 3) return;
-    await createReport({
-      reporterUid: profile.uid,
-      targetType: 'post',
-      targetId: reportTarget.id,
-      reason: reportReason,
-    });
-    setReportTarget(null);
-    setReportReason('');
-    setReportSent('Denúncia registrada para revisão da moderação humana.');
-    setTimeout(() => setReportSent(null), 4000);
+    const cleanReason = reportReason.trim();
+    if (!reportTarget || cleanReason.length < 3 || cleanReason.length > 500) {
+      setShareToast('Descreva o motivo da denúncia com pelo menos 3 caracteres.');
+      setTimeout(() => setShareToast(null), 3000);
+      return;
+    }
+    setReportBusy(true);
+    try {
+      await createReport({
+        reporterUid: profile.uid,
+        targetType: 'post',
+        targetId: reportTarget.id,
+        reason: cleanReason,
+      });
+      setReportTarget(null);
+      setReportReason('');
+      setReportSent('Denúncia registrada para revisão da moderação humana.');
+      setTimeout(() => setReportSent(null), 4000);
+    } catch (err: unknown) {
+      setShareToast(err instanceof Error ? err.message : 'Erro ao registrar denúncia.');
+      setTimeout(() => setShareToast(null), 3000);
+    } finally {
+      setReportBusy(false);
+    }
   };
 
   return (
@@ -538,11 +575,20 @@ export const CommunityFeed: React.FC<CommunityFeedProps> = ({
                         </button>
                         <button
                           type="button"
+                          disabled={deletingPostId === post.id}
                           onClick={async () => {
-                            await deleteOwnPost(post.id);
+                            setDeletingPostId(post.id);
+                            try {
+                              await deleteOwnPost(post.id);
+                            } catch (err: unknown) {
+                              setShareToast(err instanceof Error ? err.message : 'Não foi possível excluir a publicação.');
+                              setTimeout(() => setShareToast(null), 3000);
+                            } finally {
+                              setDeletingPostId(null);
+                            }
                           }}
                           aria-label="Excluir publicação"
-                          className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl text-[#6B7B74] hover:text-red-600 hover:bg-[#EFF3F1] dark:hover:bg-[#192420]"
+                          className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl text-[#6B7B74] hover:text-red-600 hover:bg-[#EFF3F1] dark:hover:bg-[#192420] disabled:opacity-50"
                         >
                           <Trash2 className="w-4 h-4" />
                         </button>
@@ -632,7 +678,12 @@ export const CommunityFeed: React.FC<CommunityFeedProps> = ({
                     </button>
                     <button
                       type="button"
-                      onClick={() => toggleSavedPost(profile.uid, post)}
+                      onClick={() => {
+                        void toggleSavedPost(profile.uid, post).catch(() => {
+                          setShareToast('Não foi possível atualizar os salvos.');
+                          setTimeout(() => setShareToast(null), 3000);
+                        });
+                      }}
                       aria-label={isSaved ? 'Remover dos salvos' : 'Salvar publicação'}
                       className={`min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl transition-colors ${
                         isSaved
@@ -744,9 +795,10 @@ export const CommunityFeed: React.FC<CommunityFeedProps> = ({
               </button>
               <button
                 type="submit"
-                className="min-h-[40px] px-4 py-2 rounded-xl bg-red-600 hover:bg-red-700 text-white text-sm font-medium"
+                disabled={reportBusy}
+                className="min-h-[40px] px-4 py-2 rounded-xl bg-red-600 hover:bg-red-700 text-white text-sm font-medium disabled:opacity-60"
               >
-                Enviar denúncia
+                {reportBusy ? 'Enviando...' : 'Enviar denúncia'}
               </button>
             </div>
           </form>
@@ -758,24 +810,43 @@ export const CommunityFeed: React.FC<CommunityFeedProps> = ({
           <form
             onSubmit={async (e) => {
               e.preventDefault();
-              const screenRes = await authFetch('/api/moderation/screen', {
-                method: 'POST',
-                body: JSON.stringify({ text: `${editTitle}\n${editBody}` }),
-              });
-              const screen = await screenRes.json();
-              if (!screen.allowed) {
+              const cleanTitle = editTitle.trim();
+              const cleanBody = editBody.trim();
+              if (cleanTitle.length < 3 || cleanTitle.length > 160 || cleanBody.length < 5 || cleanBody.length > 4000) {
                 setComposerFeedback({
                   type: 'error',
-                  text: screen.reasons?.[0] || 'Conteúdo bloqueado pelas diretrizes.',
+                  text: 'Título deve ter 3-160 caracteres e texto 5-4000 caracteres.',
                 });
                 return;
               }
-              await updateOwnPost(editingPost.id, {
-                title: editTitle,
-                body: editBody,
-                category: editCategory,
-              });
-              setEditingPost(null);
+              setEditBusy(true);
+              try {
+                const screenRes = await authFetch('/api/moderation/screen', {
+                  method: 'POST',
+                  body: JSON.stringify({ text: `${cleanTitle}\n${cleanBody}` }),
+                });
+                const screen = await screenRes.json();
+                if (!screenRes.ok || !screen.allowed) {
+                  setComposerFeedback({
+                    type: 'error',
+                    text: screen.reasons?.[0] || screen.error || 'Conteúdo bloqueado pelas diretrizes.',
+                  });
+                  return;
+                }
+                await updateOwnPost(editingPost.id, {
+                  title: cleanTitle,
+                  body: cleanBody,
+                  category: editCategory,
+                });
+                setEditingPost(null);
+              } catch (err: unknown) {
+                setComposerFeedback({
+                  type: 'error',
+                  text: err instanceof Error ? err.message : 'Erro ao salvar edição.',
+                });
+              } finally {
+                setEditBusy(false);
+              }
             }}
             className="max-w-lg w-full bg-white dark:bg-[#141D1A] border border-[#DDE5E1] dark:border-[#24332D] rounded-2xl p-6 space-y-3"
           >
@@ -819,9 +890,10 @@ export const CommunityFeed: React.FC<CommunityFeedProps> = ({
               </button>
               <button
                 type="submit"
-                className="min-h-[40px] px-5 py-2 rounded-xl bg-[#1E6B5C] text-white text-sm font-medium"
+                disabled={editBusy}
+                className="min-h-[40px] px-5 py-2 rounded-xl bg-[#1E6B5C] text-white text-sm font-medium disabled:opacity-60"
               >
-                Salvar edição
+                {editBusy ? 'Salvando...' : 'Salvar edição'}
               </button>
             </div>
           </form>

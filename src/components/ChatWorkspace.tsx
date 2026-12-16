@@ -1,8 +1,11 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  ArrowDown,
   ArrowLeft,
   AudioLines,
   Ban,
+  BellOff,
+  BellRing,
   BookOpen,
   Check,
   CheckCircle2,
@@ -29,12 +32,17 @@ import {
   collection,
   deleteDoc,
   doc,
+  endBefore,
+  getDocs,
   limit,
+  limitToLast,
   onSnapshot,
   orderBy,
   query,
   updateDoc,
   where,
+  type DocumentData,
+  type QueryDocumentSnapshot,
 } from 'firebase/firestore';
 import { INITIAL_EDITORIAL_CATALOG } from '../../shared/editorialCatalog';
 import {
@@ -55,6 +63,7 @@ import {
   ensureConversationMember,
   saveConversationMemory,
   sendChatMessage,
+  setConversationMuted,
   updateConversationAgents,
 } from '../services/firestoreService';
 import type {
@@ -67,6 +76,15 @@ import type {
   RagCitationItem,
   SupportGroup,
 } from '../types/domain';
+import {
+  applyAtMentionReplacement,
+  CHAT_PAGE_SIZE,
+  extractMentionedUids,
+  findActiveAtMentionQuery,
+  mergeChronologicalMessages,
+  normalizeMentionToken,
+  type ActiveAtMentionMatch,
+} from '../utils/chatPagination';
 import {
   exportConversationToPdf,
   isImageAttachment,
@@ -950,8 +968,16 @@ const UnifiedConversationThread: React.FC<UnifiedThreadProps> = ({
   onOpenContent,
   onBack,
 }) => {
-  const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [olderMessages, setOlderMessages] = useState<ChatMessage[]>([]);
+  const [liveTailMessages, setLiveTailMessages] = useState<ChatMessage[]>([]);
+  const [hasMoreOlder, setHasMoreOlder] = useState(false);
+  const [loadingOlder, setLoadingOlder] = useState(false);
+  const [pendingNewMessages, setPendingNewMessages] = useState(0);
+  const [muted, setMuted] = useState(false);
+  const [savingMute, setSavingMute] = useState(false);
   const [draft, setDraft] = useState('');
+  const [mentionMatch, setMentionMatch] = useState<ActiveAtMentionMatch | null>(null);
+  const [mentionActiveIdx, setMentionActiveIdx] = useState(0);
   const [sending, setSending] = useState(false);
   const [callingAgent, setCallingAgent] = useState(false);
   const [notice, setNotice] = useState('');
@@ -987,8 +1013,22 @@ const UnifiedConversationThread: React.FC<UnifiedThreadProps> = ({
   });
 
   const listRef = useRef<HTMLDivElement>(null);
+  const innerListRef = useRef<HTMLDivElement>(null);
   const endRef = useRef<HTMLDivElement>(null);
+  const draftRef = useRef<HTMLTextAreaElement>(null);
   const mountedRef = useRef(true);
+  const activeConvIdRef = useRef(conversation.id);
+  const tailFirstDocRef = useRef<QueryDocumentSnapshot<DocumentData> | null>(null);
+  const olderCursorDocRef = useRef<QueryDocumentSnapshot<DocumentData> | null>(null);
+  const initialScrollDoneRef = useRef(false);
+  const isNearBottomRef = useRef(true);
+  const prevTailLastIdRef = useRef<string | null>(null);
+  const selectedMentionUidsRef = useRef<Set<string>>(new Set());
+
+  const messages = useMemo(
+    () => mergeChronologicalMessages(olderMessages, liveTailMessages),
+    [olderMessages, liveTailMessages],
+  );
 
   useEffect(() => {
     mountedRef.current = true;
@@ -998,12 +1038,28 @@ const UnifiedConversationThread: React.FC<UnifiedThreadProps> = ({
   }, []);
 
   useEffect(() => {
+    activeConvIdRef.current = conversation.id;
+  }, [conversation.id]);
+
+  useEffect(() => {
     if (conversation.agentIds?.length && !conversation.groupId && selectedAgentMode === '') {
       setSelectedAgentMode(conversation.agentIds.length === 1 ? conversation.agentIds[0] : 'auto');
     }
   }, [conversation.id, conversation.agentIds, conversation.groupId]);
 
   useEffect(() => {
+    setOlderMessages([]);
+    setLiveTailMessages([]);
+    setHasMoreOlder(false);
+    setPendingNewMessages(0);
+    setMentionMatch(null);
+    tailFirstDocRef.current = null;
+    olderCursorDocRef.current = null;
+    initialScrollDoneRef.current = false;
+    isNearBottomRef.current = true;
+    prevTailLastIdRef.current = null;
+    selectedMentionUidsRef.current.clear();
+
     void ensureConversationMember({
       conversationId: conversation.id,
       uid: profile.uid,
@@ -1012,29 +1068,139 @@ const UnifiedConversationThread: React.FC<UnifiedThreadProps> = ({
     const q = query(
       collection(db, 'conversations', conversation.id, 'messages'),
       orderBy('createdAt', 'asc'),
-      limit(150),
+      limitToLast(CHAT_PAGE_SIZE),
     );
-    const unsub = onSnapshot(
+    const unsubMessages = onSnapshot(
       q,
-      (snap) => setMessages(snap.docs.map((d) => ({ id: d.id, ...d.data() } as ChatMessage))),
+      (snap) => {
+        const nextTail = snap.docs.map((d) => ({ id: d.id, ...d.data() } as ChatMessage));
+        tailFirstDocRef.current = snap.docs[0] ?? null;
+        if (!olderCursorDocRef.current) {
+          setHasMoreOlder(snap.docs.length >= CHAT_PAGE_SIZE);
+        }
+        const newLast = nextTail[nextTail.length - 1];
+        const tailChanged = Boolean(newLast && newLast.id !== prevTailLastIdRef.current);
+        prevTailLastIdRef.current = newLast?.id ?? null;
+
+        setLiveTailMessages(nextTail);
+
+        if (!initialScrollDoneRef.current) {
+          requestAnimationFrame(() => {
+            const el = listRef.current;
+            if (el) el.scrollTop = el.scrollHeight;
+            initialScrollDoneRef.current = true;
+            isNearBottomRef.current = true;
+          });
+        } else if (tailChanged) {
+          const sentByMe = newLast?.senderUid === profile.uid && !newLast?.agentId;
+          if (isNearBottomRef.current || sentByMe) {
+            requestAnimationFrame(() => {
+              const el = listRef.current;
+              if (el) el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' });
+            });
+            setPendingNewMessages(0);
+          } else {
+            setPendingNewMessages((prev) => prev + 1);
+          }
+        }
+      },
       (err) => handleFirestoreError(err, OperationType.LIST, `conversations/${conversation.id}/messages`),
+    );
+
+    const unsubSelfMember = onSnapshot(
+      doc(db, 'conversations', conversation.id, 'members', profile.uid),
+      (snap) => {
+        if (snap.exists()) {
+          setMuted(Boolean(snap.data()?.muted === true));
+        }
+      },
+      () => undefined,
     );
 
     updateDoc(doc(db, 'conversations', conversation.id, 'members', profile.uid), {
       unreadCount: 0,
     }).catch(() => undefined);
 
-    return unsub;
+    return () => {
+      unsubMessages();
+      unsubSelfMember();
+    };
   }, [conversation.id, profile.uid, profile.displayName]);
 
   useEffect(() => {
+    if (callingAgent && isNearBottomRef.current) {
+      endRef.current?.scrollIntoView({ behavior: 'smooth' });
+    }
+  }, [callingAgent]);
+
+  useEffect(() => {
+    const inner = innerListRef.current;
+    if (!inner || typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(() => {
+      const el = listRef.current;
+      if (el && isNearBottomRef.current && initialScrollDoneRef.current) {
+        el.scrollTop = el.scrollHeight;
+      }
+    });
+    observer.observe(inner);
+    return () => observer.disconnect();
+  }, [conversation.id]);
+
+  const loadOlderMessages = async () => {
+    const cursor = olderCursorDocRef.current ?? tailFirstDocRef.current;
+    if (!cursor || loadingOlder) return;
+    const el = listRef.current;
+    const prevScrollHeight = el?.scrollHeight ?? 0;
+    const prevScrollTop = el?.scrollTop ?? 0;
+
+    setLoadingOlder(true);
+    try {
+      const olderSnap = await getDocs(
+        query(
+          collection(db, 'conversations', conversation.id, 'messages'),
+          orderBy('createdAt', 'asc'),
+          endBefore(cursor),
+          limitToLast(CHAT_PAGE_SIZE),
+        ),
+      );
+      if (olderSnap.empty) {
+        setHasMoreOlder(false);
+        return;
+      }
+      const fetched = olderSnap.docs.map((d) => ({ id: d.id, ...d.data() } as ChatMessage));
+      olderCursorDocRef.current = olderSnap.docs[0] ?? null;
+      setHasMoreOlder(olderSnap.docs.length >= CHAT_PAGE_SIZE);
+      setOlderMessages((prev) => mergeChronologicalMessages(fetched, prev));
+      requestAnimationFrame(() => {
+        if (el) {
+          el.scrollTop = prevScrollTop + (el.scrollHeight - prevScrollHeight);
+        }
+      });
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : 'Não foi possível carregar mensagens anteriores.');
+    } finally {
+      setLoadingOlder(false);
+    }
+  };
+
+  const handleContainerScroll = () => {
     const el = listRef.current;
     if (!el) return;
     const distance = el.scrollHeight - el.scrollTop - el.clientHeight;
-    if (distance < 260) {
-      endRef.current?.scrollIntoView({ behavior: 'smooth' });
+    const near = distance < 140;
+    isNearBottomRef.current = near;
+    if (near && pendingNewMessages > 0) {
+      setPendingNewMessages(0);
     }
-  }, [messages.length, callingAgent]);
+  };
+
+  const scrollToLatest = () => {
+    const el = listRef.current;
+    if (!el) return;
+    el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' });
+    isNearBottomRef.current = true;
+    setPendingNewMessages(0);
+  };
 
   const otherProfile =
     conversation.type === 'direct' && conversation.participantUids.length === 2
@@ -1066,6 +1232,33 @@ const UnifiedConversationThread: React.FC<UnifiedThreadProps> = ({
       }),
     [conversation.participantUids, directoryUsers, profile],
   );
+
+  const mentionCandidates = useMemo(() => {
+    if (!mentionMatch) return [];
+    const q = normalizeMentionToken(mentionMatch.query);
+    const agentItems = SPECIALIST_AGENT_CATALOG.map((agent) => ({
+      kind: 'agent' as const,
+      key: `agent:${agent.id}`,
+      id: agent.id,
+      label: agent.name,
+      sublabel: agent.specialty,
+      searchHaystack: normalizeMentionToken(`${agent.name} ${agent.specialty}`),
+    }));
+    const humanItems = participantProfiles
+      .filter((u) => u.uid !== profile.uid && !blockedUids.has(u.uid))
+      .map((u) => ({
+        kind: 'user' as const,
+        key: `user:${u.uid}`,
+        id: u.uid,
+        label: u.displayName,
+        sublabel: 'Participante',
+        searchHaystack: normalizeMentionToken(u.displayName),
+      }));
+
+    return [...agentItems, ...humanItems]
+      .filter((item) => !q || item.searchHaystack.includes(q))
+      .slice(0, 8);
+  }, [mentionMatch, participantProfiles, profile.uid, blockedUids]);
 
   const invitableUsers = useMemo(() => {
     const q = participantSearch.trim().toLowerCase();
@@ -1230,7 +1423,7 @@ const UnifiedConversationThread: React.FC<UnifiedThreadProps> = ({
           citationIds: i === turns.length - 1 && citationIds.length > 0 ? citationIds : undefined,
         });
 
-        if (!mountedRef.current) {
+        if (!mountedRef.current || activeConvIdRef.current !== conversation.id) {
           void createSelfAgentReplyNotification({
             recipientUid: profile.uid,
             conversationId: conversation.id,
@@ -1309,6 +1502,11 @@ const UnifiedConversationThread: React.FC<UnifiedThreadProps> = ({
         return;
       }
 
+      const parsedMentionUids = extractMentionedUids(bodyText, participantProfiles, profile.uid);
+      const mentionedUids = Array.from(
+        new Set([...Array.from(selectedMentionUidsRef.current), ...parsedMentionUids]),
+      );
+
       await sendChatMessage({
         conversationId: conversation.id,
         senderUid: profile.uid,
@@ -1318,12 +1516,15 @@ const UnifiedConversationThread: React.FC<UnifiedThreadProps> = ({
         replyToPreview: replyTo?.body,
         attachmentUrl: attachmentUrl || undefined,
         attachmentName: attachmentName || undefined,
+        mentionedUids,
       });
 
       const shouldInvokeAgent =
         Boolean(draft.trim()) && (Boolean(selectedAgentMode) || detectExplicitAgentMention(bodyText));
 
       setDraft('');
+      setMentionMatch(null);
+      selectedMentionUidsRef.current.clear();
       setReplyTo(null);
       setAttachmentUrl('');
       setAttachmentName('');
@@ -1357,6 +1558,8 @@ const UnifiedConversationThread: React.FC<UnifiedThreadProps> = ({
         return;
       }
 
+      const mentionedUids = extractMentionedUids(bodyText, participantProfiles, profile.uid);
+
       await sendChatMessage({
         conversationId: conversation.id,
         senderUid: profile.uid,
@@ -1366,6 +1569,7 @@ const UnifiedConversationThread: React.FC<UnifiedThreadProps> = ({
         replyToPreview: replyTo?.body,
         attachmentUrl: payload.attachmentUrl,
         attachmentName: payload.attachmentName,
+        mentionedUids,
       });
 
       setReplyTo(null);
@@ -1409,6 +1613,9 @@ const UnifiedConversationThread: React.FC<UnifiedThreadProps> = ({
         targetName: target.displayName,
         nextTitle,
         agentIds: activeAgentIds,
+        invitedByUid: profile.uid,
+        invitedByName: profile.displayName,
+        conversationTitle: conversation.title,
       });
       setNotice(`${target.displayName} foi adicionado(a) à conversa.`);
     } catch (error) {
@@ -1600,21 +1807,36 @@ const UnifiedConversationThread: React.FC<UnifiedThreadProps> = ({
           </div>
         )}
 
-        <div
-          ref={listRef}
-          className="flex-1 min-h-0 overflow-y-auto p-3 sm:px-6 sm:py-4 space-y-2.5"
-          style={{
-            backgroundImage: 'radial-gradient(rgba(80,70,55,.055) .7px, transparent .7px)',
-            backgroundSize: '18px 18px',
-          }}
-        >
-          {!messages.length && (
-            <div className="max-w-lg mx-auto mt-6 px-5 py-4 rounded-xl bg-[#FFF7D6] dark:bg-[#182229] text-center shadow-xs space-y-2">
-              <p className="text-[13px] leading-5 text-[#54656D] dark:text-[#C5CDD2]">
-                Esta conversa reúne pessoas e agentes especialistas no mesmo histórico. Envie uma mensagem ou use o botão Participantes para convidar alguém ou chamar outro especialista.
-              </p>
-            </div>
-          )}
+        <div className="flex-1 min-h-0 relative flex flex-col">
+          <div
+            ref={listRef}
+            onScroll={handleContainerScroll}
+            className="flex-1 min-h-0 overflow-y-auto p-3 sm:px-6 sm:py-4"
+            style={{
+              backgroundImage: 'radial-gradient(rgba(80,70,55,.055) .7px, transparent .7px)',
+              backgroundSize: '18px 18px',
+            }}
+          >
+            <div ref={innerListRef} className="space-y-2.5">
+              {hasMoreOlder && (
+                <div className="flex justify-center pb-1">
+                  <button
+                    type="button"
+                    onClick={() => void loadOlderMessages()}
+                    disabled={loadingOlder}
+                    className="min-h-[36px] px-4 rounded-full bg-white/95 dark:bg-[#202C33] border border-[#DDE3E7] dark:border-[#34434B] text-xs font-medium text-[#008069] dark:text-[#4DB69F] shadow-xs hover:bg-[#F5F6F6] dark:hover:bg-[#2A3942] disabled:opacity-50"
+                  >
+                    {loadingOlder ? 'Carregando mensagens anteriores...' : 'Carregar mensagens anteriores'}
+                  </button>
+                </div>
+              )}
+              {!messages.length && (
+                <div className="max-w-lg mx-auto mt-6 px-5 py-4 rounded-xl bg-[#FFF7D6] dark:bg-[#182229] text-center shadow-xs space-y-2">
+                  <p className="text-[13px] leading-5 text-[#54656D] dark:text-[#C5CDD2]">
+                    Esta conversa reúne pessoas e agentes especialistas no mesmo histórico. Envie uma mensagem ou use o botão Participantes para convidar alguém ou chamar outro especialista.
+                  </p>
+                </div>
+              )}
 
           {filteredMessages.map((m) => {
             const isAgent = Boolean(m.agentId);
@@ -1757,14 +1979,26 @@ const UnifiedConversationThread: React.FC<UnifiedThreadProps> = ({
             );
           })}
 
-          {callingAgent && (
-            <div className="flex justify-start">
-              <div className="px-3.5 py-2 rounded-xl bg-white dark:bg-[#202C33] text-xs text-[#667781] dark:text-[#AEBAC1] shadow-xs">
-                Agente especialista preparando resposta na conversa…
-              </div>
+              {callingAgent && (
+                <div className="flex justify-start">
+                  <div className="px-3.5 py-2 rounded-xl bg-white dark:bg-[#202C33] text-xs text-[#667781] dark:text-[#AEBAC1] shadow-xs">
+                    Agente especialista preparando resposta na conversa…
+                  </div>
+                </div>
+              )}
+              <div ref={endRef} />
             </div>
+          </div>
+          {pendingNewMessages > 0 && (
+            <button
+              type="button"
+              onClick={scrollToLatest}
+              className="absolute bottom-3 right-4 z-10 min-h-[36px] px-3.5 rounded-full bg-[#008069] hover:bg-[#006B58] text-white text-xs font-semibold shadow-lg inline-flex items-center gap-1.5"
+            >
+              <ArrowDown size={14} />
+              <span>Novas mensagens ({pendingNewMessages})</span>
+            </button>
           )}
-          <div ref={endRef} />
         </div>
 
         {notice && (
@@ -1881,43 +2115,141 @@ const UnifiedConversationThread: React.FC<UnifiedThreadProps> = ({
             onSendVoice={voice.stopAndSendVoice}
           />
 
-          <div className="flex items-end gap-2">
-            <label
-              title="Anexar imagem, áudio ou PDF"
-              aria-label="Anexar arquivo"
-              className="w-11 h-11 shrink-0 rounded-full bg-white dark:bg-[#2A3942] text-[#54656D] dark:text-[#AEBAC1] flex items-center justify-center cursor-pointer hover:opacity-80"
-            >
-              <Paperclip size={18} />
-              <input
-                type="file"
-                accept="image/jpeg,image/png,image/webp,application/pdf,audio/webm,audio/ogg,audio/mp4,audio/wav,audio/mpeg"
-                onChange={(e) => void handleAttachment(e)}
-                className="sr-only"
+          <div className="relative">
+            {mentionMatch && mentionCandidates.length > 0 && (
+              <div
+                role="listbox"
+                aria-label="Sugestões de menção"
+                className="absolute bottom-full left-0 right-0 mb-2 max-h-56 overflow-y-auto rounded-2xl bg-white dark:bg-[#202C33] border border-[#DDE3E7] dark:border-[#34434B] shadow-xl divide-y divide-[#EFF3F1] dark:divide-[#2A3942] z-30"
+              >
+                {mentionCandidates.map((item, idx) => (
+                  <button
+                    key={item.key}
+                    type="button"
+                    role="option"
+                    aria-selected={idx === mentionActiveIdx}
+                    onMouseDown={(ev) => {
+                      ev.preventDefault();
+                      const { nextText, nextCaret } = applyAtMentionReplacement(draft, mentionMatch, item.label);
+                      if (item.kind === 'user') {
+                        selectedMentionUidsRef.current.add(item.id);
+                      }
+                      setDraft(nextText);
+                      setMentionMatch(null);
+                      setMentionActiveIdx(0);
+                      requestAnimationFrame(() => {
+                        if (draftRef.current) {
+                          draftRef.current.focus();
+                          draftRef.current.setSelectionRange(nextCaret, nextCaret);
+                        }
+                      });
+                    }}
+                    className={`w-full px-3 py-2 text-left flex items-center justify-between gap-2 text-xs transition-colors ${
+                      idx === mentionActiveIdx
+                        ? 'bg-[#E9F5F1] dark:bg-[#192B25]'
+                        : 'hover:bg-[#F5F6F6] dark:hover:bg-[#2A3942]'
+                    }`}
+                  >
+                    <span className="flex items-center gap-2 min-w-0">
+                      {item.kind === 'agent' ? (
+                        <AgentAvatar agentId={item.id} size="xs" />
+                      ) : (
+                        <span className="w-6 h-6 rounded-full bg-[#DCE8E2] dark:bg-[#193029] text-[#008069] dark:text-[#4DB69F] flex items-center justify-center font-semibold text-[11px] shrink-0">
+                          {item.label.slice(0, 1).toUpperCase()}
+                        </span>
+                      )}
+                      <span className="font-semibold text-[#111B21] dark:text-[#E9EDEF] truncate">
+                        @{item.label}
+                      </span>
+                    </span>
+                    <span className="text-[11px] text-[#667781] dark:text-[#AEBAC1] shrink-0">
+                      {item.sublabel}
+                    </span>
+                  </button>
+                ))}
+              </div>
+            )}
+
+            <div className="flex items-end gap-2">
+              <label
+                title="Anexar imagem, áudio ou PDF"
+                aria-label="Anexar arquivo"
+                className="w-11 h-11 shrink-0 rounded-full bg-white dark:bg-[#2A3942] text-[#54656D] dark:text-[#AEBAC1] flex items-center justify-center cursor-pointer hover:opacity-80"
+              >
+                <Paperclip size={18} />
+                <input
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp,application/pdf,audio/webm,audio/ogg,audio/mp4,audio/wav,audio/mpeg"
+                  onChange={(e) => void handleAttachment(e)}
+                  className="sr-only"
+                />
+              </label>
+
+              <button
+                type="button"
+                onClick={() => setEmojiOpen((v) => !v)}
+                aria-label="Inserir emoji"
+                className="w-11 h-11 shrink-0 rounded-full bg-white dark:bg-[#2A3942] text-[#54656D] dark:text-[#AEBAC1] flex items-center justify-center hover:opacity-80"
+              >
+                <Smile size={18} />
+              </button>
+
+              <textarea
+                ref={draftRef}
+                value={draft}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setDraft(val);
+                  const found = findActiveAtMentionQuery(val, e.target.selectionStart ?? val.length);
+                  setMentionMatch(found);
+                  setMentionActiveIdx(0);
+                }}
+                onKeyDown={(e) => {
+                  if (mentionMatch && mentionCandidates.length > 0) {
+                    if (e.key === 'ArrowDown') {
+                      e.preventDefault();
+                      setMentionActiveIdx((i) => (i + 1) % mentionCandidates.length);
+                      return;
+                    }
+                    if (e.key === 'ArrowUp') {
+                      e.preventDefault();
+                      setMentionActiveIdx((i) => (i - 1 + mentionCandidates.length) % mentionCandidates.length);
+                      return;
+                    }
+                    if (e.key === 'Escape') {
+                      e.preventDefault();
+                      setMentionMatch(null);
+                      return;
+                    }
+                    if (e.key === 'Enter' || e.key === 'Tab') {
+                      e.preventDefault();
+                      const chosen = mentionCandidates[mentionActiveIdx] ?? mentionCandidates[0];
+                      if (chosen) {
+                        const { nextText, nextCaret } = applyAtMentionReplacement(draft, mentionMatch, chosen.label);
+                        if (chosen.kind === 'user') {
+                          selectedMentionUidsRef.current.add(chosen.id);
+                        }
+                        setDraft(nextText);
+                        setMentionMatch(null);
+                        setMentionActiveIdx(0);
+                        requestAnimationFrame(() => {
+                          if (draftRef.current) {
+                            draftRef.current.setSelectionRange(nextCaret, nextCaret);
+                          }
+                        });
+                      }
+                      return;
+                    }
+                  }
+                  if (e.key === 'Enter' && !e.shiftKey) {
+                    e.preventDefault();
+                    void handleSend();
+                  }
+                }}
+                rows={1}
+                placeholder="Digite ou grave uma mensagem por voz (use @ para mencionar)..."
+                className="flex-1 min-w-0 resize-none max-h-28 min-h-[44px] rounded-2xl bg-white dark:bg-[#2A3942] px-4 py-2.5 text-sm text-[#111B21] dark:text-[#E9EDEF] outline-none placeholder:text-[#667781] dark:placeholder:text-[#8696A0]"
               />
-            </label>
-
-            <button
-              type="button"
-              onClick={() => setEmojiOpen((v) => !v)}
-              aria-label="Inserir emoji"
-              className="w-11 h-11 shrink-0 rounded-full bg-white dark:bg-[#2A3942] text-[#54656D] dark:text-[#AEBAC1] flex items-center justify-center hover:opacity-80"
-            >
-              <Smile size={18} />
-            </button>
-
-            <textarea
-              value={draft}
-              onChange={(e) => setDraft(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' && !e.shiftKey) {
-                  e.preventDefault();
-                  void handleSend();
-                }
-              }}
-              rows={1}
-              placeholder="Digite ou grave uma mensagem por voz..."
-              className="flex-1 min-w-0 resize-none max-h-28 min-h-[44px] rounded-2xl bg-white dark:bg-[#2A3942] px-4 py-2.5 text-sm text-[#111B21] dark:text-[#E9EDEF] outline-none placeholder:text-[#667781] dark:placeholder:text-[#8696A0]"
-            />
 
             {draft.trim() || attachmentUrl ? (
               <button
@@ -1939,7 +2271,8 @@ const UnifiedConversationThread: React.FC<UnifiedThreadProps> = ({
               >
                 <Mic size={19} />
               </button>
-            )}
+              )}
+            </div>
           </div>
         </form>
       </div>
@@ -2078,7 +2411,40 @@ const UnifiedConversationThread: React.FC<UnifiedThreadProps> = ({
             <div className="space-y-2 pt-3 border-t border-[#EFF3F1] dark:border-[#24332D]">
               <button
                 type="button"
+                disabled={savingMute}
+                onClick={async () => {
+                  setSavingMute(true);
+                  try {
+                    const nextMuted = !muted;
+                    await setConversationMuted(conversation.id, profile.uid, nextMuted);
+                    setMuted(nextMuted);
+                    setNotice(
+                      nextMuted
+                        ? 'Conversa silenciada. Você ainda receberá alertas se for mencionado(a) com @.'
+                        : 'Notificações desta conversa reativadas.',
+                    );
+                  } catch (error) {
+                    setNotice(error instanceof Error ? error.message : 'Não foi possível alterar notificações.');
+                  } finally {
+                    setSavingMute(false);
+                  }
+                }}
+                className="w-full min-h-[40px] px-3 rounded-xl border border-[#DDE3E7] dark:border-[#34434B] text-xs font-medium flex items-center gap-2 hover:bg-[#F5F6F6] dark:hover:bg-[#202C33] disabled:opacity-50"
+              >
+                {muted ? (
+                  <BellRing size={15} className="text-[#008069] dark:text-[#4DB69F]" />
+                ) : (
+                  <BellOff size={15} className="text-[#54656D] dark:text-[#AEBAC1]" />
+                )}
+                <span>{muted ? 'Reativar notificações' : 'Silenciar conversa'}</span>
+              </button>
+              <button
+                type="button"
                 onClick={() => {
+                  if (!conversation.participantUids.includes(profile.uid)) {
+                    setNotice('Apenas participantes aprovados desta conversa podem exportar o histórico.');
+                    return;
+                  }
                   setDetailsDrawerOpen(false);
                   setPdfRangeMode('all');
                   setPdfStartIndex(1);
@@ -2419,6 +2785,11 @@ const UnifiedConversationThread: React.FC<UnifiedThreadProps> = ({
                 type="button"
                 disabled={exportingPdf || messages.length === 0}
                 onClick={async () => {
+                  if (!conversation.participantUids.includes(profile.uid)) {
+                    setNotice('Apenas participantes desta conversa podem exportar o histórico.');
+                    setPdfModalOpen(false);
+                    return;
+                  }
                   setExportingPdf(true);
                   try {
                     const startIdx = pdfRangeMode === 'range' ? Math.max(0, pdfStartIndex - 1) : 0;

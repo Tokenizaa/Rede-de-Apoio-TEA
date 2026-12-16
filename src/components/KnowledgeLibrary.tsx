@@ -98,6 +98,7 @@ export const KnowledgeLibrary: React.FC<KnowledgeLibraryProps> = ({
   const [exportingBatch, setExportingBatch] = useState(false);
   const [ragResults, setRagResults] = useState<RagCitationItem[] | null>(null);
   const [searchingSemantic, setSearchingSemantic] = useState(false);
+  const [actionError, setActionError] = useState<string | null>(null);
 
   const mergedContents = useMemo(() => {
     const now = new Date();
@@ -200,10 +201,16 @@ export const KnowledgeLibrary: React.FC<KnowledgeLibraryProps> = ({
       return;
     }
     setSearchingSemantic(true);
+    setActionError(null);
     try {
       const res = await authFetch(`/api/rag/search?q=${encodeURIComponent(searchText.trim())}`);
       const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.error || 'Não foi possível consultar a busca semântica agora.');
+      }
       setRagResults(data.citations ?? []);
+    } catch (error) {
+      setActionError(error instanceof Error ? error.message : 'Erro ao executar busca semântica.');
     } finally {
       setSearchingSemantic(false);
     }
@@ -220,6 +227,7 @@ export const KnowledgeLibrary: React.FC<KnowledgeLibraryProps> = ({
 
   const handleExportSingle = async (item: EducationalContent) => {
     setExportingId(item.id);
+    setActionError(null);
     try {
       const relatedTitles = (item.relatedContentIds ?? [])
         .map((relId) => mergedContents.find((c) => c.id === relId)?.title)
@@ -235,6 +243,8 @@ export const KnowledgeLibrary: React.FC<KnowledgeLibraryProps> = ({
         relatedTitles,
         coverDataUrl,
       });
+    } catch (error) {
+      setActionError(error instanceof Error ? error.message : 'Não foi possível gerar o PDF agora.');
     } finally {
       setExportingId(null);
     }
@@ -244,8 +254,11 @@ export const KnowledgeLibrary: React.FC<KnowledgeLibraryProps> = ({
     const selectedItems = mergedContents.filter((c) => selectedForBatch.has(c.id));
     if (selectedItems.length === 0) return;
     setExportingBatch(true);
+    setActionError(null);
     try {
       exportBatchContentsToPdf(selectedItems);
+    } catch (error) {
+      setActionError(error instanceof Error ? error.message : 'Não foi possível gerar a coletânea em PDF.');
     } finally {
       setExportingBatch(false);
     }
@@ -405,6 +418,12 @@ export const KnowledgeLibrary: React.FC<KnowledgeLibraryProps> = ({
         ))}
       </div>
 
+      {actionError && (
+        <div className="p-3 rounded-xl bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900 text-xs text-red-700 dark:text-red-300">
+          {actionError}
+        </div>
+      )}
+
       {ragResults && (
         <div className="bg-[#EFF3F1] dark:bg-[#192420] border border-[#DDE5E1] dark:border-[#24332D] rounded-2xl p-5 space-y-3">
           <div className="flex items-center justify-between">
@@ -560,7 +579,11 @@ export const KnowledgeLibrary: React.FC<KnowledgeLibraryProps> = ({
 
                     <button
                       type="button"
-                      onClick={() => toggleLibraryFavorite(profile.uid, item)}
+                      onClick={() => {
+                        void toggleLibraryFavorite(profile.uid, item).catch(() => {
+                          setActionError('Não foi possível atualizar seus favoritos agora.');
+                        });
+                      }}
                       aria-label="Favoritar conteúdo"
                       className={`min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl ${
                         isFav

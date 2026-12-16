@@ -183,7 +183,9 @@ service cloud.firestore {
         && data.type in ['direct', 'group']
         && data.title is string && data.title.size() >= 1 && data.title.size() <= 120
         && (!('groupId' in data) || (data.groupId is string && data.groupId.size() <= 128))
-        && data.participantUids is list && data.participantUids.size() >= 1 && data.participantUids.size() <= 50 && data.participantUids[0] is string
+        && data.participantUids is list && data.participantUids.size() >= 1
+        && ((data.type == 'group' && 'groupId' in data) ? data.participantUids.size() <= 500 : data.participantUids.size() <= 50)
+        && data.participantUids[0] is string
         && (!('agentIds' in data) || (data.agentIds is list && data.agentIds.size() <= 12 && (data.agentIds.size() == 0 || data.agentIds[0] is string)))
         && (!('memorySummary' in data) || isValidMemorySummary(data.memorySummary))
         && (!('summonLog' in data) || isValidBoundedList(data.summonLog, 20))
@@ -195,10 +197,11 @@ service cloud.firestore {
 
     function isValidConversationMember(data) {
       return data.keys().hasAll(['uid', 'displayName', 'unreadCount', 'joinedAt'])
-        && data.keys().hasOnly(['uid', 'displayName', 'unreadCount', 'joinedAt'])
+        && data.keys().hasOnly(['uid', 'displayName', 'unreadCount', 'muted', 'joinedAt'])
         && isValidId(data.uid)
         && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80
         && data.unreadCount is int && data.unreadCount >= 0
+        && (!('muted' in data) || data.muted is bool)
         && data.joinedAt is timestamp;
     }
 
@@ -329,7 +332,7 @@ service cloud.firestore {
 
     function isValidNotification(data) {
       return data.keys().hasAll(['recipientUid', 'type', 'title', 'body', 'read', 'createdAt'])
-        && data.keys().hasOnly(['recipientUid', 'type', 'title', 'body', 'read', 'conversationId', 'messageId', 'postId', 'commentId', 'contentId', 'agentId', 'targetTab', 'senderUid', 'senderName', 'createdAt'])
+        && data.keys().hasOnly(['recipientUid', 'type', 'title', 'body', 'read', 'conversationId', 'messageId', 'postId', 'commentId', 'contentId', 'groupId', 'eventId', 'agentId', 'targetTab', 'senderUid', 'senderName', 'createdAt'])
         && isValidId(data.recipientUid)
         && data.type in ['message', 'comment', 'group', 'event', 'moderation', 'content']
         && data.title is string && data.title.size() >= 2 && data.title.size() <= 120
@@ -340,6 +343,8 @@ service cloud.firestore {
         && (!('postId' in data) || isValidId(data.postId))
         && (!('commentId' in data) || isValidId(data.commentId))
         && (!('contentId' in data) || isValidId(data.contentId))
+        && (!('groupId' in data) || isValidId(data.groupId))
+        && (!('eventId' in data) || isValidId(data.eventId))
         && (!('agentId' in data) || (data.agentId is string && data.agentId.size() <= 64))
         && (!('targetTab' in data) || (data.targetTab is string && data.targetTab.size() <= 32))
         && (!('senderUid' in data) || isValidId(data.senderUid))
@@ -498,14 +503,33 @@ service cloud.firestore {
       allow delete: if isValidId(groupId) && (isOwner(existing().creatorUid) || isAdmin());
 
       match /members/{uid} {
-        allow get: if isValidId(uid) && isVerified();
-        allow list: if isVerified() && resource.data.status in ['approved', 'pending'];
-        allow create: if isValidId(uid) && isOwner(uid) && exists(/databases/$(database)/documents/groups/$(groupId))
+        allow get: if isValidId(uid) && isVerified() && (
+          isOwner(uid)
+          || isModeratorOrAdmin()
+          || get(/databases/$(database)/documents/groups/$(groupId)).data.visibility == 'public'
+          || (exists(/databases/$(database)/documents/groups/$(groupId)/members/$(request.auth.uid))
+              && get(/databases/$(database)/documents/groups/$(groupId)/members/$(request.auth.uid)).data.status == 'approved')
+        );
+        allow list: if isVerified() && (
+          (resource.data.status == 'approved' && (
+            isModeratorOrAdmin()
+            || get(/databases/$(database)/documents/groups/$(groupId)).data.visibility == 'public'
+            || (exists(/databases/$(database)/documents/groups/$(groupId)/members/$(request.auth.uid))
+                && get(/databases/$(database)/documents/groups/$(groupId)/members/$(request.auth.uid)).data.status == 'approved')
+          ))
+          || (resource.data.status == 'pending' && (
+            resource.data.uid == request.auth.uid
+            || isModeratorOrAdmin()
+            || (exists(/databases/$(database)/documents/groups/$(groupId)/members/$(request.auth.uid))
+                && get(/databases/$(database)/documents/groups/$(groupId)/members/$(request.auth.uid)).data.role in ['admin', 'moderator'])
+          ))
+        );
+        allow create: if isValidId(uid) && isOwner(uid) && existsAfter(/databases/$(database)/documents/groups/$(groupId))
           && isValidGroupMember(incoming()) && incoming().uid == uid && incoming().joinedAt == request.time
           && (
-            (get(/databases/$(database)/documents/groups/$(groupId)).data.creatorUid == uid && incoming().role == 'admin' && incoming().status == 'approved')
-            || (get(/databases/$(database)/documents/groups/$(groupId)).data.visibility == 'public' && incoming().role == 'member' && incoming().status == 'approved')
-            || (get(/databases/$(database)/documents/groups/$(groupId)).data.visibility != 'public' && incoming().role == 'member' && incoming().status == 'pending')
+            (getAfter(/databases/$(database)/documents/groups/$(groupId)).data.creatorUid == uid && incoming().role == 'admin' && incoming().status == 'approved')
+            || (getAfter(/databases/$(database)/documents/groups/$(groupId)).data.visibility == 'public' && incoming().role == 'member' && incoming().status == 'approved')
+            || (getAfter(/databases/$(database)/documents/groups/$(groupId)).data.visibility != 'public' && incoming().role == 'member' && incoming().status == 'pending')
           );
         allow update: if isValidId(uid) && isVerified() && isValidGroupMember(incoming())
           && incoming().uid == existing().uid && incoming().joinedAt == existing().joinedAt
@@ -515,7 +539,13 @@ service cloud.firestore {
               && get(/databases/$(database)/documents/groups/$(groupId)/members/$(request.auth.uid)).data.role in ['admin', 'moderator']
               && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'role']))
           );
-        allow delete: if isValidId(uid) && (isOwner(uid) || isModeratorOrAdmin());
+        allow delete: if isValidId(uid) && (
+          isOwner(uid)
+          || isModeratorOrAdmin()
+          || (exists(/databases/$(database)/documents/groups/$(groupId)/members/$(request.auth.uid))
+              && get(/databases/$(database)/documents/groups/$(groupId)/members/$(request.auth.uid)).data.role in ['admin', 'moderator']
+              && existing().role != 'admin')
+        );
       }
 
       match /posts/{postId} {
@@ -587,6 +617,11 @@ service cloud.firestore {
               && incoming().diff(existing()).affectedKeys().hasOnly(['participantUids'])
               && request.auth.uid in incoming().participantUids
               && incoming().participantUids.hasAll(existing().participantUids))
+          || (existing().type == 'group'
+              && request.auth.uid in existing().participantUids
+              && !(request.auth.uid in incoming().participantUids)
+              && existing().participantUids.hasAll(incoming().participantUids)
+              && incoming().diff(existing()).affectedKeys().hasOnly(['participantUids']))
         );
       allow delete: if isValidId(conversationId) && isAdmin();
 
@@ -596,24 +631,29 @@ service cloud.firestore {
           || exists(/databases/$(database)/documents/conversations/$(conversationId)/members/$(request.auth.uid))
         );
         allow list: if isVerified() && exists(/databases/$(database)/documents/conversations/$(conversationId)/members/$(request.auth.uid));
-        allow create: if isValidId(uid) && isVerified() && exists(/databases/$(database)/documents/conversations/$(conversationId))
+        allow create: if isValidId(uid) && isVerified() && existsAfter(/databases/$(database)/documents/conversations/$(conversationId))
           && isValidConversationMember(incoming()) && incoming().uid == uid && incoming().joinedAt == request.time
           && (
             isOwner(uid)
-            || request.auth.uid in get(/databases/$(database)/documents/conversations/$(conversationId)).data.participantUids
-            || get(/databases/$(database)/documents/conversations/$(conversationId)).data.createdBy == request.auth.uid
+            || (exists(/databases/$(database)/documents/conversations/$(conversationId))
+                && request.auth.uid in get(/databases/$(database)/documents/conversations/$(conversationId)).data.participantUids)
+            || request.auth.uid in getAfter(/databases/$(database)/documents/conversations/$(conversationId)).data.participantUids
+            || getAfter(/databases/$(database)/documents/conversations/$(conversationId)).data.createdBy == request.auth.uid
           )
           && (
-            uid in get(/databases/$(database)/documents/conversations/$(conversationId)).data.participantUids
-            || get(/databases/$(database)/documents/conversations/$(conversationId)).data.createdBy == request.auth.uid
+            uid in getAfter(/databases/$(database)/documents/conversations/$(conversationId)).data.participantUids
+            || getAfter(/databases/$(database)/documents/conversations/$(conversationId)).data.createdBy == request.auth.uid
           )
           && (
-            request.auth.uid in get(/databases/$(database)/documents/conversations/$(conversationId)).data.participantUids
-            || get(/databases/$(database)/documents/conversations/$(conversationId)).data.createdBy == request.auth.uid
+            request.auth.uid in getAfter(/databases/$(database)/documents/conversations/$(conversationId)).data.participantUids
+            || getAfter(/databases/$(database)/documents/conversations/$(conversationId)).data.createdBy == request.auth.uid
           );
         allow update: if isValidId(uid) && isVerified() && exists(/databases/$(database)/documents/conversations/$(conversationId)/members/$(request.auth.uid))
           && isValidConversationMember(incoming()) && incoming().uid == existing().uid && incoming().joinedAt == existing().joinedAt
-          && incoming().diff(existing()).affectedKeys().hasOnly(['unreadCount']);
+          && (
+            (isOwner(uid) && incoming().diff(existing()).affectedKeys().hasOnly(['unreadCount', 'muted']))
+            || incoming().diff(existing()).affectedKeys().hasOnly(['unreadCount'])
+          );
         allow delete: if isValidId(uid) && isOwner(uid);
       }
 
@@ -648,7 +688,7 @@ service cloud.firestore {
       allow list: if isVerified() && resource.data.contentType in ['article', 'guide', 'material', 'video', 'document', 'faq'];
       allow create: if isValidId(contentId) && isVerified() && isValidEducationalContent(incoming())
         && incoming().createdByUid == request.auth.uid && incoming().createdAt == request.time
-        && (isAdmin() || isModeratorOrAdmin() || incoming().isDemo == true);
+        && isModeratorOrAdmin();
       allow update: if isValidId(contentId) && isModeratorOrAdmin() && isValidEducationalContent(incoming())
         && incoming().createdByUid == existing().createdByUid && incoming().createdAt == existing().createdAt;
       allow delete: if isValidId(contentId) && isModeratorOrAdmin();
@@ -744,6 +784,58 @@ service cloud.firestore {
             && get(/databases/$(database)/documents/profiles_private/$(incoming().recipientUid)).data.notifyCommunity == true
             && exists(/databases/$(database)/documents/posts/$(incoming().postId)/comments/$(incoming().commentId))
             && get(/databases/$(database)/documents/posts/$(incoming().postId)/comments/$(incoming().commentId)).data.authorUid == request.auth.uid
+          )
+          || (
+            incoming().type == 'comment'
+            && 'postId' in incoming() && 'commentId' in incoming()
+            && 'senderUid' in incoming() && incoming().senderUid == request.auth.uid
+            && incoming().recipientUid != request.auth.uid
+            && exists(/databases/$(database)/documents/posts/$(incoming().postId))
+            && exists(/databases/$(database)/documents/profiles_private/$(incoming().recipientUid))
+            && get(/databases/$(database)/documents/profiles_private/$(incoming().recipientUid)).data.notifyCommunity == true
+            && exists(/databases/$(database)/documents/posts/$(incoming().postId)/comments/$(incoming().commentId))
+            && get(/databases/$(database)/documents/posts/$(incoming().postId)/comments/$(incoming().commentId)).data.authorUid == request.auth.uid
+          )
+          || (
+            incoming().type == 'comment'
+            && 'postId' in incoming() && !('commentId' in incoming())
+            && 'senderUid' in incoming() && incoming().senderUid == request.auth.uid
+            && incoming().recipientUid != request.auth.uid
+            && exists(/databases/$(database)/documents/posts/$(incoming().postId))
+            && get(/databases/$(database)/documents/posts/$(incoming().postId)).data.authorUid == incoming().recipientUid
+            && exists(/databases/$(database)/documents/posts/$(incoming().postId)/reactions/$(request.auth.uid))
+            && exists(/databases/$(database)/documents/profiles_private/$(incoming().recipientUid))
+            && get(/databases/$(database)/documents/profiles_private/$(incoming().recipientUid)).data.notifyCommunity == true
+          )
+          || (
+            incoming().type == 'group'
+            && 'conversationId' in incoming()
+            && 'senderUid' in incoming() && incoming().senderUid == request.auth.uid
+            && incoming().recipientUid != request.auth.uid
+            && exists(/databases/$(database)/documents/conversations/$(incoming().conversationId))
+            && request.auth.uid in get(/databases/$(database)/documents/conversations/$(incoming().conversationId)).data.participantUids
+            && incoming().recipientUid in get(/databases/$(database)/documents/conversations/$(incoming().conversationId)).data.participantUids
+            && exists(/databases/$(database)/documents/profiles_private/$(incoming().recipientUid))
+            && get(/databases/$(database)/documents/profiles_private/$(incoming().recipientUid)).data.notifyMessages == true
+          )
+          || (
+            incoming().type == 'group'
+            && 'groupId' in incoming()
+            && 'senderUid' in incoming() && incoming().senderUid == request.auth.uid
+            && incoming().recipientUid != request.auth.uid
+            && exists(/databases/$(database)/documents/groups/$(incoming().groupId))
+            && (
+              (exists(/databases/$(database)/documents/groups/$(incoming().groupId)/members/$(request.auth.uid))
+                && get(/databases/$(database)/documents/groups/$(incoming().groupId)/members/$(request.auth.uid)).data.status == 'pending'
+                && get(/databases/$(database)/documents/groups/$(incoming().groupId)).data.creatorUid == incoming().recipientUid)
+              || isModeratorOrAdmin()
+              || (exists(/databases/$(database)/documents/groups/$(incoming().groupId)/members/$(request.auth.uid))
+                  && get(/databases/$(database)/documents/groups/$(incoming().groupId)/members/$(request.auth.uid)).data.role in ['admin', 'moderator'])
+            )
+          )
+          || (
+            incoming().type == 'moderation'
+            && isModeratorOrAdmin()
           )
         );
       allow update: if isValidId(notifId) && isVerified() && existing().recipientUid == request.auth.uid

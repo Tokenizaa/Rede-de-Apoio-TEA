@@ -479,7 +479,11 @@ export class RagEngine {
 
       const denom = Math.max(1, Math.sqrt(Math.max(1, rawQuerySet.size)) * 2.2);
       const singleTokenPenalty = rawQuerySet.size >= 3 && rawMatchedCount < 2 ? 0.4 : 1;
-      const score = Number((((overlapScore + titleBonus) / denom) * singleTokenPenalty).toFixed(4));
+      const lowCoveragePenalty =
+        rawQuerySet.size >= 4 && rawMatchedCount < 3 && rawMatchedCount / rawQuerySet.size < 0.4
+          ? 0.35
+          : 1;
+      const score = Number((((overlapScore + titleBonus) / denom) * singleTokenPenalty * lowCoveragePenalty).toFixed(4));
       return { chunk, score };
     });
 

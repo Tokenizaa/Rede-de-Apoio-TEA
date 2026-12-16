@@ -29,7 +29,9 @@ export const ProfessionalsDirectory: React.FC<ProfessionalsDirectoryProps> = ({
   const [stateUf, setStateUf] = useState('');
   const [serviceModes, setServiceModes] = useState<'online' | 'presencial' | 'hibrido'>('hibrido');
   const [contactInfo, setContactInfo] = useState('');
-  const [feedback, setFeedback] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
   const availableStates = useMemo(
     () => Array.from(new Set(professionals.map((p) => p.state.toUpperCase()).filter(Boolean))).sort(),
@@ -55,28 +57,69 @@ export const ProfessionalsDirectory: React.FC<ProfessionalsDirectoryProps> = ({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    await submitProfessionalListing({
-      name,
-      specialty,
-      councilRegister: councilRegister || undefined,
-      description,
-      city,
-      state: stateUf.toUpperCase(),
-      serviceModes,
-      contactInfo,
-      submittedByUid: profile.uid,
-    });
-    setShowModal(false);
-    setName('');
-    setSpecialty('');
-    setCouncilRegister('');
-    setDescription('');
-    setCity('');
-    setStateUf('');
-    setContactInfo('');
-    setFeedback(
-      'Cadastro enviado com status pendente. O selo de Perfil Verificado só é exibido após conferência de registro profissional pela administração.',
-    );
+    const cleanName = name.trim();
+    const cleanSpecialty = specialty.trim();
+    const cleanRegister = councilRegister.trim();
+    const cleanDesc = description.trim();
+    const cleanCity = city.trim();
+    const cleanState = stateUf.trim().toUpperCase();
+    const cleanContact = contactInfo.trim();
+
+    if (cleanName.length < 3 || cleanName.length > 120) {
+      setFeedback({ type: 'error', text: 'Nome deve ter entre 3 e 120 caracteres.' });
+      return;
+    }
+    if (cleanSpecialty.length < 2 || cleanSpecialty.length > 100) {
+      setFeedback({ type: 'error', text: 'Especialidade deve ter entre 2 e 100 caracteres.' });
+      return;
+    }
+    if (cleanCity.length < 2 || cleanCity.length > 80 || cleanState.length < 2 || cleanState.length > 40) {
+      setFeedback({ type: 'error', text: 'Informe cidade e UF válidos.' });
+      return;
+    }
+    if (cleanContact.length < 4 || cleanContact.length > 160) {
+      setFeedback({ type: 'error', text: 'Informe contato público com 4 a 160 caracteres.' });
+      return;
+    }
+    if (cleanDesc.length < 10 || cleanDesc.length > 800) {
+      setFeedback({ type: 'error', text: 'Descrição deve ter entre 10 e 800 caracteres.' });
+      return;
+    }
+
+    setSubmitting(true);
+    setFeedback(null);
+    try {
+      await submitProfessionalListing({
+        name: cleanName,
+        specialty: cleanSpecialty,
+        councilRegister: cleanRegister ? cleanRegister.slice(0, 60) : undefined,
+        description: cleanDesc,
+        city: cleanCity,
+        state: cleanState,
+        serviceModes,
+        contactInfo: cleanContact,
+        submittedByUid: profile.uid,
+      });
+      setShowModal(false);
+      setName('');
+      setSpecialty('');
+      setCouncilRegister('');
+      setDescription('');
+      setCity('');
+      setStateUf('');
+      setContactInfo('');
+      setFeedback({
+        type: 'success',
+        text: 'Cadastro enviado com status pendente. O selo de Perfil Verificado só é exibido após conferência de registro profissional pela administração.',
+      });
+    } catch (error) {
+      setFeedback({
+        type: 'error',
+        text: error instanceof Error ? error.message : 'Não foi possível enviar o cadastro agora.',
+      });
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   return (
@@ -99,8 +142,14 @@ export const ProfessionalsDirectory: React.FC<ProfessionalsDirectoryProps> = ({
       </div>
 
       {feedback && (
-        <div className="p-3 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-900 text-xs text-emerald-700 dark:text-emerald-300">
-          {feedback}
+        <div
+          className={`p-3 rounded-xl border text-xs ${
+            feedback.type === 'error'
+              ? 'bg-red-50 dark:bg-red-950/40 border-red-200 dark:border-red-900 text-red-700 dark:text-red-300'
+              : 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-200 dark:border-emerald-900 text-emerald-700 dark:text-emerald-300'
+          }`}
+        >
+          {feedback.text}
         </div>
       )}
 
@@ -210,9 +259,24 @@ export const ProfessionalsDirectory: React.FC<ProfessionalsDirectoryProps> = ({
                   {prof.submittedByUid === profile.uid && (
                     <button
                       type="button"
-                      onClick={() => deleteOwnProfessionalListing(prof.id)}
+                      disabled={deletingId === prof.id}
+                      onClick={async () => {
+                        setDeletingId(prof.id);
+                        setFeedback(null);
+                        try {
+                          await deleteOwnProfessionalListing(prof.id);
+                          setFeedback({ type: 'success', text: 'Cadastro removido do diretório.' });
+                        } catch (error) {
+                          setFeedback({
+                            type: 'error',
+                            text: error instanceof Error ? error.message : 'Não foi possível remover o cadastro.',
+                          });
+                        } finally {
+                          setDeletingId(null);
+                        }
+                      }}
                       aria-label="Remover meu cadastro"
-                      className="text-red-600 p-1 hover:bg-[#EFF3F1] dark:hover:bg-[#192420] rounded-lg"
+                      className="text-red-600 p-1 hover:bg-[#EFF3F1] dark:hover:bg-[#192420] rounded-lg disabled:opacity-50"
                     >
                       <Trash2 className="w-3.5 h-3.5" />
                     </button>
@@ -237,6 +301,8 @@ export const ProfessionalsDirectory: React.FC<ProfessionalsDirectoryProps> = ({
             <input
               type="text"
               required
+              minLength={3}
+              maxLength={120}
               value={name}
               onChange={(e) => setName(e.target.value)}
               placeholder="Nome completo ou instituição"
@@ -246,6 +312,8 @@ export const ProfessionalsDirectory: React.FC<ProfessionalsDirectoryProps> = ({
               <input
                 type="text"
                 required
+                minLength={2}
+                maxLength={100}
                 value={specialty}
                 onChange={(e) => setSpecialty(e.target.value)}
                 placeholder="Especialidade (ex.: Fonoaudiologia)"
@@ -253,6 +321,7 @@ export const ProfessionalsDirectory: React.FC<ProfessionalsDirectoryProps> = ({
               />
               <input
                 type="text"
+                maxLength={60}
                 value={councilRegister}
                 onChange={(e) => setCouncilRegister(e.target.value)}
                 placeholder="Registro profissional (CRP/CRM/CRFa)"
@@ -263,6 +332,8 @@ export const ProfessionalsDirectory: React.FC<ProfessionalsDirectoryProps> = ({
               <input
                 type="text"
                 required
+                minLength={2}
+                maxLength={80}
                 value={city}
                 onChange={(e) => setCity(e.target.value)}
                 placeholder="Cidade"
@@ -271,6 +342,7 @@ export const ProfessionalsDirectory: React.FC<ProfessionalsDirectoryProps> = ({
               <input
                 type="text"
                 required
+                minLength={2}
                 maxLength={2}
                 value={stateUf}
                 onChange={(e) => setStateUf(e.target.value)}
@@ -291,6 +363,8 @@ export const ProfessionalsDirectory: React.FC<ProfessionalsDirectoryProps> = ({
               <input
                 type="text"
                 required
+                minLength={4}
+                maxLength={160}
                 value={contactInfo}
                 onChange={(e) => setContactInfo(e.target.value)}
                 placeholder="Contato público (site ou e-mail)"
@@ -301,6 +375,7 @@ export const ProfessionalsDirectory: React.FC<ProfessionalsDirectoryProps> = ({
               required
               rows={3}
               minLength={10}
+              maxLength={800}
               value={description}
               onChange={(e) => setDescription(e.target.value)}
               placeholder="Descreva a abordagem e público atendido"
@@ -316,9 +391,10 @@ export const ProfessionalsDirectory: React.FC<ProfessionalsDirectoryProps> = ({
               </button>
               <button
                 type="submit"
-                className="min-h-[40px] px-5 py-2 rounded-xl bg-[#1E6B5C] text-white text-sm font-medium"
+                disabled={submitting}
+                className="min-h-[40px] px-5 py-2 rounded-xl bg-[#1E6B5C] text-white text-sm font-medium disabled:opacity-60"
               >
-                Enviar para verificação
+                {submitting ? 'Enviando...' : 'Enviar para verificação'}
               </button>
             </div>
           </form>

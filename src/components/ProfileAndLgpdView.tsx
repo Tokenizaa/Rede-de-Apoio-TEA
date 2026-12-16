@@ -49,8 +49,13 @@ export const ProfileAndLgpdView: React.FC<ProfileAndLgpdViewProps> = ({
   const [childFocus, setChildFocus] = useState('');
   const [childSensory, setChildSensory] = useState('');
 
-  const [statusMsg, setStatusMsg] = useState<string | null>(null);
+  const [statusMsg, setStatusMsg] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [savingProfile, setSavingProfile] = useState(false);
+  const [addingChild, setAddingChild] = useState(false);
+  const [deletingChildId, setDeletingChildId] = useState<string | null>(null);
+  const [exportingData, setExportingData] = useState(false);
+  const [deletingAccount, setDeletingAccount] = useState(false);
 
   useEffect(() => {
     listMyChildrenProfiles(publicProfile.uid).then(setChildrenList).catch(() => undefined);
@@ -58,81 +63,142 @@ export const ProfileAndLgpdView: React.FC<ProfileAndLgpdViewProps> = ({
 
   const handleSaveProfile = async (e: React.FormEvent) => {
     e.preventDefault();
-    await updatePublicProfile(publicProfile.uid, {
-      displayName: displayName.trim(),
-      bio: bio.trim(),
-      city: city.trim(),
-      state: stateUf.trim().toUpperCase(),
-      presenceVisible,
-      showCity,
-    });
-    await updatePrivatePreferences(publicProfile.uid, {
-      notifyCommunity,
-      notifyMessages,
-      notifyEvents,
-      notifyEditorial,
-    });
+    const cleanName = displayName.trim();
+    if (cleanName.length < 2 || cleanName.length > 80) {
+      setStatusMsg({ type: 'error', text: 'O nome de exibição deve ter entre 2 e 80 caracteres.' });
+      return;
+    }
 
-    onPublicUpdated({
-      ...publicProfile,
-      displayName: displayName.trim(),
-      bio: bio.trim(),
-      city: city.trim(),
-      state: stateUf.trim().toUpperCase(),
-      presenceVisible,
-      showCity,
-    });
-    onPrivateUpdated({
-      ...privateProfile,
-      notifyCommunity,
-      notifyMessages,
-      notifyEvents,
-      notifyEditorial,
-    });
-    setStatusMsg('Preferências e perfil atualizados com segurança.');
+    setSavingProfile(true);
+    setStatusMsg(null);
+    try {
+      await updatePublicProfile(publicProfile.uid, {
+        displayName: cleanName,
+        bio: bio.trim().slice(0, 400),
+        city: city.trim().slice(0, 80),
+        state: stateUf.trim().toUpperCase().slice(0, 40),
+        presenceVisible,
+        showCity,
+      });
+      await updatePrivatePreferences(publicProfile.uid, {
+        notifyCommunity,
+        notifyMessages,
+        notifyEvents,
+        notifyEditorial,
+      });
+
+      onPublicUpdated({
+        ...publicProfile,
+        displayName: cleanName,
+        bio: bio.trim().slice(0, 400),
+        city: city.trim().slice(0, 80),
+        state: stateUf.trim().toUpperCase().slice(0, 40),
+        presenceVisible,
+        showCity,
+      });
+      onPrivateUpdated({
+        ...privateProfile,
+        notifyCommunity,
+        notifyMessages,
+        notifyEvents,
+        notifyEditorial,
+      });
+      setStatusMsg({ type: 'success', text: 'Preferências e perfil atualizados com segurança.' });
+    } catch (error) {
+      setStatusMsg({
+        type: 'error',
+        text: error instanceof Error ? error.message : 'Não foi possível salvar suas alterações agora.',
+      });
+    } finally {
+      setSavingProfile(false);
+    }
   };
 
   const handleAddChild = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!childNickname.trim()) return;
-    await addChildPrivateProfile(publicProfile.uid, {
-      nickname: childNickname,
-      ageRange: childAgeRange,
-      communicationStyle: childComm,
-      supportFocus: childFocus,
-      sensoryNotes: childSensory,
-    });
-    setChildNickname('');
-    setChildComm('');
-    setChildFocus('');
-    setChildSensory('');
-    setChildrenList(await listMyChildrenProfiles(publicProfile.uid));
+    const cleanNick = childNickname.trim();
+    if (!cleanNick || cleanNick.length > 60) {
+      setStatusMsg({ type: 'error', text: 'Informe um apelido ou inicial com até 60 caracteres.' });
+      return;
+    }
+    setAddingChild(true);
+    setStatusMsg(null);
+    try {
+      await addChildPrivateProfile(publicProfile.uid, {
+        nickname: cleanNick,
+        ageRange: childAgeRange,
+        communicationStyle: childComm.trim().slice(0, 120),
+        supportFocus: childFocus.trim().slice(0, 300),
+        sensoryNotes: childSensory.trim().slice(0, 400),
+      });
+      setChildNickname('');
+      setChildComm('');
+      setChildFocus('');
+      setChildSensory('');
+      setChildrenList(await listMyChildrenProfiles(publicProfile.uid));
+      setStatusMsg({ type: 'success', text: 'Anotação privada salva no caderno da família.' });
+    } catch (error) {
+      setStatusMsg({
+        type: 'error',
+        text: error instanceof Error ? error.message : 'Não foi possível salvar o registro privado.',
+      });
+    } finally {
+      setAddingChild(false);
+    }
   };
 
   const handleExportData = async () => {
-    const res = await authFetch('/api/lgpd/export', {
-      method: 'POST',
-      body: JSON.stringify({
-        publicProfile,
-        privateProfile,
-        childrenPrivateProfiles: childrenList,
-        role,
-      }),
-    });
-    const data = await res.json();
-    const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `rede-apoio-tea-dados-${publicProfile.uid.slice(0, 8)}.json`;
-    a.click();
-    URL.revokeObjectURL(url);
-    setStatusMsg('Arquivo JSON com seus dados exportado com sucesso.');
+    setExportingData(true);
+    setStatusMsg(null);
+    try {
+      const res = await authFetch('/api/lgpd/export', {
+        method: 'POST',
+        body: JSON.stringify({
+          publicProfile,
+          privateProfile,
+          childrenPrivateProfiles: childrenList,
+          role,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.error || 'Falha ao exportar seus dados.');
+      }
+      const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `rede-apoio-tea-dados-${publicProfile.uid.slice(0, 8)}.json`;
+      a.click();
+      URL.revokeObjectURL(url);
+      setStatusMsg({ type: 'success', text: 'Arquivo JSON com seus dados exportado com sucesso.' });
+    } catch (error) {
+      setStatusMsg({
+        type: 'error',
+        text: error instanceof Error ? error.message : 'Não foi possível exportar seus dados agora.',
+      });
+    } finally {
+      setExportingData(false);
+    }
   };
 
   const handleDeleteAccount = async () => {
-    await deleteAllMyUserData(publicProfile.uid);
-    await logOut();
+    setDeletingAccount(true);
+    setStatusMsg(null);
+    try {
+      await deleteAllMyUserData(publicProfile.uid);
+      await logOut();
+    } catch (error) {
+      setStatusMsg({
+        type: 'error',
+        text:
+          error instanceof Error
+            ? error.message
+            : 'Não foi possível concluir a exclusão agora. Tente entrar novamente e repetir.',
+      });
+    } finally {
+      setDeletingAccount(false);
+    }
   };
 
   return (
@@ -145,8 +211,14 @@ export const ProfileAndLgpdView: React.FC<ProfileAndLgpdViewProps> = ({
       </div>
 
       {statusMsg && (
-        <div className="p-3 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-900 text-xs text-emerald-700 dark:text-emerald-300">
-          {statusMsg}
+        <div
+          className={`p-3 rounded-xl border text-xs ${
+            statusMsg.type === 'error'
+              ? 'bg-red-50 dark:bg-red-950/40 border-red-200 dark:border-red-900 text-red-700 dark:text-red-300'
+              : 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-200 dark:border-emerald-900 text-emerald-700 dark:text-emerald-300'
+          }`}
+        >
+          {statusMsg.text}
         </div>
       )}
 
@@ -315,9 +387,10 @@ export const ProfileAndLgpdView: React.FC<ProfileAndLgpdViewProps> = ({
 
           <button
             type="submit"
-            className="min-h-[44px] px-5 py-2 rounded-xl bg-[#1E6B5C] hover:bg-[#175549] text-white text-sm font-medium"
+            disabled={savingProfile}
+            className="min-h-[44px] px-5 py-2 rounded-xl bg-[#1E6B5C] hover:bg-[#175549] text-white text-sm font-medium disabled:opacity-60"
           >
-            Salvar alterações
+            {savingProfile ? 'Salvando...' : 'Salvar alterações'}
           </button>
         </form>
 
@@ -349,12 +422,24 @@ export const ProfileAndLgpdView: React.FC<ProfileAndLgpdViewProps> = ({
                 </div>
                 <button
                   type="button"
+                  disabled={deletingChildId === child.id}
                   onClick={async () => {
-                    await deleteChildPrivateProfile(child.id);
-                    setChildrenList((prev) => prev.filter((c) => c.id !== child.id));
+                    setDeletingChildId(child.id);
+                    setStatusMsg(null);
+                    try {
+                      await deleteChildPrivateProfile(child.id);
+                      setChildrenList((prev) => prev.filter((c) => c.id !== child.id));
+                    } catch (error) {
+                      setStatusMsg({
+                        type: 'error',
+                        text: error instanceof Error ? error.message : 'Não foi possível excluir o registro.',
+                      });
+                    } finally {
+                      setDeletingChildId(null);
+                    }
                   }}
                   aria-label="Excluir registro privado"
-                  className="text-red-600 p-1"
+                  className="text-red-600 p-1 disabled:opacity-50"
                 >
                   <Trash2 className="w-4 h-4" />
                 </button>
@@ -408,10 +493,11 @@ export const ProfileAndLgpdView: React.FC<ProfileAndLgpdViewProps> = ({
               />
               <button
                 type="submit"
-                className="min-h-[38px] px-3.5 py-1.5 rounded-xl border border-[#DDE5E1] dark:border-[#24332D] text-xs font-medium inline-flex items-center gap-1.5 hover:bg-[#EFF3F1] dark:hover:bg-[#192420]"
+                disabled={addingChild}
+                className="min-h-[38px] px-3.5 py-1.5 rounded-xl border border-[#DDE5E1] dark:border-[#24332D] text-xs font-medium inline-flex items-center gap-1.5 hover:bg-[#EFF3F1] dark:hover:bg-[#192420] disabled:opacity-60"
               >
                 <Plus className="w-3.5 h-3.5" />
-                Adicionar anotação privada
+                {addingChild ? 'Salvando...' : 'Adicionar anotação privada'}
               </button>
             </form>
           </div>
@@ -427,11 +513,12 @@ export const ProfileAndLgpdView: React.FC<ProfileAndLgpdViewProps> = ({
             <div className="flex flex-wrap gap-2">
               <button
                 type="button"
+                disabled={exportingData}
                 onClick={handleExportData}
-                className="min-h-[40px] px-4 py-2 rounded-xl border border-[#DDE5E1] dark:border-[#24332D] text-xs font-medium inline-flex items-center gap-1.5 hover:bg-[#EFF3F1] dark:hover:bg-[#192420]"
+                className="min-h-[40px] px-4 py-2 rounded-xl border border-[#DDE5E1] dark:border-[#24332D] text-xs font-medium inline-flex items-center gap-1.5 hover:bg-[#EFF3F1] dark:hover:bg-[#192420] disabled:opacity-60"
               >
                 <Download className="w-4 h-4" />
-                Exportar meus dados (JSON)
+                {exportingData ? 'Exportando...' : 'Exportar meus dados (JSON)'}
               </button>
               <button
                 type="button"
@@ -459,13 +546,15 @@ export const ProfileAndLgpdView: React.FC<ProfileAndLgpdViewProps> = ({
                   <div className="flex gap-2">
                     <button
                       type="button"
+                      disabled={deletingAccount}
                       onClick={handleDeleteAccount}
-                      className="min-h-[36px] px-3 py-1.5 rounded-lg bg-red-600 text-white text-xs font-medium"
+                      className="min-h-[36px] px-3 py-1.5 rounded-lg bg-red-600 text-white text-xs font-medium disabled:opacity-60"
                     >
-                      Confirmar exclusão definitiva
+                      {deletingAccount ? 'Excluindo...' : 'Confirmar exclusão definitiva'}
                     </button>
                     <button
                       type="button"
+                      disabled={deletingAccount}
                       onClick={() => setConfirmDelete(false)}
                       className="min-h-[36px] px-3 py-1.5 rounded-lg border border-[#DDE5E1] dark:border-[#24332D] text-xs"
                     >

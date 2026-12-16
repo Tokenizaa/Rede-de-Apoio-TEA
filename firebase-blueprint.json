@@ -165,7 +165,7 @@
         "type": { "type": "string", "enum": ["direct", "group"] },
         "title": { "type": "string", "minLength": 1, "maxLength": 120 },
         "groupId": { "type": "string", "maxLength": 128 },
-        "participantUids": { "type": "array", "description": "Bounded participant UIDs (max 50)." },
+        "participantUids": { "type": "array", "description": "Bounded participant UIDs (max 50 for direct/custom rooms, max 500 for group-linked conversations)." },
         "agentIds": { "type": "array", "description": "Optional list of active specialist AI agent IDs participating in this conversation (max 12)." },
         "memorySummary": { "type": "object", "description": "Structured non-PII persistent conversation memory summary." },
         "summonLog": { "type": "array", "description": "Recent specialist summoning and fallback audit entries (max 20)." },
@@ -184,6 +184,7 @@
         "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
         "displayName": { "type": "string", "minLength": 1, "maxLength": 80 },
         "unreadCount": { "type": "integer" },
+        "muted": { "type": "boolean" },
         "joinedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["uid", "displayName", "unreadCount", "joinedAt"]
@@ -352,6 +353,8 @@
         "postId": { "type": "string", "maxLength": 128 },
         "commentId": { "type": "string", "maxLength": 128 },
         "contentId": { "type": "string", "maxLength": 128 },
+        "groupId": { "type": "string", "maxLength": 128 },
+        "eventId": { "type": "string", "maxLength": 128 },
         "agentId": { "type": "string", "maxLength": 64 },
         "targetTab": { "type": "string", "maxLength": 32 },
         "senderUid": { "type": "string", "maxLength": 128 },

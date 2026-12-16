@@ -1,4 +1,5 @@
 import {
+  arrayRemove,
   arrayUnion,
   collection,
   deleteDoc,
@@ -38,6 +39,8 @@ import type {
 } from '../types/domain';
 
 export const LGPD_TERMS_VERSION = '2026.1';
+export const GENERAL_COMMUNITY_GROUP_ID = 'grp-comunidade-geral';
+export const GENERAL_COMMUNITY_CONVERSATION_ID = 'gc_grp-comunidade-geral';
 
 export const INITIAL_GROUP_TEMPLATES: Array<{
   id: string;
@@ -47,6 +50,14 @@ export const INITIAL_GROUP_TEMPLATES: Array<{
   rules: string;
   visibility: 'public' | 'private' | 'closed';
 }> = [
+  {
+    id: GENERAL_COMMUNITY_GROUP_ID,
+    name: 'Comunidade Geral — Rede de Apoio TEA',
+    category: 'Primeiros passos',
+    description: 'Grupo oficial aberto a todas as famílias e profissionais da plataforma para acolhimento, troca diária e orientações com a Stella.',
+    rules: 'Respeite cada família, evite prescrever tratamentos e proteja dados identificáveis de crianças e adolescentes.',
+    visibility: 'public',
+  },
   {
     id: 'grp-recem-diagnostico',
     name: 'Famílias recém-diagnosticadas',
@@ -616,16 +627,22 @@ export async function getUserLikedPostIds(postIds: string[], uid: string): Promi
   return liked;
 }
 
-export async function togglePostLike(postId: string, uid: string, currentLikes: number): Promise<boolean> {
+export async function togglePostLike(
+  postId: string,
+  uid: string,
+  currentLikes: number,
+  actorName?: string,
+): Promise<boolean> {
   const reactionRef = doc(db, 'posts', postId, 'reactions', uid);
   const postRef = doc(db, 'posts', postId);
   try {
-    const snap = await getDoc(reactionRef);
+    const [snap, postSnap] = await Promise.all([getDoc(reactionRef), getDoc(postRef)]);
+    const serverLikes = postSnap.exists() ? Number(postSnap.data()?.likesCount ?? currentLikes) : currentLikes;
     const batch = writeBatch(db);
     if (snap.exists()) {
       batch.delete(reactionRef);
       batch.update(postRef, {
-        likesCount: Math.max(0, currentLikes - 1),
+        likesCount: Math.max(0, serverLikes - 1),
         updatedAt: serverTimestamp(),
       });
       await batch.commit();
@@ -637,10 +654,30 @@ export async function togglePostLike(postId: string, uid: string, currentLikes: 
         createdAt: serverTimestamp(),
       });
       batch.update(postRef, {
-        likesCount: currentLikes + 1,
+        likesCount: serverLikes + 1,
         updatedAt: serverTimestamp(),
       });
       await batch.commit();
+
+      const postAuthorUid = postSnap.exists() ? String(postSnap.data()?.authorUid ?? '') : '';
+      if (postAuthorUid && postAuthorUid !== uid) {
+        try {
+          const notifId = `like_${postId.slice(0, 32)}_${uid.slice(0, 40)}`;
+          await setDoc(doc(db, 'notifications', notifId), {
+            recipientUid: postAuthorUid,
+            type: 'comment',
+            title: `${actorName?.slice(0, 60) || 'Alguém'} apoiou sua publicação`,
+            body: String(postSnap.data()?.title ?? 'Publicação na comunidade').slice(0, 300),
+            read: false,
+            postId,
+            senderUid: uid,
+            senderName: (actorName || 'Participante').slice(0, 80),
+            createdAt: serverTimestamp(),
+          });
+        } catch {
+          // non-fatal notification failure
+        }
+      }
       return true;
     }
   } catch (error) {
@@ -655,11 +692,14 @@ export async function addPostComment(params: {
   body: string;
   parentCommentId?: string;
   currentCommentsCount: number;
+  mentionedUids?: string[];
 }): Promise<void> {
   try {
-    const postSnap = await getDoc(doc(db, 'posts', params.postId));
+    const postRef = doc(db, 'posts', params.postId);
+    const postSnap = await getDoc(postRef);
     const commentRef = doc(collection(db, 'posts', params.postId, 'comments'));
-    await setDoc(
+    const batch = writeBatch(db);
+    batch.set(
       commentRef,
       cleanUndefined({
         postId: params.postId,
@@ -671,30 +711,47 @@ export async function addPostComment(params: {
         createdAt: serverTimestamp(),
       }),
     );
-    await updateDoc(doc(db, 'posts', params.postId), {
-      commentsCount: params.currentCommentsCount + 1,
+    batch.update(postRef, {
+      commentsCount: increment(1),
       updatedAt: serverTimestamp(),
     });
+    await batch.commit();
+
     const postAuthorUid = postSnap.exists() ? String(postSnap.data().authorUid ?? '') : '';
+    const recipients = new Set<string>();
     if (postAuthorUid && postAuthorUid !== params.authorUid) {
-      try {
-        const notificationId = `comment_${commentRef.id.slice(0, 40)}_${postAuthorUid.slice(0, 60)}`;
-        await setDoc(doc(db, 'notifications', notificationId), {
-          recipientUid: postAuthorUid,
-          type: 'comment',
-          title: `Novo comentário de ${params.authorName}`,
-          body: params.body.trim().slice(0, 300),
-          read: false,
-          postId: params.postId,
-          commentId: commentRef.id,
-          senderUid: params.authorUid,
-          senderName: params.authorName.slice(0, 80),
-          createdAt: serverTimestamp(),
-        });
-      } catch (notificationError) {
-        console.warn('Comentário publicado, mas não foi possível criar a notificação:', notificationError);
+      recipients.add(postAuthorUid);
+    }
+    for (const mUid of params.mentionedUids ?? []) {
+      if (mUid && mUid !== params.authorUid) {
+        recipients.add(mUid);
       }
     }
+
+    await Promise.all(
+      Array.from(recipients).map(async (recipientUid) => {
+        try {
+          const isMentioned = Boolean(params.mentionedUids?.includes(recipientUid));
+          const notificationId = `comment_${commentRef.id.slice(0, 40)}_${recipientUid.slice(0, 60)}`;
+          await setDoc(doc(db, 'notifications', notificationId), {
+            recipientUid,
+            type: 'comment',
+            title: isMentioned
+              ? `${params.authorName} mencionou você em um comentário`
+              : `Novo comentário de ${params.authorName}`,
+            body: params.body.trim().slice(0, 300),
+            read: false,
+            postId: params.postId,
+            commentId: commentRef.id,
+            senderUid: params.authorUid,
+            senderName: params.authorName.slice(0, 80),
+            createdAt: serverTimestamp(),
+          });
+        } catch (notificationError) {
+          console.warn('Comentário publicado, mas não foi possível criar a notificação:', notificationError);
+        }
+      }),
+    );
   } catch (error) {
     handleFirestoreError(error, OperationType.CREATE, `posts/${params.postId}/comments`);
   }
@@ -744,6 +801,88 @@ export async function toggleSavedPost(uid: string, post: CommunityPost): Promise
 }
 
 // Groups
+export async function ensureGeneralCommunityGroup(params: {
+  uid: string;
+  displayName: string;
+}): Promise<void> {
+  const grpRef = doc(db, 'groups', GENERAL_COMMUNITY_GROUP_ID);
+  const memberRef = doc(db, 'groups', GENERAL_COMMUNITY_GROUP_ID, 'members', params.uid);
+  const convRef = doc(db, 'conversations', GENERAL_COMMUNITY_CONVERSATION_ID);
+  const convMemberRef = doc(db, 'conversations', GENERAL_COMMUNITY_CONVERSATION_ID, 'members', params.uid);
+  const safeName = params.displayName.trim().slice(0, 80) || 'Participante';
+
+  try {
+    const grpSnap = await getDoc(grpRef);
+    if (!grpSnap.exists()) {
+      const batch = writeBatch(db);
+      batch.set(grpRef, {
+        name: 'Comunidade Geral — Rede de Apoio TEA',
+        description:
+          'Grupo oficial aberto a todas as famílias e profissionais da plataforma para acolhimento, troca diária e orientações com a Stella.',
+        rules:
+          'Respeite cada família, evite prescrever tratamentos e proteja dados identificáveis de crianças e adolescentes.',
+        category: 'Primeiros passos',
+        visibility: 'public',
+        creatorUid: params.uid,
+        memberCount: 1,
+        isDemo: false,
+        createdAt: serverTimestamp(),
+      });
+      batch.set(memberRef, {
+        uid: params.uid,
+        displayName: safeName,
+        role: 'admin',
+        status: 'approved',
+        joinedAt: serverTimestamp(),
+      });
+      batch.set(convRef, {
+        type: 'group',
+        title: 'Comunidade Geral — Rede de Apoio TEA',
+        groupId: GENERAL_COMMUNITY_GROUP_ID,
+        participantUids: [params.uid],
+        agentIds: ['stella'],
+        createdBy: params.uid,
+        lastMessagePreview: 'Boas-vindas à Comunidade Geral da Stella',
+        lastMessageAt: serverTimestamp(),
+        createdAt: serverTimestamp(),
+      });
+      batch.set(convMemberRef, {
+        uid: params.uid,
+        displayName: safeName,
+        unreadCount: 0,
+        muted: false,
+        joinedAt: serverTimestamp(),
+      });
+      await batch.commit();
+      return;
+    }
+
+    const memberSnap = await getDoc(memberRef);
+    if (!memberSnap.exists()) {
+      const batch = writeBatch(db);
+      batch.set(memberRef, {
+        uid: params.uid,
+        displayName: safeName,
+        role: 'member',
+        status: 'approved',
+        joinedAt: serverTimestamp(),
+      });
+      batch.update(grpRef, { memberCount: increment(1) });
+      await batch.commit();
+    }
+
+    // Garante entrada na conversa vinculada ao grupo oficial
+    await createOrOpenGroupConversation({
+      groupId: GENERAL_COMMUNITY_GROUP_ID,
+      groupName: 'Comunidade Geral — Rede de Apoio TEA',
+      myUid: params.uid,
+      myName: safeName,
+    }).catch(() => undefined);
+  } catch (error) {
+    console.warn('Não foi possível inicializar a Comunidade Geral automaticamente:', error);
+  }
+}
+
 export async function createSupportGroup(params: {
   name: string;
   description: string;
@@ -755,7 +894,8 @@ export async function createSupportGroup(params: {
 }): Promise<string> {
   try {
     const grpRef = doc(collection(db, 'groups'));
-    await setDoc(grpRef, {
+    const batch = writeBatch(db);
+    batch.set(grpRef, {
       name: params.name.trim(),
       description: params.description.trim(),
       rules: params.rules.trim(),
@@ -766,38 +906,105 @@ export async function createSupportGroup(params: {
       isDemo: false,
       createdAt: serverTimestamp(),
     });
-    await setDoc(doc(db, 'groups', grpRef.id, 'members', params.creatorUid), {
+    batch.set(doc(db, 'groups', grpRef.id, 'members', params.creatorUid), {
       uid: params.creatorUid,
-      displayName: params.creatorName,
+      displayName: params.creatorName.slice(0, 80) || 'Participante',
       role: 'admin',
       status: 'approved',
       joinedAt: serverTimestamp(),
     });
+    await batch.commit();
     return grpRef.id;
   } catch (error) {
     handleFirestoreError(error, OperationType.CREATE, 'groups');
   }
 }
 
-export async function joinSupportGroup(group: SupportGroup, uid: string, displayName: string): Promise<'approved' | 'pending'> {
+export async function joinSupportGroup(
+  group: SupportGroup,
+  uid: string,
+  displayName: string,
+): Promise<'approved' | 'pending'> {
   const memberRef = doc(db, 'groups', group.id, 'members', uid);
   const status = group.visibility === 'public' ? 'approved' : 'pending';
   try {
-    await setDoc(memberRef, {
+    if (group.id === GENERAL_COMMUNITY_GROUP_ID && typeof window !== 'undefined') {
+      localStorage.removeItem(`rede-tea-left-general-${uid}`);
+    }
+    const existingSnap = await getDoc(memberRef);
+    if (existingSnap.exists()) {
+      const existingStatus = (existingSnap.data() as GroupMember).status;
+      return existingStatus;
+    }
+
+    const batch = writeBatch(db);
+    batch.set(memberRef, {
       uid,
-      displayName,
+      displayName: displayName.slice(0, 80) || 'Participante',
       role: 'member',
       status,
       joinedAt: serverTimestamp(),
     });
     if (status === 'approved') {
-      await updateDoc(doc(db, 'groups', group.id), {
-        memberCount: group.memberCount + 1,
+      batch.update(doc(db, 'groups', group.id), {
+        memberCount: increment(1),
       });
     }
+    await batch.commit();
+
+    if (status === 'pending' && group.creatorUid && group.creatorUid !== uid) {
+      const notifId = `grp_req_${group.id.slice(0, 24)}_${uid.slice(0, 32)}`;
+      await setDoc(doc(db, 'notifications', notifId), {
+        recipientUid: group.creatorUid,
+        type: 'group',
+        title: `Solicitação no grupo ${group.name}`.slice(0, 120),
+        body: `${displayName} pediu para participar do grupo e aguarda aprovação.`,
+        read: false,
+        groupId: group.id,
+        targetTab: 'groups',
+        senderUid: uid,
+        senderName: displayName.slice(0, 80),
+        createdAt: serverTimestamp(),
+      }).catch(() => undefined);
+    }
+
     return status;
   } catch (error) {
     handleFirestoreError(error, OperationType.CREATE, `groups/${group.id}/members/${uid}`);
+  }
+}
+
+export async function leaveSupportGroup(group: SupportGroup, uid: string): Promise<void> {
+  try {
+    const memberRef = doc(db, 'groups', group.id, 'members', uid);
+    const memberSnap = await getDoc(memberRef);
+    if (!memberSnap.exists()) return;
+
+    const wasApproved = (memberSnap.data() as GroupMember).status === 'approved';
+    const grpSnap = await getDoc(doc(db, 'groups', group.id));
+    const currentCount = grpSnap.exists() ? Number(grpSnap.data()?.memberCount ?? group.memberCount) : group.memberCount;
+
+    const batch = writeBatch(db);
+    batch.delete(memberRef);
+    if (wasApproved && currentCount > 0) {
+      batch.update(doc(db, 'groups', group.id), {
+        memberCount: increment(-1),
+      });
+    }
+    await batch.commit();
+
+    // Remove da conversa associada ao grupo caso exista
+    const convId = `gc_${group.id}`;
+    await updateDoc(doc(db, 'conversations', convId), {
+      participantUids: arrayRemove(uid),
+    }).catch(() => undefined);
+    await deleteDoc(doc(db, 'conversations', convId, 'members', uid)).catch(() => undefined);
+
+    if (group.id === GENERAL_COMMUNITY_GROUP_ID && typeof window !== 'undefined') {
+      localStorage.setItem(`rede-tea-left-general-${uid}`, '1');
+    }
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, `groups/${group.id}/members/${uid}`);
   }
 }
 
@@ -807,28 +1014,102 @@ export async function updateGroupMemberStatus(
   status: 'approved' | 'pending',
   role: 'admin' | 'moderator' | 'member',
   incrementMemberCount: boolean,
+  actorUid?: string,
+  actorName?: string,
 ): Promise<void> {
   try {
-    await updateDoc(doc(db, 'groups', group.id, 'members', targetUid), { status, role });
+    const batch = writeBatch(db);
+    batch.update(doc(db, 'groups', group.id, 'members', targetUid), { status, role });
     if (incrementMemberCount) {
-      await updateDoc(doc(db, 'groups', group.id), { memberCount: group.memberCount + 1 });
+      batch.update(doc(db, 'groups', group.id), { memberCount: increment(1) });
+    }
+    await batch.commit();
+
+    if (status === 'approved' && incrementMemberCount && actorUid && targetUid !== actorUid) {
+      const notifId = `grp_ok_${group.id.slice(0, 24)}_${targetUid.slice(0, 32)}`;
+      await setDoc(doc(db, 'notifications', notifId), {
+        recipientUid: targetUid,
+        type: 'group',
+        title: `Entrada aprovada em ${group.name}`.slice(0, 120),
+        body: 'Sua participação foi aprovada. Você já pode acessar as publicações e o chat do grupo.',
+        read: false,
+        groupId: group.id,
+        targetTab: 'groups',
+        senderUid: actorUid,
+        senderName: (actorName || 'Moderação do grupo').slice(0, 80),
+        createdAt: serverTimestamp(),
+      }).catch(() => undefined);
     }
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, `groups/${group.id}/members/${targetUid}`);
   }
 }
 
-export async function listGroupMembers(groupId: string): Promise<GroupMember[]> {
+export async function rejectGroupMember(
+  group: SupportGroup,
+  targetUid: string,
+  wasApproved: boolean,
+  actorUid: string,
+  actorName?: string,
+): Promise<void> {
   try {
+    const grpSnap = await getDoc(doc(db, 'groups', group.id));
+    const currentCount = grpSnap.exists() ? Number(grpSnap.data()?.memberCount ?? group.memberCount) : group.memberCount;
+    const batch = writeBatch(db);
+    batch.delete(doc(db, 'groups', group.id, 'members', targetUid));
+    if (wasApproved && currentCount > 0) {
+      batch.update(doc(db, 'groups', group.id), { memberCount: increment(-1) });
+    }
+    await batch.commit();
+
+    if (targetUid !== actorUid) {
+      const notifId = `grp_rej_${group.id.slice(0, 24)}_${targetUid.slice(0, 32)}`;
+      await setDoc(doc(db, 'notifications', notifId), {
+        recipientUid: targetUid,
+        type: 'group',
+        title: `Atualização do grupo ${group.name}`.slice(0, 120),
+        body: wasApproved
+          ? 'Sua participação neste grupo foi encerrada pela moderação.'
+          : 'Sua solicitação de entrada neste grupo não foi aprovada.',
+        read: false,
+        groupId: group.id,
+        targetTab: 'groups',
+        senderUid: actorUid,
+        senderName: (actorName || 'Moderação do grupo').slice(0, 80),
+        createdAt: serverTimestamp(),
+      }).catch(() => undefined);
+    }
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, `groups/${group.id}/members/${targetUid}`);
+  }
+}
+
+export async function listGroupMembers(groupId: string, includePending = false): Promise<GroupMember[]> {
+  try {
+    const statusFilter = includePending ? where('status', 'in', ['approved', 'pending']) : where('status', '==', 'approved');
     const snap = await getDocs(
       query(
         collection(db, 'groups', groupId, 'members'),
-        where('status', 'in', ['approved', 'pending']),
-        limit(50),
+        statusFilter,
+        limit(100),
       ),
     );
     return snap.docs.map((d) => d.data() as GroupMember);
   } catch (error) {
+    if (includePending) {
+      try {
+        const fallbackSnap = await getDocs(
+          query(
+            collection(db, 'groups', groupId, 'members'),
+            where('status', '==', 'approved'),
+            limit(100),
+          ),
+        );
+        return fallbackSnap.docs.map((d) => d.data() as GroupMember);
+      } catch {
+        // segue para tratamento padrão
+      }
+    }
     handleFirestoreError(error, OperationType.LIST, `groups/${groupId}/members`);
   }
 }
@@ -1012,11 +1293,12 @@ export async function createUnifiedConversation(params: {
 
   try {
     const convRef = doc(collection(db, 'conversations'));
+    const cleanTitle = params.title.trim().slice(0, 120) || 'Nova conversa';
     await setDoc(
       convRef,
       cleanUndefined({
         type: 'group',
-        title: params.title.trim().slice(0, 120) || 'Nova conversa',
+        title: cleanTitle,
         participantUids,
         ...(agentIds.length > 0 ? { agentIds } : {}),
         createdBy: params.myUid,
@@ -1032,9 +1314,30 @@ export async function createUnifiedConversation(params: {
           uid,
           displayName: displayName.slice(0, 80) || 'Participante',
           unreadCount: 0,
+          muted: false,
           joinedAt: serverTimestamp(),
         }),
       ),
+    );
+
+    // Notifica convidados humanos na criação de sala compartilhada
+    await Promise.all(
+      participantUids
+        .filter((uid) => uid !== params.myUid)
+        .map((recipientUid) =>
+          setDoc(doc(db, 'notifications', `invite_${convRef.id.slice(0, 28)}_${recipientUid.slice(0, 32)}`), {
+            recipientUid,
+            type: 'group',
+            title: `${params.myName} convidou você para uma conversa`.slice(0, 120),
+            body: `Sala: ${cleanTitle}`.slice(0, 300),
+            read: false,
+            conversationId: convRef.id,
+            targetTab: 'chat',
+            senderUid: params.myUid,
+            senderName: params.myName.slice(0, 80),
+            createdAt: serverTimestamp(),
+          }).catch(() => undefined),
+        ),
     );
 
     return convRef.id;
@@ -1056,11 +1359,24 @@ export async function ensureConversationMember(params: {
         uid: params.uid,
         displayName: params.displayName.slice(0, 80) || 'Participante',
         unreadCount: 0,
+        muted: false,
         joinedAt: serverTimestamp(),
       });
     }
   } catch {
     // non-fatal if already handled or permission checked by snapshot
+  }
+}
+
+export async function setConversationMuted(
+  conversationId: string,
+  uid: string,
+  muted: boolean,
+): Promise<void> {
+  try {
+    await updateDoc(doc(db, 'conversations', conversationId, 'members', uid), { muted });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, `conversations/${conversationId}/members/${uid}`);
   }
 }
 
@@ -1070,6 +1386,9 @@ export async function addParticipantToConversation(params: {
   targetName: string;
   nextTitle?: string;
   agentIds?: string[];
+  invitedByUid?: string;
+  invitedByName?: string;
+  conversationTitle?: string;
 }): Promise<void> {
   try {
     const convRef = doc(db, 'conversations', params.conversationId);
@@ -1092,8 +1411,27 @@ export async function addParticipantToConversation(params: {
         uid: params.targetUid,
         displayName: params.targetName.slice(0, 80) || 'Participante',
         unreadCount: 0,
+        muted: false,
         joinedAt: serverTimestamp(),
       });
+    }
+
+    if (params.invitedByUid && params.targetUid !== params.invitedByUid) {
+      await setDoc(
+        doc(db, 'notifications', `add_${params.conversationId.slice(0, 28)}_${params.targetUid.slice(0, 32)}`),
+        {
+          recipientUid: params.targetUid,
+          type: 'group',
+          title: `${params.invitedByName || 'Participante'} adicionou você a uma conversa`.slice(0, 120),
+          body: (params.nextTitle || params.conversationTitle || 'Toque para abrir a conversa no chat').slice(0, 300),
+          read: false,
+          conversationId: params.conversationId,
+          targetTab: 'chat',
+          senderUid: params.invitedByUid,
+          senderName: (params.invitedByName || 'Participante').slice(0, 80),
+          createdAt: serverTimestamp(),
+        },
+      ).catch(() => undefined);
     }
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, `conversations/${params.conversationId}`);
@@ -1215,6 +1553,7 @@ export async function sendChatMessage(params: {
   attachmentUrl?: string;
   attachmentName?: string;
   notifyParticipants?: boolean;
+  mentionedUids?: string[];
 }): Promise<string> {
   try {
     const msgRef = doc(collection(db, 'conversations', params.conversationId, 'messages'));
@@ -1246,33 +1585,51 @@ export async function sendChatMessage(params: {
       const participantUids = conversationSnap.exists()
         ? (conversationSnap.data().participantUids as string[] | undefined) ?? []
         : [];
-      await Promise.all(
-        participantUids
-          .filter((uid) => uid && uid !== params.senderUid)
-          .map(async (recipientUid) => {
-            await updateDoc(
-              doc(db, 'conversations', params.conversationId, 'members', recipientUid),
-              { unreadCount: increment(1) },
-            ).catch(() => undefined);
+      const mentionedSet = new Set(params.mentionedUids ?? []);
+      const targets = participantUids.filter((uid) => uid && uid !== params.senderUid);
+      // Em grupos grandes, prioriza mencionados primeiro e limita notificações client-side a 40 por envio
+      const orderedTargets = [
+        ...targets.filter((uid) => mentionedSet.has(uid)),
+        ...targets.filter((uid) => !mentionedSet.has(uid)),
+      ].slice(0, 40);
 
-            const notificationId = `msg_${msgRef.id.slice(0, 40)}_${recipientUid.slice(0, 60)}`;
-            await setDoc(
-              doc(db, 'notifications', notificationId),
-              cleanUndefined({
-                recipientUid,
-                type: 'message',
-                title: params.agentId ? 'Nova resposta de um agente' : `Nova mensagem de ${params.senderName}`,
-                body: params.body.trim().slice(0, 300) || 'Você recebeu um anexo.',
-                read: false,
-                conversationId: params.conversationId,
-                messageId: msgRef.id,
-                agentId: params.agentId || undefined,
-                senderUid: params.senderUid,
-                senderName: params.senderName.slice(0, 80),
-                createdAt: serverTimestamp(),
-              }),
-            ).catch(() => undefined);
-          }),
+      await Promise.all(
+        orderedTargets.map(async (recipientUid) => {
+          const memberRef = doc(db, 'conversations', params.conversationId, 'members', recipientUid);
+          const memberSnap = await getDoc(memberRef).catch(() => null);
+          const isMuted = Boolean(memberSnap?.exists() && memberSnap.data()?.muted === true);
+          const isMentioned = mentionedSet.has(recipientUid);
+
+          if (!isMuted || isMentioned) {
+            await updateDoc(memberRef, { unreadCount: increment(1) }).catch(() => undefined);
+          }
+
+          if (isMuted && !isMentioned) {
+            return;
+          }
+
+          const notificationId = `msg_${msgRef.id.slice(0, 40)}_${recipientUid.slice(0, 60)}`;
+          await setDoc(
+            doc(db, 'notifications', notificationId),
+            cleanUndefined({
+              recipientUid,
+              type: 'message',
+              title: isMentioned
+                ? `${params.senderName} mencionou você`
+                : params.agentId
+                  ? 'Nova resposta de um agente'
+                  : `Nova mensagem de ${params.senderName}`,
+              body: params.body.trim().slice(0, 300) || 'Você recebeu um anexo.',
+              read: false,
+              conversationId: params.conversationId,
+              messageId: msgRef.id,
+              agentId: params.agentId || undefined,
+              senderUid: params.senderUid,
+              senderName: params.senderName.slice(0, 80),
+              createdAt: serverTimestamp(),
+            }),
+          ).catch(() => undefined);
+        }),
       );
     } catch (notificationError) {
       console.warn('Mensagem enviada, mas não foi possível criar a notificação:', notificationError);
@@ -1545,23 +1902,40 @@ export async function toggleEventRegistration(params: {
   const regRef = doc(db, 'events', params.event.id, 'registrations', params.uid);
   const eventRef = doc(db, 'events', params.event.id);
   try {
-    const snap = await getDoc(regRef);
+    const [snap, eventSnap] = await Promise.all([getDoc(regRef), getDoc(eventRef)]);
+    const currentRegistered = eventSnap.exists()
+      ? Number(eventSnap.data()?.registeredCount ?? params.event.registeredCount)
+      : params.event.registeredCount;
+    const batch = writeBatch(db);
     if (snap.exists()) {
-      await deleteDoc(regRef);
-      await updateDoc(eventRef, {
-        registeredCount: Math.max(0, params.event.registeredCount - 1),
+      batch.delete(regRef);
+      batch.update(eventRef, {
+        registeredCount: Math.max(0, currentRegistered - 1),
       });
+      await batch.commit();
       return false;
     } else {
-      await setDoc(regRef, {
+      batch.set(regRef, {
         uid: params.uid,
-        displayName: params.displayName,
+        displayName: params.displayName.slice(0, 80) || 'Participante',
         showInPublicList: params.showInPublicList,
         registeredAt: serverTimestamp(),
       });
-      await updateDoc(eventRef, {
-        registeredCount: params.event.registeredCount + 1,
+      batch.update(eventRef, {
+        registeredCount: currentRegistered + 1,
       });
+      await batch.commit();
+
+      await setDoc(doc(db, 'notifications', `evt_reg_${params.event.id.slice(0, 28)}_${params.uid.slice(0, 32)}`), {
+        recipientUid: params.uid,
+        type: 'event',
+        title: `Inscrição confirmada: ${params.event.title}`.slice(0, 120),
+        body: `Data: ${params.event.startsAt} · ${params.event.locationOrLink}`.slice(0, 300),
+        read: false,
+        eventId: params.event.id,
+        targetTab: 'events',
+        createdAt: serverTimestamp(),
+      }).catch(() => undefined);
       return true;
     }
   } catch (error) {
@@ -1828,6 +2202,34 @@ export async function createDailyEditorialDigestNotification(params: {
   }
 }
 
+export async function syncModeratorReportNotifications(uid: string): Promise<void> {
+  try {
+    const snap = await getDocs(
+      query(collection(db, 'reports'), where('status', 'in', ['open', 'reviewing']), limit(15)),
+    );
+    await Promise.all(
+      snap.docs.map(async (d) => {
+        const data = d.data() as Omit<ModerationReport, 'id'>;
+        const notifId = `mod_rep_${d.id.slice(0, 36)}_${uid.slice(0, 36)}`;
+        const notifRef = doc(db, 'notifications', notifId);
+        const existing = await getDoc(notifRef).catch(() => null);
+        if (existing?.exists()) return;
+        await setDoc(notifRef, {
+          recipientUid: uid,
+          type: 'moderation',
+          title: `Denúncia aberta (${data.targetType})`.slice(0, 120),
+          body: String(data.reason || 'Item aguardando análise da moderação.').slice(0, 300),
+          read: false,
+          targetTab: 'admin',
+          createdAt: serverTimestamp(),
+        }).catch(() => undefined);
+      }),
+    );
+  } catch {
+    // non-fatal moderation sync
+  }
+}
+
 export async function markNotificationRead(notifId: string): Promise<void> {
   try {
     await updateDoc(doc(db, 'notifications', notifId), { read: true });
@@ -1869,20 +2271,40 @@ export async function deleteAllMyUserData(uid: string): Promise<void> {
     for (const d of favSnap.docs) await deleteDoc(d.ref);
 
     const aiSnap = await getDocs(query(collection(db, 'ai_conversations'), where('ownerUid', '==', uid), limit(50)));
-    for (const d of aiSnap.docs) await deleteDoc(d.ref);
+    for (const d of aiSnap.docs) {
+      await deleteAIConversation(d.id);
+    }
 
     const notifSnap = await getDocs(
       query(collection(db, 'notifications'), where('recipientUid', '==', uid), limit(50)),
     );
     for (const d of notifSnap.docs) await deleteDoc(d.ref);
 
+    const consentSnap = await getDocs(
+      query(collection(db, 'consent_records'), where('uid', '==', uid), limit(50)),
+    );
+    for (const d of consentSnap.docs) await deleteDoc(d.ref);
+
     await deleteDoc(doc(db, 'profiles_private', uid));
     await deleteDoc(doc(db, 'profiles_public', uid));
 
     if (auth.currentUser && auth.currentUser.uid === uid) {
-      await auth.currentUser.delete().catch(() => undefined);
+      try {
+        await auth.currentUser.delete();
+      } catch (authError) {
+        const code = (authError as { code?: string })?.code ?? '';
+        if (code === 'auth/requires-recent-login') {
+          throw new Error(
+            'Seus dados do aplicativo foram apagados, mas para remover a conta de acesso faça login novamente e repita a exclusão.',
+          );
+        }
+        throw authError;
+      }
     }
   } catch (error) {
+    if (error instanceof Error && error.message.includes('dados do aplicativo foram apagados')) {
+      throw error;
+    }
     handleFirestoreError(error, OperationType.DELETE, `profiles_public/${uid}`);
   }
 }

@@ -135,7 +135,11 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
   const [aiStatus, setAiStatus] = useState<AdminAIStatusResponse | null>(null);
   const [testingConn, setTestingConn] = useState(false);
   const [savingConfig, setSavingConfig] = useState(false);
+  const [savingManualLib, setSavingManualLib] = useState(false);
+  const [syncingRag, setSyncingRag] = useState(false);
+  const [busyModId, setBusyModId] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
+  const [feedbackError, setFeedbackError] = useState(false);
 
   // Editable AI Router Config
   const [primaryModel, setPrimaryModel] = useState('nvidia/nemotron-3.5-lightning-30b-a3b');
@@ -255,16 +259,31 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
     );
   }
 
+  const notifyInfo = (msg: string) => {
+    setFeedbackError(false);
+    setFeedback(msg);
+  };
+
+  const notifyErr = (err: unknown, fallback: string) => {
+    setFeedbackError(true);
+    setFeedback(err instanceof Error ? err.message : fallback);
+  };
+
   const handleTestNvidia = async () => {
     setTestingConn(true);
     setFeedback(null);
+    setFeedbackError(false);
     try {
       const res = await authFetch('/api/ai/admin/test', { method: 'POST' });
       const data = await res.json();
-      if (res.ok) {
-        setAiStatus((prev) => (prev ? { ...prev, health: data.health } : prev));
-        setFeedback(data.testResult?.message || 'Teste executado.');
+      if (!res.ok) {
+        notifyErr(new Error(data.error || 'Falha no teste de conexão.'), 'Falha no teste de conexão.');
+        return;
       }
+      setAiStatus((prev) => (prev ? { ...prev, health: data.health } : prev));
+      notifyInfo(data.testResult?.message || 'Teste executado.');
+    } catch (error) {
+      notifyErr(error, 'Erro ao testar conexão NVIDIA.');
     } finally {
       setTestingConn(false);
     }
@@ -272,57 +291,77 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
 
   const handleResetCircuit = async () => {
     setFeedback(null);
-    const res = await authFetch('/api/ai/admin/reset-circuit', { method: 'POST' });
-    const data = await res.json();
-    if (res.ok) {
+    setFeedbackError(false);
+    try {
+      const res = await authFetch('/api/ai/admin/reset-circuit', { method: 'POST' });
+      const data = await res.json();
+      if (!res.ok) {
+        notifyErr(new Error(data.error || 'Não foi possível resetar o circuito.'), 'Não foi possível resetar o circuito.');
+        return;
+      }
       setAiStatus((prev) => (prev ? { ...prev, health: data.health } : prev));
-      setFeedback('Circuit breaker reiniciado para todos os modelos Nemotron.');
+      notifyInfo('Circuit breaker reiniciado para todos os modelos Nemotron.');
+    } catch (error) {
+      notifyErr(error, 'Erro ao reiniciar circuito.');
     }
   };
 
   const handleSyncRagLibrary = async () => {
+    setSyncingRag(true);
     setFeedback(null);
-    let synced = 0;
-    for (const item of contents) {
-      const res = await authFetch('/api/rag/ingest', {
-        method: 'POST',
-        body: JSON.stringify({
-          id: item.id,
-          title: item.title,
-          category: item.category,
-          author: item.author,
-          sourceName: item.sourceName,
-          sourceUrl: item.sourceUrl,
-          publishedAt: item.publishedAt,
-          technicalReviewer: item.technicalReviewer,
-          body: item.body,
-        }),
-      });
-      if (res.ok) synced += 1;
+    setFeedbackError(false);
+    try {
+      let synced = 0;
+      for (const item of contents) {
+        const res = await authFetch('/api/rag/ingest', {
+          method: 'POST',
+          body: JSON.stringify({
+            id: item.id,
+            title: item.title,
+            category: item.category,
+            author: item.author,
+            sourceName: item.sourceName,
+            sourceUrl: item.sourceUrl,
+            publishedAt: item.publishedAt,
+            technicalReviewer: item.technicalReviewer,
+            body: item.body,
+          }),
+        });
+        if (res.ok) synced += 1;
+      }
+      notifyInfo(`${synced} documento(s) da biblioteca sincronizados no índice RAG.`);
+    } catch (error) {
+      notifyErr(error, 'Erro ao reindexar biblioteca no RAG.');
+    } finally {
+      setSyncingRag(false);
     }
-    setFeedback(`${synced} documento(s) da biblioteca sincronizados no índice RAG.`);
   };
 
   const handleSaveAiConfig = async (e: React.FormEvent) => {
     e.preventDefault();
     setSavingConfig(true);
     setFeedback(null);
+    setFeedbackError(false);
     try {
       const res = await authFetch('/api/ai/admin/config', {
         method: 'PUT',
         body: JSON.stringify({
-          primaryModel,
-          fallbackModel,
-          specializedModel,
+          primaryModel: primaryModel.trim(),
+          fallbackModel: fallbackModel.trim(),
+          specializedModel: specializedModel.trim(),
           enableSpecializedModel: enableSpecialized,
           timeoutMs: Number(timeoutMs),
         }),
       });
-      if (res.ok) {
-        const data = await res.json();
-        setAiStatus(data);
-        setFeedback('Configuração de roteamento NVIDIA Nemotron aplicada sem reiniciar o código.');
+      const data = await res.json();
+      if (!res.ok) {
+        notifyErr(new Error(data.error || 'Erro ao salvar configuração de IA.'), 'Erro ao salvar configuração de IA.');
+        return;
       }
+      setAiStatus(data);
+      notifyInfo('Configuração de roteamento NVIDIA Nemotron aplicada sem reiniciar o código.');
+    } catch (error) {
+      notifyErr(error, 'Erro ao salvar configuração de IA.');
     } finally {
       setSavingConfig(false);
     }
@@ -330,50 +369,92 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
 
   const handleAddLibraryAndRag = async (e: React.FormEvent) => {
     e.preventDefault();
-    const id = await createEducationalContent({
-      title: libTitle,
-      summary: libSummary,
-      body: libBody,
-      category: libCategory,
-      contentType: 'guide',
-      author: libAuthor,
-      sourceName: libSource,
-      publishedAt: new Date().toISOString().slice(0, 10),
-      technicalReviewer: libReviewer || undefined,
-      createdByUid: currentUid,
-    });
-    await authFetch('/api/rag/ingest', {
-      method: 'POST',
-      body: JSON.stringify({
-        id,
-        title: libTitle,
-        category: libCategory,
-        author: libAuthor,
-        sourceName: libSource,
-        publishedAt: new Date().toISOString().slice(0, 10),
-        technicalReviewer: libReviewer,
-        body: libBody,
-      }),
-    });
-    setLibTitle('');
-    setLibAuthor('');
-    setLibSource('');
-    setLibReviewer('');
-    setLibSummary('');
-    setLibBody('');
-    setFeedback('Conteúdo publicado na biblioteca e indexado no RAG.');
+    const cleanTitle = libTitle.trim();
+    const cleanCategory = libCategory.trim();
+    const cleanAuthor = libAuthor.trim();
+    const cleanSource = libSource.trim();
+    const cleanReviewer = libReviewer.trim();
+    const cleanSummary = libSummary.trim();
+    const cleanBody = libBody.trim();
+
+    if (cleanTitle.length < 3 || cleanTitle.length > 180) {
+      notifyErr(new Error('Título deve ter entre 3 e 180 caracteres.'), '');
+      return;
+    }
+    if (cleanSummary.length < 10 || cleanSummary.length > 400) {
+      notifyErr(new Error('Resumo deve ter entre 10 e 400 caracteres.'), '');
+      return;
+    }
+    if (cleanBody.length < 20 || cleanBody.length > 12000) {
+      notifyErr(new Error('Conteúdo deve ter entre 20 e 12000 caracteres.'), '');
+      return;
+    }
+    if (cleanAuthor.length < 2 || cleanSource.length < 2 || cleanCategory.length < 2) {
+      notifyErr(new Error('Preencha categoria, autoria e fonte oficial.'), '');
+      return;
+    }
+
+    setSavingManualLib(true);
+    setFeedback(null);
+    setFeedbackError(false);
+    try {
+      const today = new Date().toISOString().slice(0, 10);
+      const id = await createEducationalContent({
+        title: cleanTitle,
+        summary: cleanSummary,
+        body: cleanBody,
+        category: cleanCategory,
+        contentType: 'guide',
+        author: cleanAuthor,
+        sourceName: cleanSource,
+        publishedAt: today,
+        technicalReviewer: cleanReviewer || undefined,
+        createdByUid: currentUid,
+      });
+      const ragRes = await authFetch('/api/rag/ingest', {
+        method: 'POST',
+        body: JSON.stringify({
+          id,
+          title: cleanTitle,
+          category: cleanCategory,
+          author: cleanAuthor,
+          sourceName: cleanSource,
+          publishedAt: today,
+          technicalReviewer: cleanReviewer,
+          body: cleanBody,
+        }),
+      });
+      setLibTitle('');
+      setLibAuthor('');
+      setLibSource('');
+      setLibReviewer('');
+      setLibSummary('');
+      setLibBody('');
+      notifyInfo(
+        ragRes.ok
+          ? 'Conteúdo publicado na biblioteca e indexado no RAG.'
+          : 'Conteúdo publicado na biblioteca, mas houve falha na indexação RAG imediata.',
+      );
+    } catch (error) {
+      notifyErr(error, 'Não foi possível publicar o conteúdo.');
+    } finally {
+      setSavingManualLib(false);
+    }
   };
 
   const handleSyncEditorialCatalog = async () => {
     setSyncingEditorial(true);
     setFeedback(null);
+    setFeedbackError(false);
     try {
       const res = await syncEditorialCatalogToFirestore(currentUid, INITIAL_EDITORIAL_CATALOG);
       const dueRes = await authFetch('/api/editorial/publish-due', { method: 'POST' });
       const dueData = dueRes.ok ? await dueRes.json() : null;
-      setFeedback(
+      notifyInfo(
         `Catálogo editorial sincronizado: ${res.synced} gravado(s) no Firestore (${res.errors} erro(s)). RAG atualizado (${dueData?.syncedRag?.added ?? 0} indexado(s)).`,
       );
+    } catch (error) {
+      notifyErr(error, 'Erro ao sincronizar catálogo editorial.');
     } finally {
       setSyncingEditorial(false);
     }
@@ -381,27 +462,40 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
 
   const handlePublishDueNow = async () => {
     setFeedback(null);
-    const res = await authFetch('/api/editorial/publish-due', { method: 'POST' });
-    if (res.ok) {
+    setFeedbackError(false);
+    try {
+      const res = await authFetch('/api/editorial/publish-due', { method: 'POST' });
       const data = await res.json();
-      setFeedback(
+      if (!res.ok) {
+        notifyErr(new Error(data.error || 'Erro ao publicar agendados.'), 'Erro ao publicar agendados.');
+        return;
+      }
+      notifyInfo(
         `Publicações programadas processadas: ${data.publishedIds?.length ?? 0} ativo(s), ${data.archivedIds?.length ?? 0} arquivado(s) no RAG.`,
       );
+    } catch (error) {
+      notifyErr(error, 'Erro ao processar publicações programadas.');
     }
   };
 
   const handleAuditEditorial = async () => {
     setFeedback(null);
-    const res = await authFetch('/api/editorial/audit', { method: 'POST' });
-    if (res.ok) {
-      const report = (await res.json()) as EditorialAuditReport;
-      setAuditReport(report);
-      setFeedback(
-        report.ok
-          ? `Auditoria aprovada: ${report.totalCount}/${report.expectedCount} conteúdos distribuídos em ${report.daysCount} dias.`
-          : `Auditoria identificou ${report.errors.length} inconsistência(s).`,
-      );
-    } else {
+    setFeedbackError(false);
+    try {
+      const res = await authFetch('/api/editorial/audit', { method: 'POST' });
+      if (res.ok) {
+        const report = (await res.json()) as EditorialAuditReport;
+        setAuditReport(report);
+        notifyInfo(
+          report.ok
+            ? `Auditoria aprovada: ${report.totalCount}/${report.expectedCount} conteúdos distribuídos em ${report.daysCount} dias.`
+            : `Auditoria identificou ${report.errors.length} inconsistência(s).`,
+        );
+      } else {
+        const localReport = auditEditorialCatalog();
+        setAuditReport(localReport);
+      }
+    } catch {
       const localReport = auditEditorialCatalog();
       setAuditReport(localReport);
     }
@@ -409,25 +503,32 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
 
   const handleGenerateDailyDraft = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (genTopic.trim().length < 3) {
+      notifyErr(new Error('Informe um tema com pelo menos 3 caracteres.'), '');
+      return;
+    }
     setGeneratingDraft(true);
     setFeedback(null);
+    setFeedbackError(false);
     try {
       const res = await authFetch('/api/editorial/generate-daily', {
         method: 'POST',
         body: JSON.stringify({
           agentId: genAgentId,
-          topic: genTopic,
+          topic: genTopic.trim(),
           contentType: genType,
-          customInstructions: genNotes,
+          customInstructions: genNotes.trim(),
         }),
       });
       const data = await res.json();
       if (!res.ok || !data.draft) {
-        setFeedback(data.error || 'Não foi possível gerar o rascunho diário.');
+        notifyErr(new Error(data.error || 'Não foi possível gerar o rascunho diário.'), '');
         return;
       }
       setGeneratedPreview(data.draft as EditorialCatalogItem);
-      setFeedback('Rascunho diário gerado pelo agente. Revise e salve no fluxo editorial.');
+      notifyInfo('Rascunho diário gerado pelo agente. Revise e salve no fluxo editorial.');
+    } catch (error) {
+      notifyErr(error, 'Não foi possível gerar o rascunho diário.');
     } finally {
       setGeneratingDraft(false);
     }
@@ -435,17 +536,26 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
 
   const handleSaveGeneratedDraft = async (targetStatus: 'draft' | 'in_review') => {
     if (!generatedPreview) return;
-    await upsertEditorialContent(currentUid, {
-      ...generatedPreview,
-      status: targetStatus,
-      createdByUid: currentUid,
-    });
-    setFeedback(
-      `Rascunho "${generatedPreview.title}" salvo no Firestore em estado "${targetStatus === 'in_review' ? 'Em revisão' : 'Rascunho'}".`,
-    );
-    setGeneratedPreview(null);
-    setGenTopic('');
-    setGenNotes('');
+    setEditorialBusyId(generatedPreview.id);
+    setFeedback(null);
+    setFeedbackError(false);
+    try {
+      await upsertEditorialContent(currentUid, {
+        ...generatedPreview,
+        status: targetStatus,
+        createdByUid: currentUid,
+      });
+      notifyInfo(
+        `Rascunho "${generatedPreview.title}" salvo no Firestore em estado "${targetStatus === 'in_review' ? 'Em revisão' : 'Rascunho'}".`,
+      );
+      setGeneratedPreview(null);
+      setGenTopic('');
+      setGenNotes('');
+    } catch (error) {
+      notifyErr(error, 'Erro ao salvar rascunho gerado.');
+    } finally {
+      setEditorialBusyId(null);
+    }
   };
 
   const handleEditorialWorkflowAction = async (
@@ -644,7 +754,13 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
       </div>
 
       {feedback && (
-        <div className="p-3 rounded-xl bg-[#EFF3F1] dark:bg-[#192420] border border-[#DDE5E1] dark:border-[#24332D] text-xs font-medium">
+        <div
+          className={`p-3 rounded-xl border text-xs font-medium ${
+            feedbackError
+              ? 'bg-red-50 dark:bg-red-950/40 border-red-200 dark:border-red-900 text-red-700 dark:text-red-300'
+              : 'bg-[#EFF3F1] dark:bg-[#192420] border-[#DDE5E1] dark:border-[#24332D]'
+          }`}
+        >
           {feedback}
         </div>
       )}
@@ -851,38 +967,56 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
                       <div className="flex gap-2">
                         <button
                           type="button"
+                          disabled={busyModId === rep.id}
                           onClick={async () => {
-                            await resolveModerationReport({
-                              reportId: rep.id,
-                              reviewerUid: currentUid,
-                              status: 'resolved',
-                              resolutionNote: 'Revisado e tratado pela moderação.',
-                            });
-                            if (rep.targetType === 'post') {
-                              await adminModeratePost(rep.targetId, currentUid, 'removed').catch(() => undefined);
+                            setBusyModId(rep.id);
+                            try {
+                              await resolveModerationReport({
+                                reportId: rep.id,
+                                reviewerUid: currentUid,
+                                status: 'resolved',
+                                resolutionNote: 'Revisado e tratado pela moderação.',
+                              });
+                              if (rep.targetType === 'post') {
+                                await adminModeratePost(rep.targetId, currentUid, 'removed').catch(() => undefined);
+                              }
+                              setReports((prev) =>
+                                prev.map((r) => (r.id === rep.id ? { ...r, status: 'resolved' } : r)),
+                              );
+                              notifyInfo('Denúncia resolvida.');
+                            } catch (error) {
+                              notifyErr(error, 'Erro ao resolver denúncia.');
+                            } finally {
+                              setBusyModId(null);
                             }
-                            setReports((prev) =>
-                              prev.map((r) => (r.id === rep.id ? { ...r, status: 'resolved' } : r)),
-                            );
                           }}
-                          className="px-3 py-1.5 rounded-lg bg-red-600 text-white font-medium"
+                          className="px-3 py-1.5 rounded-lg bg-red-600 text-white font-medium disabled:opacity-60"
                         >
                           Remover e resolver
                         </button>
                         <button
                           type="button"
+                          disabled={busyModId === rep.id}
                           onClick={async () => {
-                            await resolveModerationReport({
-                              reportId: rep.id,
-                              reviewerUid: currentUid,
-                              status: 'dismissed',
-                              resolutionNote: 'Sem violação às diretrizes.',
-                            });
-                            setReports((prev) =>
-                              prev.map((r) => (r.id === rep.id ? { ...r, status: 'dismissed' } : r)),
-                            );
+                            setBusyModId(rep.id);
+                            try {
+                              await resolveModerationReport({
+                                reportId: rep.id,
+                                reviewerUid: currentUid,
+                                status: 'dismissed',
+                                resolutionNote: 'Sem violação às diretrizes.',
+                              });
+                              setReports((prev) =>
+                                prev.map((r) => (r.id === rep.id ? { ...r, status: 'dismissed' } : r)),
+                              );
+                              notifyInfo('Denúncia arquivada.');
+                            } catch (error) {
+                              notifyErr(error, 'Erro ao arquivar denúncia.');
+                            } finally {
+                              setBusyModId(null);
+                            }
                           }}
-                          className="px-3 py-1.5 rounded-lg border border-[#DDE5E1] dark:border-[#24332D]"
+                          className="px-3 py-1.5 rounded-lg border border-[#DDE5E1] dark:border-[#24332D] disabled:opacity-60"
                         >
                           Arquivar
                         </button>
@@ -916,15 +1050,37 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
                   <div className="flex gap-2">
                     <button
                       type="button"
-                      onClick={() => adminVerifyProfessional(prof.id, currentUid, 'verified')}
-                      className="px-3 py-1.5 rounded-lg bg-[#1E6B5C] text-white font-medium inline-flex items-center gap-1"
+                      disabled={busyModId === prof.id}
+                      onClick={async () => {
+                        setBusyModId(prof.id);
+                        try {
+                          await adminVerifyProfessional(prof.id, currentUid, 'verified');
+                          notifyInfo(`${prof.name} verificado(a).`);
+                        } catch (error) {
+                          notifyErr(error, 'Erro ao verificar profissional.');
+                        } finally {
+                          setBusyModId(null);
+                        }
+                      }}
+                      className="px-3 py-1.5 rounded-lg bg-[#1E6B5C] text-white font-medium inline-flex items-center gap-1 disabled:opacity-60"
                     >
                       <Check className="w-3.5 h-3.5" /> Verificar
                     </button>
                     <button
                       type="button"
-                      onClick={() => adminVerifyProfessional(prof.id, currentUid, 'rejected')}
-                      className="px-3 py-1.5 rounded-lg border border-red-300 text-red-600 inline-flex items-center gap-1"
+                      disabled={busyModId === prof.id}
+                      onClick={async () => {
+                        setBusyModId(prof.id);
+                        try {
+                          await adminVerifyProfessional(prof.id, currentUid, 'rejected');
+                          notifyInfo(`Cadastro de ${prof.name} recusado.`);
+                        } catch (error) {
+                          notifyErr(error, 'Erro ao recusar profissional.');
+                        } finally {
+                          setBusyModId(null);
+                        }
+                      }}
+                      className="px-3 py-1.5 rounded-lg border border-red-300 text-red-600 inline-flex items-center gap-1 disabled:opacity-60"
                     >
                       <X className="w-3.5 h-3.5" /> Recusar
                     </button>
@@ -1269,31 +1425,42 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
             <div className="flex flex-wrap items-center gap-2">
               <button
                 type="submit"
-                className="min-h-[42px] px-5 py-2 rounded-xl bg-[#1E6B5C] text-white text-xs font-medium"
+                disabled={savingManualLib}
+                className="min-h-[42px] px-5 py-2 rounded-xl bg-[#1E6B5C] text-white text-xs font-medium disabled:opacity-60"
               >
-                Publicar e indexar no RAG
+                {savingManualLib ? 'Publicando...' : 'Publicar e indexar no RAG'}
               </button>
               <button
                 type="button"
+                disabled={syncingRag}
                 onClick={handleSyncRagLibrary}
-                className="min-h-[42px] px-4 py-2 rounded-xl border border-[#DDE5E1] dark:border-[#24332D] text-xs font-medium hover:bg-[#EFF3F1] dark:hover:bg-[#192420]"
+                className="min-h-[42px] px-4 py-2 rounded-xl border border-[#DDE5E1] dark:border-[#24332D] text-xs font-medium hover:bg-[#EFF3F1] dark:hover:bg-[#192420] disabled:opacity-60"
               >
-                Reindexar biblioteca atual ({contents.length})
+                {syncingRag ? 'Reindexando...' : `Reindexar biblioteca atual (${contents.length})`}
               </button>
               <button
                 type="button"
+                disabled={syncingEditorial}
                 onClick={async () => {
+                  setSyncingEditorial(true);
                   setFeedback(null);
-                  const res = await seedInitialPlatformExamples(currentUid, currentDisplayName);
-                  const errText =
-                    res.errors.length > 0
-                      ? ` · ${res.errors.length} erro(s): ${res.errors[0].target} (${res.errors[0].message})`
-                      : '';
-                  setFeedback(
-                    `Exemplos iniciais: ${res.created} criado(s), ${res.skippedExisting} já existente(s)${errText}.`,
-                  );
+                  setFeedbackError(false);
+                  try {
+                    const res = await seedInitialPlatformExamples(currentUid, currentDisplayName);
+                    const errText =
+                      res.errors.length > 0
+                        ? ` · ${res.errors.length} erro(s): ${res.errors[0].target} (${res.errors[0].message})`
+                        : '';
+                    notifyInfo(
+                      `Exemplos iniciais: ${res.created} criado(s), ${res.skippedExisting} já existente(s)${errText}.`,
+                    );
+                  } catch (error) {
+                    notifyErr(error, 'Erro ao verificar exemplos iniciais.');
+                  } finally {
+                    setSyncingEditorial(false);
+                  }
                 }}
-                className="min-h-[42px] px-4 py-2 rounded-xl border border-[#DDE5E1] dark:border-[#24332D] text-xs font-medium hover:bg-[#EFF3F1] dark:hover:bg-[#192420]"
+                className="min-h-[42px] px-4 py-2 rounded-xl border border-[#DDE5E1] dark:border-[#24332D] text-xs font-medium hover:bg-[#EFF3F1] dark:hover:bg-[#192420] disabled:opacity-60"
               >
                 Verificar/popular exemplos iniciais
               </button>
@@ -1315,13 +1482,21 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
                 </div>
                 <select
                   value={roleMap[u.uid] ?? 'caregiver'}
+                  disabled={busyModId === u.uid}
                   onChange={async (e) => {
                     const nextRole = e.target.value as UserRole;
-                    await adminUpdateUserRole(u.uid, currentUid, nextRole);
-                    setRoleMap((prev) => ({ ...prev, [u.uid]: nextRole }));
-                    setFeedback(`Perfil de ${u.displayName} atualizado.`);
+                    setBusyModId(u.uid);
+                    try {
+                      await adminUpdateUserRole(u.uid, currentUid, nextRole);
+                      setRoleMap((prev) => ({ ...prev, [u.uid]: nextRole }));
+                      notifyInfo(`Perfil de ${u.displayName} atualizado.`);
+                    } catch (error) {
+                      notifyErr(error, 'Erro ao atualizar perfil de acesso.');
+                    } finally {
+                      setBusyModId(null);
+                    }
                   }}
-                  className="min-h-[36px] px-3 py-1 rounded-lg bg-[#F6F8F7] dark:bg-[#0D1311] border border-[#DDE5E1] dark:border-[#24332D]"
+                  className="min-h-[36px] px-3 py-1 rounded-lg bg-[#F6F8F7] dark:bg-[#0D1311] border border-[#DDE5E1] dark:border-[#24332D] disabled:opacity-60"
                 >
                   <option value="caregiver">Responsável</option>
                   <option value="professional">Profissional</option>

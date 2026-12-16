@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  ArrowDown,
   ArrowLeft,
   AudioLines,
   BookOpen,
@@ -15,7 +16,17 @@ import {
   UserPlus,
   X,
 } from 'lucide-react';
-import { collection, limit, onSnapshot, orderBy, query } from 'firebase/firestore';
+import {
+  collection,
+  endBefore,
+  getDocs,
+  limitToLast,
+  onSnapshot,
+  orderBy,
+  query,
+  type DocumentData,
+  type QueryDocumentSnapshot,
+} from 'firebase/firestore';
 import { INITIAL_EDITORIAL_CATALOG } from '../../shared/editorialCatalog';
 import { findSpecialistAgent, findSpecialistAgentByName, SPECIALIST_AGENT_CATALOG } from '../constants/agents';
 import { authFetch, db, handleFirestoreError, OperationType, readApiResponse } from '../lib/firebase';
@@ -25,6 +36,7 @@ import {
   promoteLegacyAIThreadToUnifiedConversation,
   saveAIConversationMemory,
 } from '../services/firestoreService';
+import { CHAT_PAGE_SIZE, mergeChronologicalMessages } from '../utils/chatPagination';
 import type {
   ActiveTab,
   AIMessage,
@@ -96,7 +108,11 @@ export const WhatsAppAIThread: React.FC<Props> = ({
   onPromotedToUnified,
   onDeletedThread,
 }) => {
-  const [messages, setMessages] = useState<AIMessage[]>([]);
+  const [olderMessages, setOlderMessages] = useState<AIMessage[]>([]);
+  const [liveTailMessages, setLiveTailMessages] = useState<AIMessage[]>([]);
+  const [hasMoreOlder, setHasMoreOlder] = useState(false);
+  const [loadingOlder, setLoadingOlder] = useState(false);
+  const [pendingNewMessages, setPendingNewMessages] = useState(0);
   const [draft, setDraft] = useState('');
   const [activeAgentId, setActiveAgentId] = useState<string>(agentId || 'auto');
   const [sending, setSending] = useState(false);
@@ -116,25 +132,152 @@ export const WhatsAppAIThread: React.FC<Props> = ({
   const [pdfStartIndex, setPdfStartIndex] = useState(1);
   const [pdfEndIndex, setPdfEndIndex] = useState(1);
   const [exportingPdf, setExportingPdf] = useState(false);
+
+  const scrollContainerRef = useRef<HTMLDivElement>(null);
+  const innerListRef = useRef<HTMLDivElement>(null);
   const endRef = useRef<HTMLDivElement>(null);
+  const tailFirstDocRef = useRef<QueryDocumentSnapshot<DocumentData> | null>(null);
+  const olderCursorDocRef = useRef<QueryDocumentSnapshot<DocumentData> | null>(null);
+  const initialScrollDoneRef = useRef(false);
+  const isNearBottomRef = useRef(true);
+  const prevTailLastIdRef = useRef<string | null>(null);
+
+  const messages = useMemo(
+    () => mergeChronologicalMessages(olderMessages, liveTailMessages),
+    [olderMessages, liveTailMessages],
+  );
 
   useEffect(() => {
     setActiveAgentId(agentId || 'auto');
   }, [agentId, threadId]);
 
   useEffect(() => {
-    setMessages([]);
-    const q = query(collection(db, 'ai_conversations', threadId, 'messages'), orderBy('createdAt', 'asc'), limit(80));
+    setOlderMessages([]);
+    setLiveTailMessages([]);
+    setHasMoreOlder(false);
+    setPendingNewMessages(0);
+    tailFirstDocRef.current = null;
+    olderCursorDocRef.current = null;
+    initialScrollDoneRef.current = false;
+    isNearBottomRef.current = true;
+    prevTailLastIdRef.current = null;
+
+    const q = query(
+      collection(db, 'ai_conversations', threadId, 'messages'),
+      orderBy('createdAt', 'asc'),
+      limitToLast(CHAT_PAGE_SIZE),
+    );
     return onSnapshot(
       q,
-      (snap) => setMessages(snap.docs.map((d) => ({ id: d.id, ...d.data() } as AIMessage))),
+      (snap) => {
+        const nextTail = snap.docs.map((d) => ({ id: d.id, ...d.data() } as AIMessage));
+        tailFirstDocRef.current = snap.docs[0] ?? null;
+        if (!olderCursorDocRef.current) {
+          setHasMoreOlder(snap.docs.length >= CHAT_PAGE_SIZE);
+        }
+        const newLast = nextTail[nextTail.length - 1];
+        const tailChanged = Boolean(newLast && newLast.id !== prevTailLastIdRef.current);
+        prevTailLastIdRef.current = newLast?.id ?? null;
+
+        setLiveTailMessages(nextTail);
+
+        if (!initialScrollDoneRef.current) {
+          requestAnimationFrame(() => {
+            const el = scrollContainerRef.current;
+            if (el) el.scrollTop = el.scrollHeight;
+            initialScrollDoneRef.current = true;
+            isNearBottomRef.current = true;
+          });
+        } else if (tailChanged) {
+          if (isNearBottomRef.current || newLast?.role === 'user') {
+            requestAnimationFrame(() => {
+              const el = scrollContainerRef.current;
+              if (el) el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' });
+            });
+            setPendingNewMessages(0);
+          } else {
+            setPendingNewMessages((prev) => prev + 1);
+          }
+        }
+      },
       (err) => handleFirestoreError(err, OperationType.LIST, `ai_conversations/${threadId}/messages`),
     );
   }, [threadId]);
 
   useEffect(() => {
-    endRef.current?.scrollIntoView({ behavior: 'smooth' });
-  }, [messages.length, sending]);
+    if (sending && isNearBottomRef.current) {
+      endRef.current?.scrollIntoView({ behavior: 'smooth' });
+    }
+  }, [sending]);
+
+  useEffect(() => {
+    const inner = innerListRef.current;
+    if (!inner || typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(() => {
+      const el = scrollContainerRef.current;
+      if (el && isNearBottomRef.current && initialScrollDoneRef.current) {
+        el.scrollTop = el.scrollHeight;
+      }
+    });
+    observer.observe(inner);
+    return () => observer.disconnect();
+  }, [threadId]);
+
+  const loadOlderMessages = async () => {
+    const cursor = olderCursorDocRef.current ?? tailFirstDocRef.current;
+    if (!cursor || loadingOlder) return;
+    const el = scrollContainerRef.current;
+    const prevScrollHeight = el?.scrollHeight ?? 0;
+    const prevScrollTop = el?.scrollTop ?? 0;
+
+    setLoadingOlder(true);
+    try {
+      const olderSnap = await getDocs(
+        query(
+          collection(db, 'ai_conversations', threadId, 'messages'),
+          orderBy('createdAt', 'asc'),
+          endBefore(cursor),
+          limitToLast(CHAT_PAGE_SIZE),
+        ),
+      );
+      if (olderSnap.empty) {
+        setHasMoreOlder(false);
+        return;
+      }
+      const fetched = olderSnap.docs.map((d) => ({ id: d.id, ...d.data() } as AIMessage));
+      olderCursorDocRef.current = olderSnap.docs[0] ?? null;
+      setHasMoreOlder(olderSnap.docs.length >= CHAT_PAGE_SIZE);
+      setOlderMessages((prev) => mergeChronologicalMessages(fetched, prev));
+      requestAnimationFrame(() => {
+        if (el) {
+          el.scrollTop = prevScrollTop + (el.scrollHeight - prevScrollHeight);
+        }
+      });
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : 'Não foi possível carregar mensagens anteriores.');
+    } finally {
+      setLoadingOlder(false);
+    }
+  };
+
+  const handleContainerScroll = () => {
+    const el = scrollContainerRef.current;
+    if (!el) return;
+    const distance = el.scrollHeight - el.scrollTop - el.clientHeight;
+    const near = distance < 140;
+    isNearBottomRef.current = near;
+    if (near && pendingNewMessages > 0) {
+      setPendingNewMessages(0);
+    }
+  };
+
+  const scrollToLatest = () => {
+    const el = scrollContainerRef.current;
+    if (!el) return;
+    el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' });
+    isNearBottomRef.current = true;
+    setPendingNewMessages(0);
+  };
 
   const activeAgent = findSpecialistAgent(activeAgentId === 'auto' ? agentId || 'stella' : activeAgentId);
 
@@ -408,14 +551,30 @@ export const WhatsAppAIThread: React.FC<Props> = ({
         </div>
       )}
 
-      <div
-        className="flex-1 min-h-0 overflow-y-auto px-3 sm:px-6 py-4 space-y-2.5"
-        style={{
-          backgroundImage: 'radial-gradient(rgba(80,70,55,.055) .7px, transparent .7px)',
-          backgroundSize: '18px 18px',
-        }}
-      >
-        {!messages.length && (
+      <div className="flex-1 min-h-0 relative flex flex-col">
+        <div
+          ref={scrollContainerRef}
+          onScroll={handleContainerScroll}
+          className="flex-1 min-h-0 overflow-y-auto px-3 sm:px-6 py-4"
+          style={{
+            backgroundImage: 'radial-gradient(rgba(80,70,55,.055) .7px, transparent .7px)',
+            backgroundSize: '18px 18px',
+          }}
+        >
+          <div ref={innerListRef} className="space-y-2.5">
+            {hasMoreOlder && (
+              <div className="flex justify-center pb-1">
+                <button
+                  type="button"
+                  onClick={() => void loadOlderMessages()}
+                  disabled={loadingOlder}
+                  className="min-h-[36px] px-4 rounded-full bg-white/95 dark:bg-[#202C33] border border-[#DDE3E7] dark:border-[#34434B] text-xs font-medium text-[#008069] dark:text-[#4DB69F] shadow-xs hover:bg-[#F5F6F6] dark:hover:bg-[#2A3942] disabled:opacity-50"
+                >
+                  {loadingOlder ? 'Carregando mensagens anteriores...' : 'Carregar mensagens anteriores'}
+                </button>
+              </div>
+            )}
+            {!messages.length && (
           <div className="max-w-lg mx-auto mt-6 space-y-3">
             <div className="px-5 py-4 rounded-xl bg-[#FFF7D6] dark:bg-[#182229] text-center shadow-xs">
               <p className="text-[13px] leading-5 text-[#54656D] dark:text-[#C5CDD2]">
@@ -529,14 +688,26 @@ export const WhatsAppAIThread: React.FC<Props> = ({
           );
         })}
 
-        {sending && (
-          <div className="flex justify-start">
-            <div className="px-3.5 py-2 rounded-xl bg-white dark:bg-[#202C33] text-[12px] text-[#667781] dark:text-[#AEBAC1] shadow-xs">
-              Consultando biblioteca e preparando resposta…
-            </div>
+            {sending && (
+              <div className="flex justify-start">
+                <div className="px-3.5 py-2 rounded-xl bg-white dark:bg-[#202C33] text-[12px] text-[#667781] dark:text-[#AEBAC1] shadow-xs">
+                  Consultando biblioteca e preparando resposta…
+                </div>
+              </div>
+            )}
+            <div ref={endRef} />
           </div>
+        </div>
+        {pendingNewMessages > 0 && (
+          <button
+            type="button"
+            onClick={scrollToLatest}
+            className="absolute bottom-3 right-4 z-10 min-h-[36px] px-3.5 rounded-full bg-[#008069] hover:bg-[#006B58] text-white text-xs font-semibold shadow-lg inline-flex items-center gap-1.5"
+          >
+            <ArrowDown size={14} />
+            <span>Novas mensagens ({pendingNewMessages})</span>
+          </button>
         )}
-        <div ref={endRef} />
       </div>
 
       {emergency && (

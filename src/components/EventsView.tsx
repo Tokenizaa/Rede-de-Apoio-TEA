@@ -4,7 +4,6 @@ import { collection, getDocs, limit, query, where } from 'firebase/firestore';
 import { db } from '../lib/firebase';
 import {
   createCommunityEvent,
-  createUserNotification,
   toggleEventRegistration,
 } from '../services/firestoreService';
 import type { CommunityEvent, PublicProfile } from '../types/domain';
@@ -26,6 +25,9 @@ export const EventsView: React.FC<EventsViewProps> = ({ profile, events }) => {
   const [locationOrLink, setLocationOrLink] = useState('');
   const [startsAt, setStartsAt] = useState('2026-12-20 19:00');
   const [capacity, setCapacity] = useState(30);
+  const [busyEventId, setBusyEventId] = useState<string | null>(null);
+  const [creating, setCreating] = useState(false);
+  const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
   useEffect(() => {
     const loadRegistrations = async () => {
@@ -61,44 +63,88 @@ export const EventsView: React.FC<EventsViewProps> = ({ profile, events }) => {
   }, [events, profile.uid]);
 
   const handleToggleReg = async (ev: CommunityEvent) => {
-    const isNowRegistered = await toggleEventRegistration({
-      event: ev,
-      uid: profile.uid,
-      displayName: profile.displayName,
-      showInPublicList: showPublicNameOnRegister,
-    });
-    setRegisteredIds((prev) => {
-      const copy = new Set(prev);
-      if (isNowRegistered) copy.add(ev.id);
-      else copy.delete(ev.id);
-      return copy;
-    });
-    if (isNowRegistered) {
-      await createUserNotification(
-        profile.uid,
-        'event',
-        'Inscrição confirmada',
-        `Você confirmou presença em "${ev.title}" (${ev.startsAt}).`,
-      );
+    setBusyEventId(ev.id);
+    setFeedback(null);
+    try {
+      const isNowRegistered = await toggleEventRegistration({
+        event: ev,
+        uid: profile.uid,
+        displayName: profile.displayName,
+        showInPublicList: showPublicNameOnRegister,
+      });
+      setRegisteredIds((prev) => {
+        const copy = new Set(prev);
+        if (isNowRegistered) copy.add(ev.id);
+        else copy.delete(ev.id);
+        return copy;
+      });
+      setFeedback({
+        type: 'success',
+        text: isNowRegistered
+          ? `Inscrição confirmada em "${ev.title}".`
+          : `Inscrição cancelada em "${ev.title}".`,
+      });
+    } catch (error) {
+      setFeedback({
+        type: 'error',
+        text: error instanceof Error ? error.message : 'Não foi possível atualizar sua inscrição agora.',
+      });
+    } finally {
+      setBusyEventId(null);
     }
   };
 
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
-    await createCommunityEvent({
-      title,
-      description,
-      mode,
-      locationOrLink,
-      startsAt,
-      capacity: Number(capacity) || 20,
-      organizerUid: profile.uid,
-      organizerName: profile.displayName,
-    });
-    setShowCreate(false);
-    setTitle('');
-    setDescription('');
-    setLocationOrLink('');
+    const cleanTitle = title.trim();
+    const cleanDesc = description.trim();
+    const cleanLocation = locationOrLink.trim();
+    const cleanStartsAt = startsAt.trim();
+    const safeCapacity = Math.min(10000, Math.max(1, Math.trunc(Number(capacity) || 20)));
+
+    if (cleanTitle.length < 3 || cleanTitle.length > 140) {
+      setFeedback({ type: 'error', text: 'O título deve ter entre 3 e 140 caracteres.' });
+      return;
+    }
+    if (cleanDesc.length < 10 || cleanDesc.length > 1500) {
+      setFeedback({ type: 'error', text: 'A descrição deve ter entre 10 e 1500 caracteres.' });
+      return;
+    }
+    if (cleanLocation.length < 3 || cleanLocation.length > 300) {
+      setFeedback({ type: 'error', text: 'Informe o endereço ou link com 3 a 300 caracteres.' });
+      return;
+    }
+    if (cleanStartsAt.length < 10 || cleanStartsAt.length > 40) {
+      setFeedback({ type: 'error', text: 'Informe data e horário válidos (ex.: 2026-12-22 19:00).' });
+      return;
+    }
+
+    setCreating(true);
+    setFeedback(null);
+    try {
+      await createCommunityEvent({
+        title: cleanTitle,
+        description: cleanDesc,
+        mode,
+        locationOrLink: cleanLocation,
+        startsAt: cleanStartsAt,
+        capacity: safeCapacity,
+        organizerUid: profile.uid,
+        organizerName: profile.displayName,
+      });
+      setShowCreate(false);
+      setTitle('');
+      setDescription('');
+      setLocationOrLink('');
+      setFeedback({ type: 'success', text: 'Encontro publicado na agenda da comunidade.' });
+    } catch (error) {
+      setFeedback({
+        type: 'error',
+        text: error instanceof Error ? error.message : 'Não foi possível publicar o encontro.',
+      });
+    } finally {
+      setCreating(false);
+    }
   };
 
   return (
@@ -120,6 +166,18 @@ export const EventsView: React.FC<EventsViewProps> = ({ profile, events }) => {
         </button>
       </div>
 
+      {feedback && (
+        <div
+          className={`p-3 rounded-xl border text-xs ${
+            feedback.type === 'error'
+              ? 'bg-red-50 dark:bg-red-950/40 border-red-200 dark:border-red-900 text-red-700 dark:text-red-300'
+              : 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-200 dark:border-emerald-900 text-emerald-700 dark:text-emerald-300'
+          }`}
+        >
+          {feedback.text}
+        </div>
+      )}
+
       <label className="flex items-center gap-2.5 text-xs text-[#4A5A54] dark:text-[#A3B5AE] bg-white dark:bg-[#141D1A] border border-[#DDE5E1] dark:border-[#24332D] rounded-xl px-4 py-3 cursor-pointer">
         <input
           type="checkbox"
@@ -134,6 +192,7 @@ export const EventsView: React.FC<EventsViewProps> = ({ profile, events }) => {
           const registered = registeredIds.has(ev.id);
           const openSlots = Math.max(0, ev.capacity - ev.registeredCount);
           const publicAttendees = publicNamesByEvent[ev.id] ?? [];
+          const isBusy = busyEventId === ev.id;
 
           return (
             <article
@@ -187,15 +246,21 @@ export const EventsView: React.FC<EventsViewProps> = ({ profile, events }) => {
 
                 <button
                   type="button"
-                  disabled={!registered && openSlots === 0}
+                  disabled={isBusy || (!registered && openSlots === 0)}
                   onClick={() => handleToggleReg(ev)}
-                  className={`min-h-[44px] w-full px-4 py-2 rounded-xl text-sm font-medium transition-colors ${
+                  className={`min-h-[44px] w-full px-4 py-2 rounded-xl text-sm font-medium transition-colors disabled:opacity-50 ${
                     registered
                       ? 'border border-[#DDE5E1] dark:border-[#24332D] bg-[#EFF3F1] dark:bg-[#192420]'
-                      : 'bg-[#1E6B5C] hover:bg-[#175549] text-white disabled:opacity-50'
+                      : 'bg-[#1E6B5C] hover:bg-[#175549] text-white'
                   }`}
                 >
-                  {registered ? 'Cancelar inscrição' : openSlots === 0 ? 'Vagas esgotadas' : 'Inscrever-se'}
+                  {isBusy
+                    ? 'Atualizando...'
+                    : registered
+                      ? 'Cancelar inscrição'
+                      : openSlots === 0
+                        ? 'Vagas esgotadas'
+                        : 'Inscrever-se'}
                 </button>
               </div>
             </article>
@@ -214,6 +279,7 @@ export const EventsView: React.FC<EventsViewProps> = ({ profile, events }) => {
               type="text"
               required
               minLength={3}
+              maxLength={140}
               value={title}
               onChange={(e) => setTitle(e.target.value)}
               placeholder="Título do encontro"
@@ -231,7 +297,7 @@ export const EventsView: React.FC<EventsViewProps> = ({ profile, events }) => {
               <input
                 type="number"
                 min={1}
-                max={1000}
+                max={10000}
                 value={capacity}
                 onChange={(e) => setCapacity(Number(e.target.value))}
                 placeholder="Vagas"
@@ -241,6 +307,8 @@ export const EventsView: React.FC<EventsViewProps> = ({ profile, events }) => {
             <input
               type="text"
               required
+              minLength={10}
+              maxLength={40}
               value={startsAt}
               onChange={(e) => setStartsAt(e.target.value)}
               placeholder="Data e horário (ex.: 2026-12-22 19:00)"
@@ -249,6 +317,8 @@ export const EventsView: React.FC<EventsViewProps> = ({ profile, events }) => {
             <input
               type="text"
               required
+              minLength={3}
+              maxLength={300}
               value={locationOrLink}
               onChange={(e) => setLocationOrLink(e.target.value)}
               placeholder="Endereço ou instruções de acesso"
@@ -258,6 +328,7 @@ export const EventsView: React.FC<EventsViewProps> = ({ profile, events }) => {
               required
               rows={3}
               minLength={10}
+              maxLength={1500}
               value={description}
               onChange={(e) => setDescription(e.target.value)}
               placeholder="Descrição do encontro"
@@ -273,9 +344,10 @@ export const EventsView: React.FC<EventsViewProps> = ({ profile, events }) => {
               </button>
               <button
                 type="submit"
-                className="min-h-[40px] px-5 py-2 rounded-xl bg-[#1E6B5C] text-white text-sm font-medium"
+                disabled={creating}
+                className="min-h-[40px] px-5 py-2 rounded-xl bg-[#1E6B5C] text-white text-sm font-medium disabled:opacity-60"
               >
-                Publicar evento
+                {creating ? 'Publicando...' : 'Publicar evento'}
               </button>
             </div>
           </form>

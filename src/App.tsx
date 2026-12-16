@@ -44,11 +44,13 @@ import {
 import {
   bootstrapUserAccount,
   createDailyEditorialDigestNotification,
+  ensureGeneralCommunityGroup,
   getUserLikedPostIds,
   listPublicProfiles,
   markAllNotificationsRead,
   markConversationNotificationsRead,
   markNotificationRead,
+  syncModeratorReportNotifications,
 } from './services/firestoreService';
 import type {
   ActiveTab,
@@ -113,6 +115,7 @@ export default function App() {
   const notifInitRef = useRef(false);
   const seenNotifIdsRef = useRef<Set<string>>(new Set());
   const lastDigestKeyRef = useRef<string | null>(null);
+  const routeNotificationRef = useRef<(n: NotificationItem) => void>(() => undefined);
 
   useEffect(() => {
     const root = document.documentElement;
@@ -154,6 +157,20 @@ export default function App() {
         setPublicProfile(res.publicProfile);
         setPrivateProfile(res.privateProfile);
         setRole(res.role);
+
+        const leftGeneral =
+          typeof window !== 'undefined'
+          && localStorage.getItem(`rede-tea-left-general-${firebaseUser.uid}`) === '1';
+        if (!leftGeneral) {
+          void ensureGeneralCommunityGroup({
+            uid: firebaseUser.uid,
+            displayName: res.publicProfile.displayName,
+          });
+        }
+        if (res.role === 'superadmin' || res.role === 'admin' || res.role === 'moderator') {
+          void syncModeratorReportNotifications(firebaseUser.uid);
+        }
+
         const usersList = await listPublicProfiles();
         if (!cancelled) {
           setDirectoryUsers(usersList);
@@ -329,7 +346,13 @@ export default function App() {
                 && Notification.permission === 'granted'
               ) {
                 try {
-                  new Notification(item.title, { body: item.body });
+                  const browserNotif = new Notification(item.title, { body: item.body });
+                  browserNotif.onclick = () => {
+                    window.focus();
+                    void markNotificationRead(item.id);
+                    routeNotificationRef.current(item);
+                    browserNotif.close();
+                  };
                 } catch {
                   // non-fatal browser notification error
                 }
@@ -481,6 +504,16 @@ export default function App() {
     setChatThreadOpen(false);
     setMoreMenuOpen(false);
     setNotifDrawerOpen(false);
+  };
+
+  routeNotificationRef.current = (n: NotificationItem) => {
+    if (n.conversationId) handleOpenGroupChat(n.conversationId);
+    else if (n.postId) handleSelectTab('community');
+    else if (n.contentId) handleOpenContentItem(n.contentId);
+    else if (n.groupId) handleSelectTab('groups');
+    else if (n.eventId) handleSelectTab('events');
+    else if (n.targetTab) handleSelectTab(n.targetTab);
+    else setNotifDrawerOpen(false);
   };
 
   const hideMobileChrome = activeTab === 'chat' && chatThreadOpen;
@@ -659,6 +692,9 @@ export default function App() {
                       if (n.conversationId) handleOpenGroupChat(n.conversationId);
                       else if (n.postId) handleSelectTab('community');
                       else if (n.contentId) handleOpenContentItem(n.contentId);
+                      else if (n.groupId) handleSelectTab('groups');
+                      else if (n.eventId) handleSelectTab('events');
+                      else if (n.targetTab) handleSelectTab(n.targetTab);
                       else setNotifDrawerOpen(false);
                     }}
                     className="w-full text-left py-2.5 text-xs space-y-0.5"
@@ -698,6 +734,7 @@ export default function App() {
                 posts={posts}
                 savedPostIds={savedPostIds}
                 likedPostIds={likedPostIds}
+                directoryUsers={directoryUsers}
                 loading={postsLoading}
               />
             </>
