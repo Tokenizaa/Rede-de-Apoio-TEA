@@ -93,6 +93,7 @@ import {
 } from '../utils/pdfExport';
 import { buildVoiceMessageBody, useVoiceComposer, type VoiceSendPayload } from '../hooks/useVoiceComposer';
 import { AgentAvatar } from './AgentAvatar';
+import { AssistantMessageContent } from './AssistantMessageContent';
 import { ProtectedAttachment } from './ProtectedAttachment';
 import { SpeakMessageButton, VoiceRecorderBar } from './VoiceRecorderBar';
 import { WhatsAppAIThread } from './WhatsAppAIThread';
@@ -173,6 +174,7 @@ export const ChatWorkspace: React.FC<Props> = ({
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState<InboxFilter>('all');
   const [notice, setNotice] = useState('');
+  const [agentToast, setAgentToast] = useState('');
   const [newOpen, setNewOpen] = useState(false);
   const [newMode, setNewMode] = useState<NewMode>('agents');
   const [newSearch, setNewSearch] = useState('');
@@ -1031,6 +1033,12 @@ const UnifiedConversationThread: React.FC<UnifiedThreadProps> = ({
   );
 
   useEffect(() => {
+    if (!agentToast) return;
+    const timer = window.setTimeout(() => setAgentToast(''), 4800);
+    return () => window.clearTimeout(timer);
+  }, [agentToast]);
+
+  useEffect(() => {
     mountedRef.current = true;
     return () => {
       mountedRef.current = false;
@@ -1386,6 +1394,11 @@ const UnifiedConversationThread: React.FC<UnifiedThreadProps> = ({
       if (!response.ok) {
         setNotice(data.error || 'O agente não conseguiu responder agora. Sua mensagem já foi enviada.');
         return;
+      }
+
+      const joinedAgents = (data.summonEvents ?? []).filter((ev) => ev.status === 'joined');
+      if (joinedAgents.length > 0) {
+        setAgentToast(joinedAgents.map((ev) => `${ev.agentName} entrou para contribuir: ${ev.reason}.`).join(' '));
       }
 
       const citations = Array.isArray(data.citations) ? data.citations : [];
@@ -1783,6 +1796,17 @@ const UnifiedConversationThread: React.FC<UnifiedThreadProps> = ({
           </div>
         </header>
 
+        {agentToast && (
+          <div role="status" aria-live="polite" className="absolute top-[70px] left-1/2 -translate-x-1/2 z-30 w-[min(92%,440px)] rounded-xl border border-emerald-200 dark:border-emerald-800 bg-white/95 dark:bg-[#1F302D]/95 px-4 py-3 shadow-lg backdrop-blur flex items-start gap-3">
+            <UserPlus size={18} className="mt-0.5 shrink-0 text-[#008069] dark:text-[#4DB69F]" />
+            <div className="min-w-0 flex-1">
+              <p className="text-sm font-semibold text-[#153F35] dark:text-[#D7F4E8]">Especialista adicionado à conversa</p>
+              <p className="mt-0.5 text-sm leading-relaxed text-[#405B53] dark:text-[#C4D9D0]">{agentToast}</p>
+            </div>
+            <button type="button" onClick={() => setAgentToast('')} aria-label="Fechar notificação" className="text-[#667781] hover:text-[#111B21] dark:hover:text-white">×</button>
+          </div>
+        )}
+
         {searchOpen && (
           <div className="h-12 shrink-0 px-4 flex items-center gap-2 bg-white dark:bg-[#202C33] border-b border-[#DDE3E7] dark:border-[#34434B]">
             <Search size={16} className="text-[#667781]" />
@@ -1929,7 +1953,11 @@ const UnifiedConversationThread: React.FC<UnifiedThreadProps> = ({
                     </div>
                   )}
 
-                  <p className="text-[14px] leading-[1.45] whitespace-pre-wrap break-words">{m.body}</p>
+                  {m.agentId ? (
+                    <AssistantMessageContent content={m.body} />
+                  ) : (
+                    <p className="text-[15.5px] leading-[1.65] whitespace-pre-wrap break-words">{m.body}</p>
+                  )}
 
                   {m.attachmentUrl && (
                     <ProtectedAttachment
