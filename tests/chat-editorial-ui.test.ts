@@ -48,3 +48,24 @@ test('Painel administrativo contém Central Editorial com sincronização, audit
   assert.match(admin, /generate-daily/);
   assert.match(admin, /isEditorialTransitionAllowed/);
 });
+
+
+test('respostas dos agentes preservam parágrafos, criam blocos legíveis e usam ícones contextuais', () => {
+  const renderer = read('src/components/AssistantMessageContent.tsx');
+  const agents = read('server/services/agents/specialistAgents.ts');
+  const assistant = read('server/services/aiAssistant.ts');
+
+  // Blank lines are now semantic boundaries; paragraphs are no longer merged into one line.
+  assert.match(renderer, /if \(!line\) \{\s*flushParagraph\(\);\s*continue;/);
+  assert.match(renderer, /paragraphLines\.join\(' '\)/);
+  assert.match(renderer, /splitReadableParagraph/);
+  assert.match(renderer, /sentences\.slice\(index, index \+ 2\)/);
+
+  // Readability and visual hierarchy are enforced in the actual generation prompt and UI.
+  assert.match(renderer, /text-\[17px\]/);
+  assert.match(renderer, /headingIcon\(title\)/);
+  assert.match(agents, /PADRÃO DE ESCRITA OBRIGATÓRIO/);
+  assert.match(agents, /no máximo uma pergunta real/i);
+  assert.match(assistant, /Separe os parágrafos com uma linha em branco/);
+  assert.match(assistant, /títulos Markdown curtos com ícones contextuais/);
+});
