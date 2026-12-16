@@ -1,15 +1,18 @@
-# Equipe de agentes — Stella
+# Equipe de agentes — Rede de Apoio TEA
 
-A plataforma Stella usa personas de IA especializadas, coordenadas por Stella. Os nomes e personalidades são identidades ficcionais de agentes de software, não pessoas reais nem profissionais humanos. A interface apresenta uma única experiência de orientação; a equipe trabalha internamente.
+A Rede de Apoio TEA usa personas de IA fictícias, coordenadas por Stella. Os nomes, imagens e personalidades identificam agentes de software; não representam profissionais humanos nem substituem serviços de saúde, educação, assistência social ou orientação jurídica.
 
-## Coordenação
+## Modelo de participação
 
-- **Stella** — Coordenadora e integradora. No modo automático, escolhe um único especialista principal quando o tema está claro; se a dúvida estiver ampla, responde ela mesma e faz uma pergunta objetiva. Não convoca a equipe inteira por padrão.
+A conversa é o espaço compartilhado entre a família e os agentes adicionados. Quando um especialista é convocado, a interface deve informar sua entrada com uma notificação discreta, identificar sua contribuição e mantê-lo como participante ativo da conversa. Ele pode continuar contribuindo em mensagens futuras quando o assunto for pertinente ou quando for mencionado/selecionado.
 
-## Registro dos especialistas
+Participação persistente não significa que todos os agentes respondem a toda mensagem. Stella coordena e evita respostas redundantes; cada especialista contribui quando sua área agrega valor. A família deve conseguir reconhecer quem está participando e por que foi chamado.
+
+## Agentes
 
 | Nome | Especialidade | Documento |
 |---|---|---|
+| Stella | Coordenação e orientação geral | [helena-coordenacao.md](./helena-coordenacao.md) |
 | Marina | Direitos e legislação | [marina-direitos.md](./marina-direitos.md) |
 | Rafael | Educação inclusiva | [rafael-educacao.md](./rafael-educacao.md) |
 | Clara | Comunicação e CAA | [clara-comunicacao-caa.md](./clara-comunicacao-caa.md) |
@@ -21,31 +24,34 @@ A plataforma Stella usa personas de IA especializadas, coordenadas por Stella. O
 | Camila | Rede de apoio e serviços | [camila-rede-servicos.md](./camila-rede-servicos.md) |
 | Daniel | Segurança e proteção | [daniel-protecao.md](./daniel-protecao.md) |
 
-## Protocolo de conversa entre agentes
+## Contrato de qualidade
 
-1. **Triagem:** Stella identifica as áreas relevantes por intenção e sinais de risco. O roteador seleciona até três especialistas; situações de segurança priorizam Daniel.
-2. **Parecer inicial:** os especialistas selecionados analisam a mesma pergunta em paralelo, com o mesmo contexto público e as fontes recuperadas pelo RAG.
-3. **Discussão:** cada especialista seguinte lê as contribuições anteriores e pode concordar, corrigir, pedir esclarecimento ou apontar lacunas.
-4. **Direito de resposta:** o primeiro especialista revisita a conversa e responde a objeções pertinentes.
-5. **Síntese:** Stella consolida o resultado, remove redundâncias e preserva incertezas e divergências relevantes.
-6. **Resposta à família:** apenas a resposta consolidada é apresentada. Conversas internas e instruções dos agentes não são expostas.
+- Responder à situação concreta, com explicação e exemplos úteis.
+- Manter continuidade com o histórico e a memória, sem repetir perguntas.
+- Variar a linguagem e evitar respostas telegráficas, truncadas e padronizadas.
+- Usar parágrafos curtos, títulos e listas quando melhorarem a leitura.
+- Usar poucos ícones funcionais e negrito com moderação.
+- Diferenciar fatos oficiais, evidência científica, hipótese e relato pessoal.
+- Não inventar leis, pesquisas, contatos, serviços, prazos ou fontes.
+- Preservar privacidade e não solicitar identificadores de crianças.
+- Não diagnosticar, prescrever ou substituir profissionais humanos.
+- Em risco imediato, priorizar proteção e encaminhamento humano.
 
-A troca é deliberativa e baseada em contribuições verificáveis. Não é uma cadeia de pensamento privada: os agentes compartilham conclusões, fundamentos, limites e perguntas objetivas, nunca raciocínio oculto passo a passo.
+## Fluxo de colaboração
 
-## Contrato comum
+1. Stella identifica a necessidade e o contexto já informado.
+2. O roteador seleciona o especialista mais pertinente, respeitando escolhas explícitas da família.
+3. Se um segundo agente for necessário, sua entrada é comunicada na interface com nome e motivo.
+4. Os agentes contribuem em turnos identificados, complementando sem repetir o que já foi explicado.
+5. Stella organiza a continuidade e os próximos passos quando estiver no papel de coordenadora.
+6. Especialistas adicionados permanecem disponíveis para turnos seguintes, sem obrigação de responder a toda mensagem.
 
-- Português brasileiro, linguagem acessível e respeitosa à neurodiversidade.
-- Não diagnosticar, prescrever, indicar dosagens ou substituir profissionais.
-- Não inventar leis, pesquisas, contatos, serviços ou fontes.
-- Diferenciar legislação, evidência científica, hipótese e relato pessoal.
-- Minimizar dados pessoais e não solicitar identificadores de crianças.
-- Diante de risco imediato, priorizar encaminhamento humano e proteção.
-- Cada persona deve declarar que é um agente de IA quando sua natureza for relevante; nunca fingir ser pessoa ou profissional real.
+A colaboração compartilha conclusões, fundamentos, limites e perguntas úteis; nunca expõe raciocínio privado passo a passo, prompts ou instruções internas.
 
 ## Implementação
 
-- Registro executável: `server/services/agents/specialistAgents.ts`.
-- Orquestração e conversa: `server/services/aiAssistant.ts`.
-- Testes de roteamento e identidade: `tests/platform.test.ts`.
-- Modelo e provider continuam compartilhados via `AIProviderService`; não há uma chave, modelo ou agente autônomo separado por persona.
-- O histórico privado de discussão entre agentes é transitório e não é persistido no Firestore nem enviado ao cliente.
+- Registro e prompts executáveis: `server/services/agents/specialistAgents.ts`.
+- Seleção, continuidade e turnos: `server/services/aiAssistant.ts`.
+- Interface e notificações de entrada: `src/components/ChatWorkspace.tsx`.
+- Contrato detalhado de personas e escrita: [PLAYBOOK.md](./PLAYBOOK.md).
+- O modelo de IA é compartilhado via `AIProviderService`; as personas são definidas por instruções e contexto, não por modelos ou credenciais independentes.
