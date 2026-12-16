@@ -1587,15 +1587,23 @@ export async function sendChatMessage(params: {
         : [];
       const mentionedSet = new Set(params.mentionedUids ?? []);
       const targets = participantUids.filter((uid) => uid && uid !== params.senderUid);
-      // Em grupos grandes, prioriza mencionados primeiro e limita notificações client-side a 40 por envio
+      // Prioriza menções, mas não descarta silenciosamente participantes de grupos grandes.
       const orderedTargets = [
         ...targets.filter((uid) => mentionedSet.has(uid)),
         ...targets.filter((uid) => !mentionedSet.has(uid)),
-      ].slice(0, 40);
+      ];
 
-      await Promise.all(
-        orderedTargets.map(async (recipientUid) => {
-          const memberRef = doc(db, 'conversations', params.conversationId, 'members', recipientUid);
+      // Processa em lotes para limitar concorrência sem impor teto de 40 destinatários.
+      for (let offset = 0; offset < orderedTargets.length; offset += 40) {
+        const batchTargets = orderedTargets.slice(offset, offset + 40);
+        await Promise.all(
+          batchTargets.map(async (recipientUid) => {
+            const notificationId = `msg_${msgRef.id.slice(0, 40)}_${recipientUid.slice(0, 60)}`;
+            const notificationRef = doc(db, 'notifications', notificationId);
+            const existingNotification = await getDoc(notificationRef).catch(() => null);
+            if (existingNotification?.exists()) return;
+
+            const memberRef = doc(db, 'conversations', params.conversationId, 'members', recipientUid);
           const memberSnap = await getDoc(memberRef).catch(() => null);
           const isMuted = Boolean(memberSnap?.exists() && memberSnap.data()?.muted === true);
           const isMentioned = mentionedSet.has(recipientUid);
@@ -1608,9 +1616,8 @@ export async function sendChatMessage(params: {
             return;
           }
 
-          const notificationId = `msg_${msgRef.id.slice(0, 40)}_${recipientUid.slice(0, 60)}`;
-          await setDoc(
-            doc(db, 'notifications', notificationId),
+            await setDoc(
+            notificationRef,
             cleanUndefined({
               recipientUid,
               type: 'message',
@@ -1629,8 +1636,9 @@ export async function sendChatMessage(params: {
               createdAt: serverTimestamp(),
             }),
           ).catch(() => undefined);
-        }),
-      );
+          }),
+        );
+      }
     } catch (notificationError) {
       console.warn('Mensagem enviada, mas não foi possível criar a notificação:', notificationError);
     }
