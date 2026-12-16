@@ -86,3 +86,13 @@ test('regras e App suportam notificações editoriais, resumo diário, contador 
   assert.match(app, /else if \(n\.contentId\) handleOpenContentItem\(n\.contentId\)/);
 });
 
+
+
+test('notificações de mensagens percorrem todos os participantes em lotes sem teto de 40', () => {
+  const service = read('src/services/firestoreService.ts');
+  const send = service.slice(service.indexOf('export async function sendChatMessage'), service.indexOf('export async function toggleMessageReaction'));
+  assert.match(send, /for \(let offset = 0; offset < orderedTargets\.length; offset \+= 40\)/);
+  assert.match(send, /orderedTargets\.slice\(offset, offset \+ 40\)/);
+  assert.doesNotMatch(send, /orderedTargets[\s\S]{0,240}\.slice\(0, 40\)/);
+  assert.match(send, /existingNotification\?\.exists\(\)/);
+});
