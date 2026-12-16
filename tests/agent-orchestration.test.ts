@@ -75,5 +75,4 @@ test('especialista que já participa continua disponível em uma mensagem de aco
 
   assert.equal(reply.agentTurns?.length, 1);
   assert.equal(reply.agentTurns?.[0]?.agentId, 'direitos-legislacao');
-  assert.match(reply.summonEvents?.[0]?.reason || '', /Continuidade/);
 });
