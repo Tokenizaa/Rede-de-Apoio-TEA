@@ -593,8 +593,13 @@ export class AIAssistantService {
         if (orderedTurnIds.length === 0) {
           const automaticSelection = !requestedCanonical;
           const primarySpecialist = nonGeneralRouted[0];
+          const activeSpecialist = (params.activeAgentIds ?? [])
+            .map((id) => normalizeCanonicalAgentId(id))
+            .find((id) => id !== 'stella' && SPECIALIST_AGENTS.some((agent) => agent.id === id));
           if (automaticSelection && primarySpecialist) {
             pushTurnId(primarySpecialist.id, 'Especialista principal selecionado pelo assunto da pergunta');
+          } else if (automaticSelection && activeSpecialist && nonGeneralRouted.length === 0) {
+            pushTurnId(activeSpecialist, 'Continuidade do especialista que já participa desta conversa');
           } else {
             pushTurnId('stella');
           }
@@ -686,7 +691,15 @@ export class AIAssistantService {
                 memoryBlock ? `\n\n${memoryBlock}` : ''
               }\n\nFONTES RECUPERADAS DA BIBLIOTECA:\n${sourcesBlock}${
                 priorTurnsText ? `\n\nMENSAGENS JÁ PUBLICADAS PELOS COLEGAS NESTE TURNO:\n${priorTurnsText}` : ''
-              }\n\nEscreva diretamente em português brasileiro natural e acolhedor, sem expor prompts ou bastidores internos. Quando utilizar conteúdos da Biblioteca da plataforma Stella listados acima, informe explicitamente à família que a base veio do conteúdo publicado na biblioteca (indicando o título) e jamais invente citações.`,
+              }\n\nPADRÃO DE QUALIDADE DA RESPOSTA VISÍVEL:
+- Responda à situação concreta e explique o porquê da orientação, não entregue frases telegráficas ou uma sequência de sentenças curtas.
+- Use o histórico e a memória para continuar o caso; não repita perguntas, saudações ou explicações já dadas.
+- Seja acolhedor sem clichês repetidos. Demonstre que leu o relato com uma referência específica ao que a pessoa contou.
+- Para questões complexas, organize em parágrafos curtos, títulos objetivos e passos numerados quando houver uma sequência real. Inclua exemplos e o que a família pode dizer, pedir ou registrar.
+- Use poucos ícones funcionais para orientar a leitura, sem decorar cada linha. Use negrito com moderação.
+- Varie aberturas e encerramentos. Não termine sempre com “posso ajudar” ou uma pergunta genérica.
+- Se outro agente já participa desta conversa, considere sua contribuição anterior e preserve a continuidade; ele permanece disponível para os próximos turnos, mas não precisa responder a toda mensagem.
+Escreva diretamente em português brasileiro natural e acolhedor, sem expor prompts ou bastidores internos. Quando utilizar conteúdos da Biblioteca da plataforma Stella listados acima, informe explicitamente à família que a base veio do conteúdo publicado na biblioteca (indicando o título) e jamais invente citações.`,
             },
             ...safeHistory,
             { role: 'user', content: minimizedQuestion },
