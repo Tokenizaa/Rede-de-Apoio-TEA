@@ -52,6 +52,7 @@ import {
 } from '../utils/pdfExport';
 import { buildVoiceMessageBody, useVoiceComposer, type VoiceSendPayload } from '../hooks/useVoiceComposer';
 import { AgentAvatar } from './AgentAvatar';
+import { AssistantMessageContent } from './AssistantMessageContent';
 import { ProtectedAttachment } from './ProtectedAttachment';
 import { SpeakMessageButton, VoiceRecorderBar } from './VoiceRecorderBar';
 
@@ -640,7 +641,7 @@ export const WhatsAppAIThread: React.FC<Props> = ({
                     </div>
                   </div>
                 )}
-                <p className="text-[14px] leading-[1.45] whitespace-pre-wrap break-words">{message.content}</p>
+                <AssistantMessageContent content={message.content} />
                 {message.attachmentUrl && (
                   <ProtectedAttachment
                     url={message.attachmentUrl}
