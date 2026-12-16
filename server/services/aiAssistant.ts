@@ -561,7 +561,13 @@ export class AIAssistantService {
       }
     } else {
       if (requestedCanonical) {
-        pushTurnId(requestedCanonical);
+        const alreadyParticipating = (params.activeAgentIds ?? [])
+          .map((id) => normalizeCanonicalAgentId(id))
+          .includes(requestedCanonical);
+        pushTurnId(
+          requestedCanonical,
+          alreadyParticipating ? undefined : 'Selecionado pela família para participar da conversa',
+        );
       }
 
       if (acceptedSuggestion && params.memorySummary?.pendingSuggestedAgentId) {
