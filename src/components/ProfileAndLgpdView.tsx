@@ -40,7 +40,6 @@ export const ProfileAndLgpdView: React.FC<ProfileAndLgpdViewProps> = ({
   const [browserPermission, setBrowserPermission] = useState<string>(() =>
     typeof window !== 'undefined' && 'Notification' in window ? Notification.permission : 'unsupported',
   );
-  const vapidConfigured = Boolean(import.meta.env.VITE_FIREBASE_VAPID_KEY);
 
   const [childrenList, setChildrenList] = useState<ChildPrivateProfile[]>([]);
   const [childNickname, setChildNickname] = useState('');
@@ -379,9 +378,7 @@ export const ProfileAndLgpdView: React.FC<ProfileAndLgpdViewProps> = ({
               </button>
             )}
             <p className="text-[#6B7B74] dark:text-[#84968F]">
-              {vapidConfigured
-                ? 'Push em segundo plano (FCM) configurado neste ambiente.'
-                : 'Avisos funcionam em tempo real com o aplicativo aberto; Web Push em segundo plano requer VITE_FIREBASE_VAPID_KEY configurada no ambiente.'}
+              Os avisos dentro do aplicativo e do navegador funcionam enquanto a plataforma está aberta. O recebimento de notificações push com o aplicativo fechado ainda não está habilitado nem validado nesta versão. Uma chave VAPID isolada não comprova a entrega; esse recurso depende de registro FCM, service worker e teste real de envio e recebimento.
             </p>
           </div>
 
