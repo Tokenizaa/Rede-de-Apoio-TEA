@@ -605,7 +605,7 @@ export class AIAssistantService {
           if (automaticSelection && primarySpecialist) {
             pushTurnId(primarySpecialist.id, 'Especialista principal selecionado pelo assunto da pergunta');
           } else if (automaticSelection && activeSpecialist && nonGeneralRouted.length === 0) {
-            pushTurnId(activeSpecialist, 'Continuidade do especialista que já participa desta conversa');
+            pushTurnId(activeSpecialist);
           } else {
             pushTurnId('stella');
           }
