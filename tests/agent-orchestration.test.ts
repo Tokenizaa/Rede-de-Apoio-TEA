@@ -48,3 +48,32 @@ test('pergunta ampla sem especialidade identificável fica com Stella', async ()
   assert.equal(reply.agentTurns?.length, 1);
   assert.equal(reply.agentTurns?.[0]?.agentId, 'stella');
 });
+
+
+test('especialista que já participa continua disponível em uma mensagem de acompanhamento', async () => {
+  const ai = {
+    generateCompletion: async () => ({
+      content: 'Para este próximo passo, reúna o registro do pedido anterior e solicite uma resposta formal.',
+      modelUsed: 'test-model',
+      fallbackUsed: false,
+    }),
+  };
+  const rag = {
+    search: async () => ({ hasSufficientContext: false, citations: [] }),
+  };
+  const service = new AIAssistantService(ai as never, rag as never);
+
+  const reply = await service.collaborateInConversation({
+    userMessage: 'E nesse caso, qual é o próximo passo?',
+    requestedAgentId: 'auto',
+    activeAgentIds: ['stella', 'direitos-legislacao'],
+    history: [
+      { role: 'user', content: 'A escola não respondeu ao pedido formal.' },
+      { role: 'assistant', content: 'Marina explicou como registrar a solicitação.' },
+    ],
+  });
+
+  assert.equal(reply.agentTurns?.length, 1);
+  assert.equal(reply.agentTurns?.[0]?.agentId, 'direitos-legislacao');
+  assert.match(reply.summonEvents?.[0]?.reason || '', /Continuidade/);
+});
