@@ -10,13 +10,13 @@ A pessoa conversa naturalmente com Stella. Não precisa conhecer nomes de especi
 
 1. **Análise da intenção e segurança** — `collaborateInConversation()` sanitiza a mensagem, aplica triagem de segurança, consulta a biblioteca e considera histórico/memória.
 2. **Roteamento por competência** — `routeSpecialistAgentsWithContext()` classifica palavras-chave da mensagem e contexto recente, com até três candidatos. Situações de segurança mantêm prioridade absoluta; perguntas sobre a composição da equipe permanecem com Stella.
-3. **Decisão de complexidade** — perguntas com pelo menos duas competências identificadas e sinais de complexidade (mensagem extensa, múltiplas perguntas ou pedido integrado) acionam Stella e até dois especialistas. Dúvidas simples continuam com um único agente.
+3. **Decisão de complexidade** — perguntas com pelo menos duas competências identificadas e sinais de complexidade (mensagem extensa, múltiplas perguntas ou pedido integrado) acionam Stella e até três especialistas. Dúvidas simples continuam com um único agente.
 4. **Handoff contextual** — cada agente recebe a pergunta original, objetivo, fatos do histórico, memória, orientações anteriores e contribuições já produzidas. A instrução limita cada agente à sua especialidade e pede complementação sem repetição.
 5. **Síntese final** — quando mais de um agente participou, uma chamada final de Stella integra as contribuições em uma resposta única. As contribuições e os IDs dos agentes permanecem no retorno estruturado para rastreabilidade.
 
 ## Limites e preferências
 
-- Máximo de três turnos de agentes por mensagem, incluindo Stella.
+- Máximo de quatro turnos de agentes por mensagem, incluindo Stella (coordenação + até três especialistas).
 - Um opt-out explícito (“só com você”, “não chame outros agentes”) desativa novas convocações automáticas e é preservado na memória da conversa.
 - Menções explícitas a agentes e convites aceitos continuam funcionando.
 - A rota de segurança tem precedência sobre a seleção comum.
