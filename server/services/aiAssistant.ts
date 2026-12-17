@@ -863,6 +863,9 @@ export class AIAssistantService {
     }
 
     const primaryTurn = turns.find((turn) => turn.agentId === 'stella') ?? turns[0];
+    const respondingAgent = turns.length > 1
+      ? { id: 'stella', name: 'Stella' }
+      : { id: primaryTurn?.agentId ?? 'stella', name: primaryTurn?.agentName ?? 'Stella' };
     const combinedAnswer = turns.length === 1
       ? turns[0].content
       : turns.map((t) => `**${t.agentName} (${t.specialty}):**\n${t.content}`).join('\n\n');
@@ -923,10 +926,7 @@ ${contributionBlock}`,
       citations: ragResult.citations,
       hasSufficientContext: ragResult.hasSufficientContext,
       specialistsUsed: turns.map((t) => `${t.agentName} — ${t.specialty}`),
-      respondingAgent: {
-        id: primaryTurn?.agentId ?? 'stella',
-        name: primaryTurn?.agentName ?? 'Stella',
-      },
+      respondingAgent,
       agentTurns: turns,
       summonedAgentIds: turns.map((t) => t.agentId),
       updatedMemorySummary,
