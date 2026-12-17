@@ -67,7 +67,7 @@ interface AgentContribution {
   completion: CompletionResponse;
 }
 
-const MAX_AGENT_TURNS_PER_MESSAGE = 3;
+const MAX_AGENT_TURNS_PER_MESSAGE = 4;
 
 /**
  * A coordenação automática amplia a equipe quando a pergunta exige análise integrada.
@@ -692,7 +692,7 @@ export class AIAssistantService {
 
           if (automaticSelection && primarySpecialist && isComplexRequest && !nextAutoSummonMuted) {
             pushTurnId('stella', 'Coordenação e síntese de uma solicitação multidisciplinar complexa');
-            for (const specialist of nonGeneralRouted.slice(0, 2)) {
+            for (const specialist of nonGeneralRouted.slice(0, 3)) {
               pushTurnId(
                 specialist.id,
                 `Competência complementar selecionada automaticamente: ${getAgentSpecialty(specialist.id)}`,
