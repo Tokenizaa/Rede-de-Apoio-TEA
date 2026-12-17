@@ -1009,7 +1009,9 @@ const UnifiedConversationThread: React.FC<UnifiedThreadProps> = ({
   // if pure human room/group, default to '' (people only) unless user selects an agent or mentions @Nome.
   const [selectedAgentMode, setSelectedAgentMode] = useState<string>(() => {
     if (conversation.agentIds?.length && !conversation.groupId) {
-      return conversation.agentIds.length === 1 ? conversation.agentIds[0] : 'auto';
+      const onlyAgent = conversation.agentIds[0];
+      const isStellaConversation = ['stella', 'helena', 'orientacao-geral', 'coordenadora'].includes(onlyAgent);
+      return conversation.agentIds.length === 1 && !isStellaConversation ? onlyAgent : 'auto';
     }
     return '';
   });
@@ -1051,7 +1053,9 @@ const UnifiedConversationThread: React.FC<UnifiedThreadProps> = ({
 
   useEffect(() => {
     if (conversation.agentIds?.length && !conversation.groupId && selectedAgentMode === '') {
-      setSelectedAgentMode(conversation.agentIds.length === 1 ? conversation.agentIds[0] : 'auto');
+      const onlyAgent = conversation.agentIds[0];
+      const isStellaConversation = ['stella', 'helena', 'orientacao-geral', 'coordenadora'].includes(onlyAgent);
+      setSelectedAgentMode(conversation.agentIds.length === 1 && !isStellaConversation ? onlyAgent : 'auto');
     }
   }, [conversation.id, conversation.agentIds, conversation.groupId]);
 
