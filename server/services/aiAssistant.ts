@@ -711,7 +711,7 @@ export class AIAssistantService {
           && !nextAutoSummonMuted
           && nonGeneralRouted.length > 0
         ) {
-          for (const specialist of nonGeneralRouted.slice(0, 2)) {
+          for (const specialist of nonGeneralRouted.slice(0, 3)) {
             pushTurnId(
               specialist.id,
               `Competência complementar selecionada automaticamente: ${getAgentSpecialty(specialist.id)}`,
