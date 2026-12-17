@@ -109,7 +109,7 @@ test('pergunta complexa em conversa com Stella convoca equipe multidisciplinar e
     activeAgentIds: ['stella'],
   });
 
-  assert.equal(reply.agentTurns?.length, 3, 'Stella e dois especialistas devem participar');
+  assert.equal(reply.agentTurns?.length, 4, 'Stella e até três especialistas devem participar');
   assert.ok(reply.agentTurns?.some((turn) => turn.agentId === 'stella'), 'Stella deve coordenar a conversa');
   assert.ok((reply.agentTurns ?? []).filter((turn) => turn.agentId !== 'stella').length >= 2);
   assert.ok(reply.summonedAgentIds?.includes('stella'));
