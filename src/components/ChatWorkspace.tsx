@@ -1422,12 +1422,25 @@ const UnifiedConversationThread: React.FC<UnifiedThreadProps> = ({
             },
           ];
 
+      // As contribuições internas comprovam quem foi consultado, mas a família deve
+      // receber a síntese final de Stella como resposta visível — não uma sequência de pareceres brutos.
+      const shouldPublishSynthesis =
+        turns.length > 1 && typeof data.answer === 'string' && data.answer.trim().length > 0;
+      const messagesToPublish = shouldPublishSynthesis
+        ? [{
+            agentId: data.respondingAgent?.id || 'stella',
+            agentName: data.respondingAgent?.name || 'Stella',
+            specialty: 'Coordenação multidisciplinar',
+            content: data.answer as string,
+          }]
+        : turns;
+
       const citationIds = citations.map((c) => c.docId).filter(Boolean).slice(0, 8);
-      for (let i = 0; i < turns.length; i += 1) {
-        const turn = turns[i];
+      for (let i = 0; i < messagesToPublish.length; i += 1) {
+        const turn = messagesToPublish[i];
         const canonicalId = turn.agentId === 'orientacao-geral' || turn.agentId === 'helena' ? 'stella' : turn.agentId;
         const bodyWithSources =
-          i === turns.length - 1 && sourceLines.length > 0
+          i === messagesToPublish.length - 1 && sourceLines.length > 0
             ? `${turn.content}\n\nFontes consultadas:\n${sourceLines.join('\n')}`
             : turn.content;
 
@@ -1437,7 +1450,7 @@ const UnifiedConversationThread: React.FC<UnifiedThreadProps> = ({
           senderName: profile.displayName,
           body: bodyWithSources,
           agentId: canonicalId,
-          citationIds: i === turns.length - 1 && citationIds.length > 0 ? citationIds : undefined,
+          citationIds: i === messagesToPublish.length - 1 && citationIds.length > 0 ? citationIds : undefined,
         });
 
         if (!mountedRef.current || activeConvIdRef.current !== conversation.id) {
@@ -1456,6 +1469,7 @@ const UnifiedConversationThread: React.FC<UnifiedThreadProps> = ({
         new Set([
           ...activeAgentIds,
           ...turns.map((t) => (t.agentId === 'orientacao-geral' || t.agentId === 'helena' ? 'stella' : t.agentId)),
+          ...(shouldPublishSynthesis ? ['stella'] : []),
         ]),
       );
       if (newlyJoined.some((id) => !activeAgentIds.includes(id))) {
