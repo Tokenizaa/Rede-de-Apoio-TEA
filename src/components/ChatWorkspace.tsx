@@ -304,21 +304,8 @@ export const ChatWorkspace: React.FC<Props> = ({
     setNotice('');
     try {
       const canonicalAgentId = !agentId || agentId === 'helena' ? 'stella' : agentId;
-      const existingUnified = conversations.find(
-        (c) =>
-          !c.groupId
-          && c.participantUids.length === 1
-          && c.participantUids[0] === profile.uid
-          && (c.agentIds?.includes(canonicalAgentId)
-            || (canonicalAgentId === 'stella' && c.agentIds?.includes('helena'))),
-      );
-      if (existingUnified) {
-        setActive({ type: 'group', id: existingUnified.id, title: existingUnified.title });
-        setNewOpen(false);
-        setNewSearch('');
-        return;
-      }
-
+      // "Nova conversa" must always create an isolated Firestore conversation.
+      // Existing conversations are reopened only when explicitly selected from the inbox.
       const agent = findSpecialistAgent(canonicalAgentId);
       const title = agent ? buildSpecialistThreadTitle(agent.id) : 'Stella — Orientação geral';
       const convId = await createUnifiedConversation({
