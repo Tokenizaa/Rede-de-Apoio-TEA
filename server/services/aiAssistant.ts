@@ -7,10 +7,12 @@ import {
   detectAgentOptOutIntent,
   detectSummonAcceptanceIntent,
   detectSummonedAgentIds,
+  detectTeamOverviewIntent,
   getAgentByCanonicalId,
   getAgentSpecialty,
+  getTeamRosterDescription,
   normalizeCanonicalAgentId,
-  routeSpecialistAgents,
+  routeSpecialistAgentsWithContext,
   SPECIALIST_AGENTS,
   type SpecialistAgent,
 } from './agents/specialistAgents.ts';
@@ -245,6 +247,49 @@ ${entry.content}`,
   ).join('\n\n');
 }
 
+function buildHandoffContextBlock(params: {
+  question: string;
+  agent: SpecialistAgent;
+  reason?: string;
+  memorySummary?: ConversationMemorySummary;
+  history: ChatMessageInput[];
+  priorTurnsText: string;
+  nextColleagues: string[];
+}): string {
+  const userFactsFromHistory = params.history
+    .filter((m) => m.role === 'user')
+    .slice(-3)
+    .map((m) => m.content.trim())
+    .filter(Boolean);
+
+  const factsKnown = Array.from(
+    new Set([...(params.memorySummary?.contextNotes ?? []), ...userFactsFromHistory]),
+  ).slice(0, 6);
+
+  const goal = params.memorySummary?.mainGoal || params.question;
+  const previousGuidance = params.memorySummary?.guidanceGiven ?? [];
+
+  const lines = [
+    'PACOTE DE HANDOFF CONTEXTUAL (NÃO REPITA PERGUNTAS JÁ RESPONDIDAS):',
+    `- Pergunta atual da família: ${params.question}`,
+    `- Objetivo identificado da conversa: ${goal}`,
+    `- Fatos já informados: ${factsKnown.length > 0 ? factsKnown.join(' | ') : 'Nenhum fato prévio além da mensagem atual.'}`,
+    `- Orientações anteriores já dadas: ${previousGuidance.length > 0 ? previousGuidance.join(' | ') : 'Nenhuma orientação prévia registrada.'}`,
+    `- Motivo da sua entrada (${params.agent.name} — ${getAgentSpecialty(params.agent.id)}): ${params.reason || 'Atendimento direto dentro da sua especialidade.'}`,
+    `- Ponto exato a responder agora: entregue orientação prática e fundamentada dentro da sua área (${params.agent.role}), aproveitando o histórico sem recomeçar o atendimento.${
+      params.nextColleagues.length > 0
+        ? ` Após você, ${params.nextColleagues.join(' e ')} irá(ão) complementar com o recorte dela(s); evite invadir o papel delas.`
+        : ''
+    }`,
+  ];
+
+  if (params.priorTurnsText) {
+    lines.push('- Já existem contribuições anteriores neste turno; complemente sem repetir o que o colega já resolveu.');
+  }
+
+  return lines.join('\n');
+}
+
 export class AIAssistantService {
   private readonly aiService: AIProviderService;
   private readonly rag: RagEngine;
@@ -297,11 +342,14 @@ export class AIAssistantService {
       && params.requestedAgentId !== 'helena'
       && params.requestedAgentId !== 'orientacao-geral',
     );
-    const agents = routeSpecialistAgents(
-      cleanQuestion,
-      3,
-      isExplicitSpecialist ? params.requestedAgentId : undefined,
-    );
+    const isTeamOverviewQuestion = detectTeamOverviewIntent(cleanQuestion);
+    const agents = routeSpecialistAgentsWithContext({
+      question: cleanQuestion,
+      history: safeHistory,
+      memorySummary: params.memorySummary,
+      maxAgents: 3,
+      requestedAgentId: isExplicitSpecialist ? params.requestedAgentId : undefined,
+    });
     const memoryBlock = formatMemoryBlock(params.memorySummary);
     const sharedContext = [
       memoryBlock,
@@ -401,12 +449,15 @@ export class AIAssistantService {
     const finalPersonaPrompt = safetyOverride || isExplicitSpecialist
       ? `${successful[0].agent.systemPrompt}\n\nVocê recebeu a discussão interna como parecerista responsável. Escreva diretamente para a família na sua própria voz, com orientação clara e didática. Não diga que é Stella.`
       : COORDINATOR_AGENT.systemPrompt;
+    const teamOverviewHint = isTeamOverviewQuestion && !safetyOverride
+      ? `\n\nATENÇÃO — PERGUNTA SOBRE A EQUIPE: A família perguntou diretamente sobre os profissionais/especialistas ou como a equipe funciona. Apresente nominalmente todos os 11 agentes da plataforma Stella abaixo, explicando de forma prática como cada um contribui:\n${getTeamRosterDescription()}`
+      : '';
     try {
       const coordinated = await this.aiService.generateCompletion({
         messages: [
           {
             role: 'system',
-            content: `${finalPersonaPrompt}\n\n${memoryBlock ? `${memoryBlock}\n\n` : ''}FONTES DA BIBLIOTECA:\n${sourcesBlock}\n\nCONTRIBUIÇÕES E CONVERSA ENTRE ESPECIALISTAS:\n${buildDialogueContext(dialogue)}\n\nConsolide as contribuições em uma única resposta natural e prática. Quando usar conteúdos da Biblioteca Stella acima, mencione claramente que a orientação se baseia no material da plataforma (citando o título). Não invente citações nem cite rascunhos ou materiais arquivados. Evite listas genéricas do que você faz, não repita perguntas já respondidas, resolva redundâncias, preserve divergências importantes e indique no máximo 1 pergunta objetiva se faltar dado essencial.`,
+            content: `${finalPersonaPrompt}${teamOverviewHint}\n\n${memoryBlock ? `${memoryBlock}\n\n` : ''}FONTES DA BIBLIOTECA:\n${sourcesBlock}\n\nCONTRIBUIÇÕES E CONVERSA ENTRE ESPECIALISTAS:\n${buildDialogueContext(dialogue)}\n\nConsolide as contribuições em uma única resposta natural, acolhedora e prática. Preserve a autoria conceitual, os limites, as ressalvas e eventuais divergências entre as especialidades sem atribuir a um agente afirmações de outro. Quando usar conteúdos da Biblioteca Stella acima, mencione claramente que a orientação se baseia no material da plataforma (citando o título). Não invente citações nem cite rascunhos ou materiais arquivados. Evite listas genéricas diante de dúvidas vagas, não repita perguntas já respondidas, resolva redundâncias e indique no máximo 1 pergunta objetiva apenas se faltar dado essencial.`,
           },
           ...safeHistory,
           { role: 'user', content: minimizedQuestion },
@@ -491,12 +542,19 @@ export class AIAssistantService {
       }));
 
     const userOptedOut = detectAgentOptOutIntent(cleanQuestion);
+    const isTeamOverviewQuestion = detectTeamOverviewIntent(cleanQuestion);
     const explicitlySummoned = detectSummonedAgentIds(cleanQuestion).map((id) =>
       normalizeCanonicalAgentId(id),
     );
     // Mantém dois candidatos para detectar interseções quando a família escolhe um especialista.
     // No modo automático, apenas o primeiro candidato será publicado como resposta.
-    const routedAgents = routeSpecialistAgents(cleanQuestion, 2);
+    const routedAgents = routeSpecialistAgentsWithContext({
+      question: cleanQuestion,
+      history: safeHistory,
+      activeAgentIds: params.activeAgentIds,
+      memorySummary: params.memorySummary,
+      maxAgents: 2,
+    });
     const safetyOverride = routedAgents.some((a) => a.id === 'seguranca-protecao');
     const requestedCanonical =
       params.requestedAgentId && params.requestedAgentId !== 'auto'
@@ -511,6 +569,7 @@ export class AIAssistantService {
     }
 
     const summonEvents: SummonEvent[] = [];
+    const reasonByAgentId = new Map<string, string>();
     const nowIso = new Date().toISOString();
     const orderedTurnIds: string[] = [];
     const pushTurnId = (id: string, reason?: string) => {
@@ -529,6 +588,7 @@ export class AIAssistantService {
       }
       orderedTurnIds.push(canonical);
       if (reason) {
+        reasonByAgentId.set(canonical, reason);
         summonEvents.push({
           agentId: canonical,
           agentName: getAgentByCanonicalId(canonical).name,
@@ -545,6 +605,8 @@ export class AIAssistantService {
 
     if (safetyOverride) {
       pushTurnId('seguranca-protecao', 'Prioridade máxima de proteção e salvaguarda');
+    } else if (isTeamOverviewQuestion && explicitlySummoned.length === 0) {
+      pushTurnId('stella');
     } else if (userOptedOut) {
       const stayWithId = requestedCanonical || 'stella';
       pushTurnId(stayWithId);
@@ -561,9 +623,11 @@ export class AIAssistantService {
       }
     } else {
       if (requestedCanonical) {
-        const alreadyParticipating = (params.activeAgentIds ?? [])
-          .map((id) => normalizeCanonicalAgentId(id))
-          .includes(requestedCanonical);
+        const alreadyParticipating =
+          requestedCanonical === 'stella'
+          || (params.activeAgentIds ?? [])
+            .map((id) => normalizeCanonicalAgentId(id))
+            .includes(requestedCanonical);
         pushTurnId(
           requestedCanonical,
           alreadyParticipating ? undefined : 'Selecionado pela família para participar da conversa',
@@ -588,7 +652,6 @@ export class AIAssistantService {
         || params.requestedAgentId === 'auto';
 
       const nonGeneralRouted = routedAgents.filter((a) => a.id !== 'orientacao-geral');
-      const strongQuestionSignal = cleanQuestion.trim().length >= 28 && nonGeneralRouted.length > 0;
       const isCrossDomainForDirectSpecialist =
         Boolean(requestedCanonical)
         && requestedCanonical !== 'stella'
@@ -603,15 +666,14 @@ export class AIAssistantService {
             .map((id) => normalizeCanonicalAgentId(id))
             .find((id) => id !== 'stella' && SPECIALIST_AGENTS.some((agent) => agent.id === id));
           if (automaticSelection && primarySpecialist) {
-            pushTurnId(primarySpecialist.id, 'Especialista principal selecionado pelo assunto da pergunta');
+            pushTurnId(primarySpecialist.id, 'Especialista principal selecionado pelo assunto da pergunta e contexto');
           } else if (automaticSelection && activeSpecialist && nonGeneralRouted.length === 0) {
             pushTurnId(activeSpecialist);
           } else {
             pushTurnId('stella');
           }
         }
-        // Não transforme o modo automático em uma rodada de respostas paralelas.
-        // O primeiro especialista já selecionado é o responsável pela resposta.
+        // O primeiro especialista já selecionado é o responsável pela resposta no modo automático.
         // Outros agentes só entram quando forem chamados explicitamente.
         if (!nextAutoSummonMuted && explicitlySummoned.length > 0) {
           for (const routed of explicitlySummoned.map((id) => getAgentByCanonicalId(id))) {
@@ -631,7 +693,7 @@ export class AIAssistantService {
     }
 
     const selectedIds = orderedTurnIds.slice(0, MAX_AGENT_TURNS_PER_MESSAGE);
-    const teamRoster = SPECIALIST_AGENTS.map((a) => `${a.name} (${getAgentSpecialty(a.id)})`).join('; ');
+    const fullTeamRoster = getTeamRosterDescription();
     const memoryBlock = formatMemoryBlock(params.memorySummary);
     const isOngoingConversation =
       safeHistory.length >= 2 || Boolean(params.memorySummary?.mainGoal);
@@ -643,6 +705,7 @@ export class AIAssistantService {
       && selectedIds[0] === 'stella'
       && !nextAutoSummonMuted
       && !safetyOverride
+      && !isTeamOverviewQuestion
     ) {
       const hintSpecialist = routedAgents.find((a) => a.id !== 'orientacao-geral');
       if (hintSpecialist) {
@@ -665,27 +728,43 @@ export class AIAssistantService {
         .map((t) => `${t.agentName} (${t.specialty}):\n${t.content}`)
         .join('\n\n');
 
+      const handoffPacket = buildHandoffContextBlock({
+        question: minimizedQuestion,
+        agent,
+        reason: reasonByAgentId.get(agentId),
+        memorySummary: params.memorySummary,
+        history: safeHistory,
+        priorTurnsText,
+        nextColleagues,
+      });
+
       let roleInstructions = '';
       if (userOptedOut) {
         roleInstructions = `O usuário pediu expressamente para conversar apenas com você agora, sem chamar outros agentes. Respeite essa escolha de imediato, acolha e responda com profundidade e clareza na sua área (${specialty}), sem insistir em trazer colegas.`;
+      } else if (agentId === 'stella' && isTeamOverviewQuestion && nextColleagues.length === 0) {
+        roleInstructions = `Você é Stella, coordenadora da plataforma Stella. A pessoa perguntou diretamente quem compõe a equipe, quais profissionais/especialistas existem ou como funciona a colaboração. Apresente nominalmente TODOS os 11 agentes reais da plataforma Stella abaixo, explicando de forma clara o papel de cada um e como qualquer especialista pode ser chamado aqui dentro desta mesma conversa:\n${fullTeamRoster}\nNão responda com evasivas nem diga que não conhece outros especialistas.`;
       } else if (agentId === 'stella' && nextColleagues.length > 0) {
-        roleInstructions = `Você é Stella, coordenadora da plataforma Stella. Você está em uma conversa unificada onde pessoas e especialistas atuam juntos. Faça uma abertura acolhedora e objetiva (2 a 3 frases curtas) contextualizando o que já sabemos da família e convidando diretamente ${nextColleagues.join(' e ')} para contribuírem agora com passos práticos. Nunca diga que não consegue chamar colegas.`;
+        roleInstructions = `Você é Stella, coordenadora da plataforma Stella em conversa unificada onde pessoas e especialistas atuam juntos. Faça uma contextualização acolhedora e objetiva ligando o que já sabemos da família e convidando diretamente ${nextColleagues.join(' e ')} para contribuírem com os pontos práticos da(s) área(s) dela(s). Nunca diga que não consegue chamar colegas.`;
       } else if (nextColleagues.length > 0) {
-        roleInstructions = `Você está respondendo diretamente às pessoas na conversa dentro da sua especialidade (${specialty}) e convidando ${nextColleagues.join(' e ')} para complementar com a perspectiva delas logo a seguir. Entregue ações práticas e evite repetir o que virá do colega.`;
+        roleInstructions = `Você está respondendo diretamente às pessoas na conversa dentro da sua especialidade (${specialty}) e abrindo espaço para ${nextColleagues.join(' e ')} complementar logo a seguir com o recorte dela(s). Entregue ações práticas e evite invadir o papel do colega.`;
       } else if (priorTurnsText) {
-        roleInstructions = `Você foi chamado(a) para contribuir nesta conversa. Leia atentamente o que os colegas já disseram acima e a memória da conversa: NÃO repita o que já foi dito nem refaça perguntas já respondidas. Acrescente orientação prática, clara, verificável e próximos passos concretos da sua especialidade (${specialty}). Se faltar um dado essencial, faça no máximo UMA pergunta objetiva.`;
+        roleInstructions = `Você recebeu o encaminhamento para contribuir nesta conversa. Leia atentamente o pacote de handoff, a memória e o que o colega já publicou acima: NÃO repita o que já foi dito nem refaça perguntas já respondidas. Acrescente orientação prática, clara, verificável e próximos passos concretos da sua especialidade (${specialty}). Se faltar um dado decisivo, faça no máximo UMA pergunta objetiva.`;
       } else if (agentId === 'stella') {
-        roleInstructions = `Você é Stella, coordenadora da plataforma Stella. Responda de forma humana, direta e personalizada. NÃO faça listagem genérica das coisas que você sabe fazer. Se a dúvida inicial estiver ampla, acolha brevemente e faça UMA pergunta objetiva para definir a prioridade agora${
+        roleInstructions = `Você é Stella, coordenadora da plataforma Stella. Responda de forma humana, direta e personalizada. NÃO faça listagem genérica das coisas que você sabe fazer diante de pedidos amplos ou vagos. Se a dúvida inicial estiver ampla, acolha brevemente e faça UMA pergunta objetiva para definir a prioridade agora${
           nextPendingSuggestedAgentId
             ? ` (se fizer sentido, você pode perguntar se a pessoa gostaria de trazer ${getAgentByCanonicalId(nextPendingSuggestedAgentId).name} na próxima mensagem)`
             : ''
         }.`;
       } else {
-        roleInstructions = `Você está respondendo diretamente às pessoas nesta conversa na sua especialidade (${specialty}). Seja prático, acolhedor e específico (evite listas genéricas). Se faltar informação essencial, faça no máximo UMA pergunta objetiva. Quando um colega da equipe (${teamRoster}) puder agregar em outro aspecto, você pode perguntar se a pessoa quer incluí-lo.`;
+        roleInstructions = `Você está respondendo diretamente às pessoas nesta conversa na sua especialidade (${specialty}). Seja prático, específico e fiel ao seu método (evite listas genéricas). Se faltar informação essencial não presente no histórico, faça no máximo UMA pergunta objetiva. Quando outro colega da equipe (${fullTeamRoster}) puder complementar outro recorte, sinalize de forma objetiva se a pessoa desejar incluí-lo.`;
       }
 
       const continuityInstruction = isOngoingConversation
         ? '\nCONTINUIDADE OBRIGATÓRIA: Esta conversa já está em andamento. NÃO reinicie saudações longas nem apresentações genéricas. Continue exatamente do ponto em que pararam.'
+        : '';
+
+      const domainStyleHint = agentId === 'acolhimento-familiar'
+        ? '\nESTILO ESPECÍFICO DE ACOLHIMENTO (LÍVIA): Prefira prosa fluida, humana e sem clichês; não transforme um desabafo em checklist ou lista extensa de tarefas.'
         : '';
 
       try {
@@ -693,32 +772,22 @@ export class AIAssistantService {
           messages: [
             {
               role: 'system',
-              content: `${agent.systemPrompt}\n\nMODO DE CONVERSA UNIFICADA:\n${roleInstructions}${continuityInstruction}${
+              content: `${agent.systemPrompt}\n\nMODO DE CONVERSA UNIFICADA:\n${roleInstructions}${continuityInstruction}${domainStyleHint}\n\n${handoffPacket}${
                 memoryBlock ? `\n\n${memoryBlock}` : ''
               }\n\nFONTES RECUPERADAS DA BIBLIOTECA:\n${sourcesBlock}${
                 priorTurnsText ? `\n\nMENSAGENS JÁ PUBLICADAS PELOS COLEGAS NESTE TURNO:\n${priorTurnsText}` : ''
-              }\n\nPADRÃO DE QUALIDADE DA RESPOSTA VISÍVEL:
-- Responda à situação concreta e explique o porquê da orientação, não entregue frases telegráficas ou uma sequência de sentenças curtas.
-- Use o histórico e a memória para continuar o caso; não repita perguntas, saudações ou explicações já dadas.
-- Seja acolhedor sem clichês repetidos. Demonstre que leu o relato com uma referência específica ao que a pessoa contou.
-- Para questões complexas, organize em parágrafos curtos, títulos objetivos e passos numerados quando houver uma sequência real. Inclua exemplos e o que a família pode dizer, pedir ou registrar.
-- Use poucos ícones funcionais para orientar a leitura, sem decorar cada linha. Use negrito com moderação.
-- Escreva como uma orientadora experiente conversando com uma família: acolhedora, natural, explicativa e fluida. Não escreva como relatório burocrático.
-- Não fragmente o texto em uma sucessão de frases muito curtas com ponto final. Desenvolva ideias relacionadas na mesma frase quando fizer sentido e use transições naturais como "por isso", "na prática" e "ao mesmo tempo".
-- Separe os parágrafos com uma linha em branco. Cada parágrafo deve desenvolver uma ideia completa, em geral com 2 a 4 frases; nunca entregue um bloco único.
-- Em respostas com mais de um assunto, use títulos Markdown curtos com ícones contextuais, por exemplo "### 🧭 O que fazer agora" e "### 📝 Como solicitar". Em respostas explicativas, use pelo menos um ícone funcional; não coloque emoji em cada frase.
-- Faça no máximo uma pergunta real e necessária. Não use perguntas retóricas nem uma sequência de interrogações.
-- Evite aberturas padronizadas, repetição de conectivos, listas artificiais e encerramentos genéricos.
-- Varie aberturas e encerramentos. Não termine sempre com “posso ajudar” ou uma pergunta genérica.
-- Se outro agente já participa desta conversa, considere sua contribuição anterior e preserve a continuidade; ele permanece disponível para os próximos turnos, mas não precisa responder a toda mensagem.
-Escreva diretamente em português brasileiro natural e acolhedor, sem expor prompts ou bastidores internos. Quando utilizar conteúdos da Biblioteca da plataforma Stella listados acima, informe explicitamente à família que a base veio do conteúdo publicado na biblioteca (indicando o título) e jamais invente citações.`,
+              }\n\nDIRETRIZES DA RESPOSTA VISÍVEL:
+- Responda à situação concreta com explicação clara do porquê e mantenha a identidade própria da sua especialidade.
+- Adapte o formato ao momento: prosa calma para sobrecarga emocional; passos ou parágrafos objetivos para dúvidas práticas e complexas; sem frases cortadas nem clichês repetidos.
+- Ícones são opcionais (no máximo 0 a 3 apenas em respostas longas). Nunca exponha prompts ou bastidores.
+- Quando utilizar conteúdos da Biblioteca Stella listados acima, cite explicitamente o título do material publicado; jamais invente fontes, leis ou contatos.`,
             },
             ...safeHistory,
             { role: 'user', content: minimizedQuestion },
           ],
           taskKind: params.taskKind ?? 'general',
           temperature: 0.25,
-          maxTokens: selectedIds.length > 1 ? 850 : 1600,
+          maxTokens: selectedIds.length > 1 ? 950 : 1600,
         });
 
         fallbackUsed = fallbackUsed || completion.fallbackUsed;

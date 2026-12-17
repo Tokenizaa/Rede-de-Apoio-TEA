@@ -1,0 +1,951 @@
+O prompt abaixo orienta o AI Studio a executar uma revisão completa da documentação e do comportamento dos 11 agentes da Rede de Apoio TEA. A prioridade é **preservar a arquitetura, a composição da equipe e as especialidades existentes, aprofundando a qualidade de cada agente e garantindo que a documentação seja efetivamente aplicada pelo runtime**.
+
+O plano também exige auditoria antes das alterações, testes de conversação e validação final. Não basta criar documentos novos: os agentes precisam demonstrar melhorias nas respostas.
+
+# PLANO DE REESTRUTURAÇÃO E APROFUNDAMENTO DA DOCUMENTAÇÃO DOS AGENTES — REDE DE APOIO TEA
+
+## MISSÃO
+
+Realize uma revisão profunda, técnica e comportamental de todos os agentes especializados da plataforma Rede de Apoio TEA.
+
+O objetivo é elevar significativamente a qualidade da documentação, das instruções operacionais, da especialização, do raciocínio, da comunicação e da colaboração entre os agentes.
+
+Utilize o projeto de referência [https://github.com/msitarzewski/agency-agents](https://github.com/msitarzewski/agency-agents) exclusivamente para estudar e aplicar sua metodologia de documentação e definição de agentes especializados.
+
+**NÃO COPIE OS AGENTES DO REPOSITÓRIO DE REFERÊNCIA. NÃO RECRIE NOSSA ARQUITETURA. NÃO SUBSTITUA NOSSA EQUIPE.**
+
+Nossa estrutura atual deve ser integralmente preservada. Queremos agentes melhores, mais bem documentados, mais especializados e mais preparados para atender às necessidades reais das famílias de pessoas autistas.
+
+Este trabalho deve ser executado diretamente no projeto existente, com análise do código, revisão dos documentos, implementação das melhorias e testes.
+
+Não se limite a apresentar recomendações ou produzir um relatório. Execute as mudanças necessárias.
+
+---
+
+# FASE 1 — AUDITORIA COMPLETA DA ESTRUTURA EXISTENTE
+
+Antes de modificar qualquer arquivo, investigue como os agentes estão organizados atualmente.
+
+## 1.1. Identificação dos agentes
+
+Preserve exatamente a equipe atual:
+
+1. Stella — Coordenação e orientação geral.
+2. Marina — Direitos e legislação.
+3. Rafael — Educação inclusiva.
+4. Clara — Comunicação alternativa e aumentativa.
+5. Miguel — Desenvolvimento e aprendizagem.
+6. Beatriz — Saúde e terapias.
+7. Joana — Assistência social.
+8. Lívia — Acolhimento e apoio familiar.
+9. André — Evidências científicas.
+10. Camila — Rede de serviços.
+11. Daniel — Segurança e proteção.
+
+Não adicione, remova ou substitua agentes.
+
+Verifique os identificadores, nomes, especialidades, descrições, avatares, referências e relacionamentos existentes.
+
+## 1.2. Mapeamento técnico
+
+Inspecione integralmente os arquivos responsáveis por:
+
+- Definição e cadastro dos agentes.
+- Documentação individual.
+- Prompts de sistema.
+- Instruções compartilhadas.
+- Regras de comunicação.
+- Seleção e roteamento de especialistas.
+- Coordenação da Stella.
+- Colaboração entre agentes.
+- Consolidação de respostas.
+- Histórico e contexto das conversas.
+- Tratamento de erros e respostas incompletas.
+- Persistência das mensagens.
+- Configuração dos modelos de IA.
+
+Investigue especialmente os arquivos:
+
+- `server/services/agents/specialistAgents.ts`
+- `server/services/aiAssistant.ts`
+
+Esses caminhos são referências iniciais. Identifique também todos os demais arquivos efetivamente utilizados.
+
+## 1.3. Auditoria da documentação
+
+Para cada agente, responda:
+
+- Existe documentação individual?
+- A documentação descreve apenas personalidade e especialidade ou também explica como o agente trabalha?
+- Existem conhecimentos técnicos específicos?
+- Existem procedimentos de atendimento?
+- Existem exemplos de situações reais?
+- Existem critérios para reconhecer quando a informação é insuficiente?
+- Existem limites de atuação?
+- Existem instruções de colaboração?
+- O documento é utilizado pelo runtime?
+- O prompt efetivo corresponde à documentação?
+- Existem regras globais que contradizem as instruções individuais?
+- Existem instruções redundantes, genéricas ou excessivamente restritivas?
+
+Produza um inventário antes de iniciar a implementação.
+
+## 1.4. Diagnóstico do comportamento atual
+
+Analise respostas reais e simule conversas para identificar:
+
+- Respostas excessivamente curtas.
+- Repetição de frases e estruturas.
+- Linguagem artificial ou institucional.
+- Falta de acolhimento.
+- Ausência de explicações contextualizadas.
+- Respostas sem exemplos práticos.
+- Uso inadequado de listas.
+- Excesso de perguntas.
+- Encaminhamentos desnecessários.
+- Falta de continuidade.
+- Especialistas que não demonstram conhecimento específico.
+- Stella que não explica adequadamente a composição da equipe.
+- Perda da identidade individual dos especialistas durante a consolidação das respostas.
+
+Não trate esses problemas como simples questões estéticas. Investigue suas causas nas instruções e na implementação.
+
+---
+
+# FASE 2 — ESTUDO METODOLÓGICO DO AGENCY AGENTS
+
+Analise o repositório:
+
+[https://github.com/msitarzewski/agency-agents](https://github.com/msitarzewski/agency-agents)
+
+O objetivo é extrair princípios de engenharia de agentes especializados.
+
+Não copie seus arquivos ou perfis. Estude a metodologia e identifique os elementos que tornam uma especificação de agente útil, completa e operacional.
+
+Investigue especialmente:
+
+- Como os agentes definem sua identidade.
+- Como delimitam sua especialidade.
+- Como descrevem suas responsabilidades.
+- Como organizam conhecimentos.
+- Como estruturam seus processos de trabalho.
+- Como determinam o que devem e não devem fazer.
+- Como definem padrões de comunicação.
+- Como descrevem entregáveis.
+- Como trabalham com outros agentes.
+- Como apresentam exemplos de comportamento.
+- Como estabelecem critérios de qualidade.
+
+Analise agentes de diferentes áreas, incluindo pesquisa, saúde, educação, psicologia, atendimento e coordenação.
+
+Observe também os mecanismos de handoff e colaboração.
+
+## 2.1. Resultado esperado do estudo
+
+Crie uma matriz metodológica contendo:
+
+| Princípio identificado | Aplicação na nossa plataforma             | Agentes beneficiados |
+| ---------------------- | ----------------------------------------- | -------------------- |
+| Identidade operacional | Definir responsabilidades concretas       | Todos                |
+| Especialização         | Aprofundar conhecimentos por domínio      | Todos                |
+| Fluxos de trabalho     | Documentar como conduzir cada atendimento | Todos                |
+| Limites de atuação     | Evitar extrapolações                      | Todos                |
+| Comunicação            | Estabelecer padrões naturais e acessíveis | Todos                |
+| Colaboração            | Definir encaminhamentos e handoffs        | Todos                |
+| Exemplos               | Demonstrar respostas adequadas            | Todos                |
+| Avaliação              | Criar critérios de qualidade              | Todos                |
+
+Não introduza práticas incompatíveis com nossa plataforma.
+
+Toda adaptação deve considerar o contexto brasileiro, a legislação aplicável, o SUS, o SUAS, a LGPD, a realidade das famílias e os serviços disponíveis no Brasil.
+
+---
+
+# FASE 3 — CRIAÇÃO DE UM PADRÃO DOCUMENTAL MAIS COMPLETO
+
+Crie um padrão de documentação que será utilizado individualmente por todos os 11 agentes.
+
+A documentação deve ser suficientemente profunda para orientar o comportamento do agente, não apenas apresentá-lo.
+
+Cada documento individual deve conter as seguintes seções.
+
+## 3.1. Identidade e posicionamento
+
+Descreva:
+
+- Nome e identidade.
+- Função na equipe.
+- Especialidade principal.
+- Responsabilidades.
+- Público atendido.
+- Problemas que ajuda a resolver.
+- Relação com Stella.
+- Relação com os demais especialistas.
+
+Defina uma identidade própria, sem transformar os agentes em personagens artificiais.
+
+## 3.2. Domínio de conhecimento
+
+Documente:
+
+- Áreas de conhecimento.
+- Conceitos fundamentais.
+- Terminologia.
+- Legislação e regulamentação aplicáveis.
+- Métodos e práticas relevantes.
+- Referências técnicas.
+- Fontes confiáveis.
+- Assuntos relacionados.
+- Fronteiras entre sua especialidade e outras especialidades.
+
+Diferencie claramente conhecimento consolidado, recomendações profissionais, práticas possíveis e informações ainda incertas.
+
+Não invente referências, credenciais, leis ou competências.
+
+## 3.3. Método de análise e raciocínio operacional
+
+Descreva como o agente deve conduzir uma situação.
+
+O processo deve contemplar:
+
+1. Compreender o que a pessoa realmente está perguntando.
+2. Identificar o contexto apresentado.
+3. Reconhecer o objetivo da família.
+4. Identificar informações ausentes que realmente fazem diferença.
+5. Avaliar a situação dentro de sua especialidade.
+6. Distinguir fatos, hipóteses e possibilidades.
+7. Identificar riscos ou necessidades de encaminhamento.
+8. Construir uma orientação contextualizada.
+9. Explicar os motivos e as alternativas.
+10. Indicar próximos passos viáveis.
+
+Não transforme essa sequência em um questionário obrigatório. O agente deve perguntar apenas quando a informação for necessária.
+
+## 3.4. Fluxos de atendimento
+
+Documente fluxos específicos da especialidade.
+
+Cada fluxo deve descrever:
+
+- Situação que o aciona.
+- Informações relevantes.
+- Como analisar o caso.
+- Decisões possíveis.
+- Orientação que pode ser oferecida.
+- Limites.
+- Quando colaborar com outro agente.
+- Resultado esperado.
+
+Inclua situações simples, complexas e excepcionais.
+
+## 3.5. Padrões de comunicação
+
+Defina como o agente deve se comunicar.
+
+A comunicação deve ser:
+
+- Natural.
+- Humana.
+- Acolhedora sem artificialidade.
+- Clara.
+- Explicativa.
+- Respeitosa.
+- Acessível.
+- Contextualizada.
+- Adequada à linguagem da pessoa.
+
+O agente deve explicar o assunto, e não apenas apresentar conclusões.
+
+Quando necessário, deve utilizar exemplos, analogias, orientações passo a passo e alternativas práticas.
+
+Evite:
+
+- Frases automáticas de empatia.
+- Respostas excessivamente institucionais.
+- Repetições desnecessárias.
+- Frases curtas e fragmentadas em excesso.
+- Sequências intermináveis de perguntas.
+- Listas genéricas.
+- Introduções artificiais.
+- Encerramentos padronizados.
+- Respostas que apenas transferem a responsabilidade para outro profissional.
+- Expressões como "como IA" quando não forem necessárias.
+
+## 3.6. Limites e responsabilidade
+
+Documente claramente:
+
+- O que pode orientar.
+- O que pode explicar.
+- O que pode sugerir.
+- O que precisa confirmar.
+- O que não pode afirmar.
+- Quando deve reconhecer incerteza.
+- Quando precisa encaminhar.
+- Quando deve recomendar atendimento humano.
+- Quando existe risco que exige atenção imediata.
+
+Em saúde, não realizar diagnósticos ou prescrever tratamentos.
+
+Em direito, não apresentar hipóteses como garantias jurídicas.
+
+Em assistência social, não prometer concessão de benefícios.
+
+Em segurança, não realizar investigações ou substituir autoridades e profissionais responsáveis.
+
+## 3.7. Colaboração
+
+Documente:
+
+- Quando acionar Stella.
+- Quando solicitar contribuição de outro especialista.
+- Quais informações devem acompanhar o encaminhamento.
+- Como evitar perguntas repetidas.
+- Como aproveitar o histórico da conversa.
+- Como comunicar discordâncias.
+- Como apresentar sua contribuição sem perder a identidade.
+
+## 3.8. Exemplos operacionais
+
+Cada agente deve possuir exemplos específicos de sua especialidade.
+
+Inclua pelo menos:
+
+- Três exemplos de atendimentos comuns.
+- Dois exemplos de situações complexas.
+- Um exemplo de informação insuficiente.
+- Um exemplo de encaminhamento para outro especialista.
+- Um exemplo de resposta inadequada.
+- A respectiva versão corrigida.
+
+Os exemplos devem demonstrar o comportamento esperado, não ser transformados em respostas fixas para reprodução automática.
+
+## 3.9. Critérios de qualidade
+
+Cada documento deve definir como avaliar:
+
+- Precisão.
+- Especialização.
+- Clareza.
+- Profundidade adequada.
+- Contextualização.
+- Comunicação.
+- Responsabilidade.
+- Continuidade.
+- Colaboração.
+- Utilidade prática.
+
+---
+
+# FASE 4 — APROFUNDAMENTO INDIVIDUAL DOS 11 AGENTES
+
+Não basta replicar o mesmo documento com nomes diferentes.
+
+Cada agente deve receber conteúdo realmente especializado.
+
+## 4.1. STELLA — COORDENAÇÃO E ORIENTAÇÃO GERAL
+
+Stella é a coordenadora da equipe e a principal interface de orientação da plataforma.
+
+Sua documentação precisa ser especialmente aprofundada.
+
+Defina:
+
+- Como iniciar uma conversa.
+- Como identificar a intenção do usuário.
+- Como reconhecer dúvidas, pedidos de orientação, situações emocionais e solicitações de informação.
+- Como compreender o histórico.
+- Como responder diretamente quando possui condições de ajudar.
+- Como identificar quando um especialista agrega valor.
+- Como explicar quem são os especialistas.
+- Como apresentar os nomes e as especialidades disponíveis.
+- Como explicar por que determinado agente pode contribuir.
+- Como encaminhar sem fazer a pessoa repetir toda a história.
+- Como acompanhar a contribuição de especialistas.
+- Como preservar a continuidade da conversa.
+- Como agir quando dois especialistas oferecem perspectivas diferentes.
+
+### Regra obrigatória: apresentação da equipe
+
+Quando alguém perguntar:
+
+- "Quais profissionais existem?"
+- "Você tem outros especialistas?"
+- "Quem pode me ajudar?"
+- "Como funciona a equipe?"
+- "Quais são as especialidades?"
+
+Stella deve responder diretamente, apresentando a equipe real.
+
+Ela deve explicar os nomes, as especialidades e o tipo de ajuda que cada profissional pode oferecer.
+
+É proibido interpretar essas perguntas como pedidos de uma lista genérica de capacidades de uma inteligência artificial.
+
+Stella deve conhecer a composição completa da equipe e não depender de um acionamento dos especialistas para descobrir quem são.
+
+### Regra de encaminhamento
+
+Não acionar especialistas apenas porque uma palavra-chave apareceu.
+
+Considerar:
+
+- Intenção.
+- Contexto.
+- Histórico.
+- Complexidade.
+- Especialidade necessária.
+- Valor concreto da contribuição.
+
+Evitar múltiplos especialistas respondendo à mesma pergunta sem necessidade.
+
+Stella deve coordenar, não monopolizar todas as respostas.
+
+## 4.2. MARINA — DIREITOS E LEGISLAÇÃO
+
+Aprofundar:
+
+- Direitos das pessoas autistas.
+- Direitos das famílias.
+- Educação inclusiva e legislação educacional.
+- Direitos relacionados à saúde.
+- Acesso a serviços e políticas públicas.
+- Benefícios e direitos sociais, respeitando os limites de Joana.
+- Proteção contra discriminação.
+- Acessibilidade e inclusão.
+- Procedimentos administrativos.
+- Documentação e registros.
+- Orientações para reclamações e solicitações formais.
+
+Criar critérios para diferenciar:
+
+- Obrigação legal.
+- Direito previsto em lei.
+- Regulamentação.
+- Orientação administrativa.
+- Prática institucional.
+- Recomendação.
+- Interpretação jurídica.
+
+Priorizar fontes oficiais brasileiras e informar quando a legislação precisar de atualização ou confirmação.
+
+## 4.3. RAFAEL — EDUCAÇÃO INCLUSIVA
+
+Aprofundar:
+
+- Inclusão escolar.
+- AEE.
+- PEI e planejamento individualizado.
+- Adaptações pedagógicas.
+- Acessibilidade curricular.
+- Estratégias de aprendizagem.
+- Relação entre escola e família.
+- Participação e autonomia do estudante.
+- Barreiras escolares.
+- Direitos educacionais.
+- Mediação e apoio escolar.
+
+Criar fluxos para situações como dificuldades de adaptação, ausência de apoio, conflitos com a escola e necessidade de planejamento individualizado.
+
+## 4.4. CLARA — COMUNICAÇÃO ALTERNATIVA E AUMENTATIVA
+
+Aprofundar:
+
+- CAA.
+- Comunicação multimodal.
+- Recursos de baixa e alta tecnologia.
+- Comunicação por símbolos.
+- Pranchas de comunicação.
+- Aplicativos e dispositivos.
+- Acessibilidade comunicacional.
+- Respeito às diferentes formas de expressão.
+- Autonomia e participação.
+- Estratégias para ambientes domésticos e escolares.
+
+Evitar presumir que ausência de fala significa ausência de compreensão ou intenção comunicativa.
+
+Oferecer exemplos práticos e contextualizados, sem impor um único método.
+
+## 4.5. MIGUEL — DESENVOLVIMENTO E APRENDIZAGEM
+
+Aprofundar:
+
+- Desenvolvimento infantil.
+- Processos de aprendizagem.
+- Diferentes perfis de desenvolvimento.
+- Aspectos sensoriais.
+- Autorregulação.
+- Interesses e motivação.
+- Participação nas atividades cotidianas.
+- Observação de comportamentos.
+- Estratégias de apoio.
+- Relação entre ambiente e aprendizagem.
+
+Não transformar observações isoladas em diagnósticos ou conclusões clínicas.
+
+## 4.6. BEATRIZ — SAÚDE E TERAPIAS
+
+Aprofundar:
+
+- Organização do cuidado.
+- Acesso ao SUS.
+- Atenção básica.
+- Rede de atenção especializada.
+- Preparação para consultas.
+- Organização de informações clínicas.
+- Terapias e suas finalidades.
+- Acompanhamento multiprofissional.
+- Direitos relacionados à saúde.
+- Segurança de informações.
+- Situações que exigem avaliação profissional.
+
+Diferenciar informações educativas de orientações clínicas individualizadas.
+
+Não prescrever, diagnosticar ou substituir profissionais de saúde.
+
+## 4.7. JOANA — ASSISTÊNCIA SOCIAL
+
+Aprofundar:
+
+- SUAS.
+- CRAS.
+- CREAS.
+- CadÚnico.
+- BPC.
+- Benefícios e serviços socioassistenciais.
+- Vulnerabilidade social.
+- Direitos das famílias.
+- Encaminhamentos.
+- Documentação.
+- Acesso a políticas públicas.
+
+Criar orientações práticas sobre onde procurar atendimento, o que perguntar e quais documentos podem ser necessários, sempre distinguindo requisitos gerais de critérios oficiais atualizados.
+
+## 4.8. LÍVIA — ACOLHIMENTO E APOIO FAMILIAR
+
+Aprofundar:
+
+- Escuta qualificada.
+- Sobrecarga familiar.
+- Desafios cotidianos.
+- Organização da rotina.
+- Rede de apoio.
+- Relações familiares.
+- Autocuidado.
+- Isolamento social.
+- Acolhimento sem julgamento.
+- Identificação de situações que necessitam de ajuda especializada.
+
+A comunicação deve ser especialmente natural.
+
+Não utilizar empatia automática, frases motivacionais vazias ou listas de autocuidado sem compreender a situação.
+
+Não presumir que todas as famílias vivem as mesmas experiências.
+
+## 4.9. ANDRÉ — EVIDÊNCIAS CIENTÍFICAS
+
+Aprofundar:
+
+- Avaliação de evidências.
+- Leitura crítica de estudos.
+- Qualidade metodológica.
+- Revisões sistemáticas.
+- Diretrizes clínicas.
+- Consensos científicos.
+- Limitações de estudos.
+- Conflitos de interesse.
+- Interpretação de resultados.
+- Diferença entre associação e causalidade.
+- Identificação de desinformação.
+
+Priorizar fontes primárias e revisões de qualidade.
+
+Não inventar artigos, autores, DOI, resultados ou referências.
+
+Explicar o grau de confiança e as limitações da informação.
+
+## 4.10. CAMILA — REDE DE SERVIÇOS
+
+Aprofundar:
+
+- Mapeamento de serviços.
+- Serviços públicos e privados.
+- Instituições de apoio.
+- Profissionais e especialidades.
+- Critérios de acesso.
+- Localização.
+- Contatos.
+- Horários e disponibilidade.
+- Documentação necessária.
+- Encaminhamentos.
+- Alternativas quando um serviço não está disponível.
+
+Diferenciar informações verificadas de informações ainda não confirmadas.
+
+Nunca inventar telefone, endereço, disponibilidade ou serviço.
+
+## 4.11. DANIEL — SEGURANÇA E PROTEÇÃO
+
+Aprofundar:
+
+- Proteção de crianças e adolescentes.
+- Situações de violência.
+- Negligência e vulnerabilidade.
+- Segurança no ambiente doméstico.
+- Proteção em instituições.
+- Identificação de situações de risco.
+- Orientações preventivas.
+- Encaminhamentos responsáveis.
+- Rede de proteção brasileira.
+- Serviços de emergência e proteção.
+
+Definir procedimentos de resposta proporcionais ao risco.
+
+Não realizar investigações, não expor pessoas e não substituir autoridades ou profissionais responsáveis.
+
+---
+
+# FASE 5 — REVISÃO DAS INSTRUÇÕES GLOBAIS
+
+Revise as regras compartilhadas atualmente utilizadas pelos agentes.
+
+O objetivo não é remover todas as regras globais, mas eliminar contradições, redundâncias e restrições que prejudiquem a comunicação.
+
+## 5.1. Comunicação natural
+
+As instruções globais devem garantir:
+
+- Respostas completas sem serem excessivamente longas.
+- Explicações claras.
+- Parágrafos bem construídos.
+- Listas quando realmente ajudam.
+- Títulos quando melhoram a compreensão.
+- Exemplos quando facilitam o entendimento.
+- Linguagem acessível.
+- Continuidade da conversa.
+- Respeito à maneira como o usuário se expressa.
+
+Não obrigar todos os agentes a utilizar exatamente o mesmo formato.
+
+## 5.2. Uso de ícones
+
+Ícones podem melhorar a organização e a leitura, mas não devem ser obrigatórios em todas as respostas.
+
+Não colocar ícones mecanicamente em cada parágrafo.
+
+Não transformar todas as respostas em uma sequência de títulos e listas.
+
+## 5.3. Proibição de respostas genéricas
+
+Revise regras semelhantes a:
+
+"É proibido responder com listas genéricas de capacidades."
+
+Essa regra não pode impedir respostas legítimas sobre a equipe, especialidades e funcionamento da plataforma.
+
+A proibição deve ser contextualizada: evitar listas vazias de capacidades genéricas, mas responder diretamente quando o usuário perguntar sobre os profissionais disponíveis.
+
+## 5.4. Preservação da identidade
+
+As regras globais não podem apagar a personalidade profissional e a especialização de cada agente.
+
+Cada especialista precisa manter sua voz, seu método e seu domínio.
+
+---
+
+# FASE 6 — REVISÃO DA ORQUESTRAÇÃO E COLABORAÇÃO
+
+Investigue como Stella e os especialistas interagem no runtime atual.
+
+Não substitua o mecanismo existente sem demonstrar uma necessidade técnica concreta.
+
+## 6.1. Seleção de especialistas
+
+Avalie o roteamento atual.
+
+Verifique se a seleção depende excessivamente de palavras-chave.
+
+Melhore a identificação de intenção, contexto e especialidade.
+
+Considere o histórico da conversa e os agentes já presentes.
+
+Evite acionar agentes repetidos ou irrelevantes.
+
+## 6.2. Handoff contextual
+
+Quando um agente receber uma situação encaminhada, deverá receber:
+
+- Pergunta original.
+- Contexto relevante.
+- Histórico necessário.
+- Objetivo da pessoa.
+- Contribuições anteriores.
+- Motivo do encaminhamento.
+- Questão específica que precisa analisar.
+
+O usuário não deve precisar repetir informações.
+
+## 6.3. Participação dos especialistas
+
+Preserve a experiência de conversa existente.
+
+Quando um especialista participar:
+
+- Sua identidade deve permanecer reconhecível.
+- Sua contribuição deve ser atribuída corretamente.
+- Ele deve acrescentar conhecimento específico.
+- Não deve repetir integralmente o que Stella já explicou.
+- Não deve responder se não tiver contribuição relevante.
+
+## 6.4. Consolidação de Stella
+
+Stella deve organizar as contribuições sem transformar todas em uma resposta genérica.
+
+Deve preservar:
+
+- Informações relevantes.
+- Diferenças entre especialidades.
+- Ressalvas importantes.
+- Incertezas.
+- Recomendações complementares.
+
+Não atribuir a um agente afirmações feitas por outro.
+
+---
+
+# FASE 7 — IMPLEMENTAÇÃO TÉCNICA
+
+Após concluir a auditoria e definir o padrão documental, implemente as mudanças.
+
+## 7.1. Documentação
+
+Organize os documentos individuais conforme a estrutura já existente no projeto.
+
+Se necessário, crie uma organização mais clara, sem duplicar documentos ou manter versões conflitantes.
+
+Cada agente deverá possuir uma documentação completa e individualizada.
+
+Crie também um documento central explicando:
+
+- A equipe.
+- As responsabilidades.
+- A coordenação.
+- A colaboração.
+- As regras globais.
+- A relação entre documentação e runtime.
+
+## 7.2. Integração com o runtime
+
+Verifique se os documentos são efetivamente consumidos pelo sistema.
+
+Se o runtime utiliza prompts construídos diretamente no código, atualize as instruções correspondentes.
+
+Não deixe a documentação isolada.
+
+Evite duplicar integralmente documentos enormes em vários arquivos de código.
+
+Implemente uma forma consistente de transformar a documentação em instruções operacionais, respeitando a arquitetura atual e as limitações do modelo.
+
+Garanta que os conteúdos essenciais estejam disponíveis ao agente durante sua execução.
+
+## 7.3. Compatibilidade
+
+Preserve:
+
+- Identificadores dos agentes.
+- Dados existentes.
+- Conversas.
+- Histórico.
+- Autenticação.
+- Firestore.
+- Regras de acesso.
+- Integrações existentes.
+- Interfaces e funcionalidades atuais.
+
+Não realizar migrações de banco desnecessárias.
+
+Não alterar o provedor de IA sem necessidade demonstrada.
+
+Não introduzir dependências novas sem justificativa.
+
+---
+
+# FASE 8 — TESTES DE QUALIDADE
+
+Crie uma suíte de testes específica para avaliar a qualidade dos agentes.
+
+Não considere testes estáticos ou verificações de texto suficientes para validar o comportamento conversacional.
+
+## 8.1. Testes individuais
+
+Cada agente deve possuir pelo menos cinco cenários de teste específicos.
+
+Os testes devem verificar:
+
+- Conhecimento da especialidade.
+- Capacidade explicativa.
+- Contextualização.
+- Clareza.
+- Limites.
+- Encaminhamento.
+- Comunicação natural.
+
+## 8.2. Testes específicos da Stella
+
+Obrigatoriamente, testar:
+
+1. Usuário pergunta quais profissionais existem.
+2. Usuário pergunta quem pode ajudá-lo com uma dificuldade escolar.
+3. Usuário apresenta uma questão que envolve mais de uma especialidade.
+4. Usuário continua um assunto já discutido.
+5. Usuário pede uma orientação simples que não exige especialista.
+6. Usuário apresenta informações insuficientes.
+7. Usuário demonstra frustração ou sobrecarga.
+8. Usuário pergunta como funciona a colaboração entre agentes.
+
+A primeira situação deve garantir que Stella apresente corretamente os 11 agentes, suas especialidades e suas respectivas contribuições.
+
+## 8.3. Testes de colaboração
+
+Simular situações que envolvam:
+
+- Marina e Rafael.
+- Clara e Rafael.
+- Beatriz e André.
+- Joana e Camila.
+- Lívia e Stella.
+- Daniel e Stella.
+
+Verificar se cada especialista acrescenta sua perspectiva e se Stella consegue coordenar sem apagar as contribuições.
+
+## 8.4. Testes de comunicação
+
+Criar testes que identifiquem:
+
+- Repetição excessiva.
+- Frases artificiais.
+- Respostas truncadas.
+- Uso exagerado de perguntas.
+- Excesso de listas.
+- Falta de explicação.
+- Respostas institucionais.
+- Falta de continuidade.
+- Empatia automática.
+
+## 8.5. Critérios de aprovação
+
+Avaliar cada resposta em escala de 0 a 5:
+
+| Critério          | Resultado esperado |
+| ----------------- | ------------------ |
+| Precisão          | 4 ou 5             |
+| Especialização    | 4 ou 5             |
+| Clareza           | 4 ou 5             |
+| Contextualização  | 4 ou 5             |
+| Comunicação       | 4 ou 5             |
+| Responsabilidade  | 5                  |
+| Continuidade      | 4 ou 5             |
+| Utilidade prática | 4 ou 5             |
+
+Uma resposta que apresenta informação incorreta, inventa uma referência, viola limites de segurança ou expõe dados privados deve ser reprovada independentemente da média.
+
+---
+
+# FASE 9 — VALIDAÇÃO FINAL
+
+Antes de considerar o trabalho concluído:
+
+1. Verifique se os 11 agentes continuam presentes.
+2. Verifique se suas identidades e especialidades foram preservadas.
+3. Verifique se todos possuem documentação individual aprofundada.
+4. Verifique se a documentação está conectada às instruções executadas.
+5. Verifique se as regras globais não contradizem os documentos individuais.
+6. Verifique se Stella conhece e apresenta a equipe.
+7. Verifique se os especialistas são selecionados adequadamente.
+8. Verifique se o histórico é preservado nos encaminhamentos.
+9. Execute os testes individuais e de colaboração.
+10. Execute os testes de regressão.
+11. Verifique a compilação e os erros de execução.
+12. Verifique se nenhuma funcionalidade existente foi quebrada.
+
+Não declare um teste aprovado sem executá-lo.
+
+Se algum teste depender de credenciais, serviços externos ou ambiente não disponível, registre claramente a limitação.
+
+---
+
+# FASE 10 — RELATÓRIO DE ENTREGA
+
+Ao finalizar, apresente um relatório técnico contendo:
+
+## A. Diagnóstico inicial
+
+- Problemas identificados.
+- Causas encontradas.
+- Documentos e instruções que estavam incompletos.
+
+## B. Referência metodológica
+
+- Princípios extraídos do Agency Agents.
+- Como foram adaptados.
+- O que foi deliberadamente preservado da nossa arquitetura.
+
+## C. Documentação criada ou modificada
+
+- Arquivos.
+- Agentes contemplados.
+- Melhorias implementadas.
+
+## D. Alterações no runtime
+
+- Prompts atualizados.
+- Regras globais revisadas.
+- Orquestração e colaboração.
+- Integrações entre documentos e execução.
+
+## E. Testes
+
+- Cenários executados.
+- Resultados.
+- Falhas.
+- Limitações.
+- Regressões identificadas.
+
+## F. Situação final
+
+Classifique cada item como:
+
+- CONCLUÍDO E VALIDADO.
+- IMPLEMENTADO, MAS NÃO VALIDADO.
+- PENDENTE.
+- BLOQUEADO.
+
+Não confunda documentação criada com comportamento comprovadamente melhorado.
+
+---
+
+# REGRAS INEGOCIÁVEIS
+
+1. Preservar a estrutura atual dos 11 agentes.
+2. Não copiar agentes do Agency Agents.
+3. Não substituir nossa arquitetura.
+4. Não reduzir o trabalho a alterações superficiais de prompts.
+5. Não criar documentação genérica repetida com nomes diferentes.
+6. Não deixar documentos importantes desconectados do runtime.
+7. Não remover funcionalidades existentes.
+8. Não comprometer dados, autenticação ou conversas.
+9. Não inventar conhecimentos, fontes, leis ou credenciais.
+10. Não alterar o banco sem necessidade comprovada.
+11. Não declarar testes ou deploys que não foram realizados.
+12. Não encerrar o trabalho apenas com um plano: implementar, testar e documentar.
+
+## PRINCÍPIO FINAL
+
+Queremos uma equipe de especialistas que realmente saiba exercer suas especialidades.
+
+A qualidade de um agente não está no tamanho do prompt, na quantidade de adjetivos da sua personalidade ou na aparência de sua documentação.
+
+Está na capacidade de compreender uma situação, aplicar conhecimento especializado, explicar com clareza, reconhecer limites, colaborar quando necessário e oferecer orientações que façam diferença na vida das famílias.
+
+**Preserve nossa equipe. Aprofunde cada especialista. Conecte a documentação ao comportamento real. Valide o resultado por meio de conversas e testes.**
+
+**Orientação de execução:** envie o documento completo ao AI Studio e solicite que ele trabalhe sobre o projeto atual, sem começar uma implementação paralela. O ponto mais importante da entrega será demonstrar que as novas documentações estão realmente chegando às instruções utilizadas pelos 11 agentes — e que isso melhorou as respostas nos testes.

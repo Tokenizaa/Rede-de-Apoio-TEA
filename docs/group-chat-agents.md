@@ -26,8 +26,9 @@ As respostas devem ser acolhedoras, explicativas e legíveis. Devem contextualiz
 - Tipos de mensagem: `src/types/domain.ts`.
 - Persistência do histórico compartilhado: `src/services/firestoreService.ts`.
 - Endpoint autenticado: `POST /api/ai/group-chat` em `server/app.ts`.
-- Seleção e personalidade: `server/services/agents/specialistAgents.ts`.
-- Orquestração e síntese: `server/services/aiAssistant.ts`.
+- Compilação documental em runtime: `server/services/agents/agentDocLoader.ts`.
+- Seleção, equipe e personalidade: `server/services/agents/specialistAgents.ts`.
+- Orquestração, handoff contextual e síntese: `server/services/aiAssistant.ts`.
 - Autorização Firestore: `firestore.rules`.
 
 ## Privacidade e autorização
