@@ -69,6 +69,20 @@ interface AgentContribution {
 
 const MAX_AGENT_TURNS_PER_MESSAGE = 3;
 
+/**
+ * A coordenação automática amplia a equipe quando a pergunta exige análise integrada.
+ * O limiar exige sinais de complexidade E pelo menos duas especialidades identificadas,
+ * evitando convocar agentes extras em dúvidas simples ou apenas por tamanho da mensagem.
+ */
+function isComplexMultidisciplinaryQuestion(question: string, specialistCount: number): boolean {
+  if (specialistCount < 2) return false;
+  const normalized = question.toLocaleLowerCase('pt-BR');
+  const questionCount = (question.match(/\?/g) ?? []).length;
+  const hasIntegratedRequest =
+    /\b(plano integrado|plano completo|orientacao completa|analise completa|de forma integrada|em conjunto|todas as frentes|passo a passo|prioridades|imediatamente|7 dias|30 dias|curto e medio prazo|direitos.*(escola|saude|beneficio)|escola.*(terapia|comunicacao|direitos)|crise.*(escola|sensorial|comunicacao))\b/i.test(normalized);
+  return question.length >= 220 || questionCount >= 2 || hasIntegratedRequest;
+}
+
 export function sanitizeConversationMemorySummary(raw: unknown): ConversationMemorySummary | undefined {
   if (!raw || typeof raw !== 'object') return undefined;
   const obj = raw as Record<string, unknown>;
@@ -554,14 +568,14 @@ export class AIAssistantService {
     const explicitlySummoned = detectSummonedAgentIds(cleanQuestion).map((id) =>
       normalizeCanonicalAgentId(id),
     );
-    // Mantém dois candidatos para detectar interseções quando a família escolhe um especialista.
-    // No modo automático, apenas o primeiro candidato será publicado como resposta.
+    // Mantém até três candidatos para identificar uma combinação real de competências.
+    // A quantidade efetivamente convocada é decidida pela complexidade, pelo opt-out e pelo limite de turnos.
     const routedAgents = routeSpecialistAgentsWithContext({
       question: cleanQuestion,
       history: safeHistory,
       activeAgentIds: params.activeAgentIds,
       memorySummary: params.memorySummary,
-      maxAgents: 2,
+      maxAgents: 3,
     });
     const safetyOverride = routedAgents.some((a) => a.id === 'seguranca-protecao');
     const requestedCanonical =
@@ -667,22 +681,45 @@ export class AIAssistantService {
         && nonGeneralRouted.some((a) => a.id !== requestedCanonical);
 
       if (isCoordinatorMode) {
+        const automaticSelection = !requestedCanonical;
+        const primarySpecialist = nonGeneralRouted[0];
+        const isComplexRequest = isComplexMultidisciplinaryQuestion(cleanQuestion, nonGeneralRouted.length);
+
         if (orderedTurnIds.length === 0) {
-          const automaticSelection = !requestedCanonical;
-          const primarySpecialist = nonGeneralRouted[0];
           const activeSpecialist = (params.activeAgentIds ?? [])
             .map((id) => normalizeCanonicalAgentId(id))
             .find((id) => id !== 'stella' && SPECIALIST_AGENTS.some((agent) => agent.id === id));
-          if (automaticSelection && primarySpecialist) {
+
+          if (automaticSelection && primarySpecialist && isComplexRequest && !nextAutoSummonMuted) {
+            pushTurnId('stella', 'Coordenação e síntese de uma solicitação multidisciplinar complexa');
+            for (const specialist of nonGeneralRouted.slice(0, 2)) {
+              pushTurnId(
+                specialist.id,
+                `Competência complementar selecionada automaticamente: ${getAgentSpecialty(specialist.id)}`,
+              );
+            }
+          } else if (automaticSelection && primarySpecialist) {
             pushTurnId(primarySpecialist.id, 'Especialista principal selecionado pelo assunto da pergunta e contexto');
           } else if (automaticSelection && activeSpecialist && nonGeneralRouted.length === 0) {
             pushTurnId(activeSpecialist);
           } else {
             pushTurnId('stella');
           }
+        } else if (
+          requestedCanonical === 'stella'
+          && isComplexRequest
+          && !nextAutoSummonMuted
+          && nonGeneralRouted.length > 0
+        ) {
+          for (const specialist of nonGeneralRouted.slice(0, 2)) {
+            pushTurnId(
+              specialist.id,
+              `Competência complementar selecionada automaticamente: ${getAgentSpecialty(specialist.id)}`,
+            );
+          }
         }
-        // O primeiro especialista já selecionado é o responsável pela resposta no modo automático.
-        // Outros agentes só entram quando forem chamados explicitamente.
+
+        // Convites explícitos continuam sendo respeitados, sem duplicar participantes.
         if (!nextAutoSummonMuted && explicitlySummoned.length > 0) {
           for (const routed of explicitlySummoned.map((id) => getAgentByCanonicalId(id))) {
             pushTurnId(routed.id, 'Convite explícito da família');
@@ -825,10 +862,53 @@ export class AIAssistantService {
       }
     }
 
-    const primaryTurn = turns[turns.length - 1] ?? turns[0];
+    const primaryTurn = turns.find((turn) => turn.agentId === 'stella') ?? turns[0];
+    const respondingAgent = turns.length > 1
+      ? { id: 'stella', name: 'Stella' }
+      : { id: primaryTurn?.agentId ?? 'stella', name: primaryTurn?.agentName ?? 'Stella' };
     const combinedAnswer = turns.length === 1
       ? turns[0].content
       : turns.map((t) => `**${t.agentName} (${t.specialty}):**\n${t.content}`).join('\n\n');
+
+    // As contribuições dos especialistas são insumos internos: em colaboração multidisciplinar,
+    // a família recebe uma resposta única, revisada e organizada — não uma colagem de pareceres.
+    let finalAnswer = combinedAnswer;
+    if (turns.length > 1) {
+      const coordinatorPrompt = COORDINATOR_AGENT.systemPrompt;
+      const contributionBlock = turns
+        .map((turn) => `ESPECIALISTA: ${turn.agentName} — ${turn.specialty}\nCONTRIBUIÇÃO:\n${turn.content}`)
+        .join('\n\n');
+      try {
+        const synthesis = await this.aiService.generateCompletion({
+          messages: [
+            {
+              role: 'system',
+              content: `${coordinatorPrompt}\n\nTAREFA DE SÍNTESE MULTIDISCIPLINAR:
+Você recebeu contribuições reais dos agentes consultados nesta mensagem. Produza UMA resposta final para a família, em português brasileiro natural e acolhedor.
+- Integre as áreas em uma orientação coerente; não cole pareceres nem repita a mesma recomendação.
+- Explique o que fazer agora, em seguida e quais pontos dependem de avaliação/retorno de serviços.
+- Preserve diferenças entre direito garantido, avaliação técnica, disponibilidade local e hipótese prática.
+- Não invente leis, serviços, prazos, contatos, diagnósticos ou garantias.
+- Não esconda lacunas: diga claramente quando uma informação precisa ser confirmada.
+- Não faça perguntas que o histórico já respondeu; no máximo uma pergunta indispensável.
+- Use subtítulos curtos e parágrafos separados quando a situação for complexa. Não exponha bastidores ou raciocínio privado.
+\n\nCONTRIBUIÇÕES DOS AGENTES:
+${contributionBlock}`,
+            },
+            ...safeHistory,
+            { role: 'user', content: minimizedQuestion },
+          ],
+          taskKind: params.taskKind ?? 'general',
+          temperature: 0.2,
+          maxTokens: 2400,
+        });
+        finalAnswer = synthesis.content;
+        modelUsed = synthesis.modelUsed;
+        fallbackUsed = fallbackUsed || synthesis.fallbackUsed;
+      } catch {
+        // Se a síntese falhar, preserva as contribuições reais; não afirma que houve revisão final.
+      }
+    }
 
     const updatedMemorySummary = updateMemoryFromInteraction({
       previous: params.memorySummary,
@@ -839,17 +919,14 @@ export class AIAssistantService {
     });
 
     return {
-      answer: combinedAnswer,
+      answer: finalAnswer,
       modelUsed,
       fallbackUsed,
       latencyMs: Date.now() - startedAt,
       citations: ragResult.citations,
       hasSufficientContext: ragResult.hasSufficientContext,
       specialistsUsed: turns.map((t) => `${t.agentName} — ${t.specialty}`),
-      respondingAgent: {
-        id: primaryTurn?.agentId ?? 'stella',
-        name: primaryTurn?.agentName ?? 'Stella',
-      },
+      respondingAgent,
       agentTurns: turns,
       summonedAgentIds: turns.map((t) => t.agentId),
       updatedMemorySummary,

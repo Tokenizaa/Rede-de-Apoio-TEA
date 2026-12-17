@@ -64,5 +64,6 @@ A documentação em `docs/agents/` **não é estática nem isolada**:
 - **Orquestração e handoff**: `server/services/aiAssistant.ts` entrega a documentação compilada do agente ao `AIProviderService`, constrói o pacote de handoff contextual entre turnos, preserva continuidade via `ConversationMemorySummary` e aplica diretrizes de comunicação natural.
 - **Produção editorial e biblioteca**: `server/services/editorial/editorialService.ts` consome `getAgentByCanonicalId`, herdando os prompts aprofundados.
 - **Documentação de apoio**:
+  - Contrato de orquestração multidisciplinar em runtime: [ORCHESTRATION.md](./ORCHESTRATION.md)
   - Contrato operacional e checklist editorial: [PLAYBOOK.md](./PLAYBOOK.md)
   - Chat unificado em grupo e proveniência: [../group-chat-agents.md](../group-chat-agents.md)

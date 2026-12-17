@@ -361,7 +361,14 @@ export function classifyTeamOrServiceIntent(question: string): TeamOrServiceInte
       normalized,
     );
 
-  if (hasPlatformTeamInquiry) {
+  // Perguntar quais profissionais DEVEM atuar em um caso concreto não é pedir
+  // a lista de agentes disponíveis na plataforma. Essa distinção evita bloquear
+  // o roteamento multidisciplinar com uma resposta de apresentação da equipe.
+  const isCaseTeamRecommendation =
+    /\b(quais|que)\s+(profissionais|especialistas)\b.{0,100}\b(precisam atuar|devem atuar|precisam participar|devem participar|atuar juntos|participar do caso|acompanhar o caso)\b/.test(normalized)
+    || /\b(quem deve participar|quem precisa atuar|quais areas precisam atuar)\b/.test(normalized);
+
+  if (hasPlatformTeamInquiry && !isCaseTeamRecommendation) {
     return 'team_overview';
   }
 
