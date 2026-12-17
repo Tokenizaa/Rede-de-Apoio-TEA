@@ -386,37 +386,15 @@ export const RealtimeChat: React.FC<RealtimeChatProps> = ({
     setNewModalError(null);
     setCreatingChat(true);
     try {
-      // Empty string = general assistant (Helena)
-      if (!agentId) {
-        const existingGeneral = aiThreads.find(
-          (t) =>
-            inferSpecialistIdFromTitle(t.title) === ''
-            && t.title.trim().toLowerCase().includes('assistente geral'),
-        );
-        if (existingGeneral) {
-          openAIThread(existingGeneral);
-          return;
-        }
-        const threadId = await createAIConversation(profile.uid, 'Assistente geral');
-        setActiveConversation({ type: 'ai', id: threadId, agentId: '' });
-        setSelectedAgentId('');
-        setShowNewModal(false);
-        return;
-      }
-
-      // Specialist agent
-      const existingSpecialist = aiThreads.find(
-        (t) => inferSpecialistIdFromTitle(t.title) === agentId,
-      );
-      if (existingSpecialist) {
-        openAIThread(existingSpecialist);
-        return;
-      }
-
-      const title = buildSpecialistThreadTitle(agentId);
+      // Starting a new AI chat always creates a fresh thread. Reopening an old
+      // thread is handled exclusively by openAIThread from the conversation list.
+      const normalizedAgentId = agentId || '';
+      const title = normalizedAgentId
+        ? buildSpecialistThreadTitle(normalizedAgentId)
+        : 'Assistente geral';
       const threadId = await createAIConversation(profile.uid, title);
-      setActiveConversation({ type: 'ai', id: threadId, agentId });
-      setSelectedAgentId(agentId);
+      setActiveConversation({ type: 'ai', id: threadId, agentId: normalizedAgentId });
+      setSelectedAgentId(normalizedAgentId);
       setShowNewModal(false);
     } catch (error) {
       setNewModalError(
