@@ -4,13 +4,16 @@ import path from 'node:path';
 import test from 'node:test';
 
 import {
+  auditAgentDocTransmission,
   clearAgentDocCacheForTesting,
   compileAgentDocContext,
+  compileContextualDocAddendum,
   getLoadedAgentDocsSummary,
   parseAgentDocument,
   REQUIRED_DOC_SECTION_NUMBERS,
 } from '../server/services/agents/agentDocLoader.ts';
 import {
+  classifyTeamOrServiceIntent,
   COORDINATOR_AGENT,
   detectTeamOverviewIntent,
   getAgentByCanonicalId,
@@ -185,28 +188,65 @@ test('FASE 5: Documentação operacional compilada entra nos prompts reais dos 1
   ];
 
   assert.match(COORDINATOR_AGENT.systemPrompt, /helena-coordenacao\.md/);
+  assert.equal(COORDINATOR_AGENT.role, 'Coordenação geral e integração multidisciplinar da Stella');
   assert.match(getGeneralOrientationAgent().systemPrompt, /EQUIPE OFICIAL DE 11 AGENTES/);
 
   for (const item of expectedDomainMarkers) {
     const agent = getAgentByCanonicalId(item.id);
     assert.match(agent.systemPrompt, item.marker, `Prompt do agente ${item.id} deve conter doc compilada`);
-    assert.ok(compileAgentDocContext(item.id).length > 1000);
+    assert.ok(compileAgentDocContext(item.id).length > 3500, `Núcleo integral de ${item.id} deve ter conteúdo completo`);
+
+    const audit = auditAgentDocTransmission(item.id);
+    assert.deepEqual(audit.missingCoreSections, [], `Nenhuma seção essencial pode ser cortada em ${item.id}`);
+    assert.ok(audit.coreRatio >= 0.30, `${item.id}: núcleo integral deve preservar fração substancial (${audit.coreRatio.toFixed(2)})`);
   }
+
+  // Regras profundas que antes eram cortadas pelos limites de 300-680 chars agora chegam integralmente:
+  assert.match(getAgentByCanonicalId('direitos-legislacao').systemPrompt, /Interpretação jurídica \/ Tese judicial/);
+  assert.match(getAgentByCanonicalId('saude-terapias').systemPrompt, /CAPSi/);
+  assert.match(getAgentByCanonicalId('seguranca-protecao').systemPrompt, /Conselho Tutelar/);
+  assert.match(getAgentByCanonicalId('conhecimento-cientifico').systemPrompt, /causalidade/i);
+
+  // Seleção dinâmica de fluxos (seção 4) e exemplos operacionais (seção 8) por intenção:
+  const marinaAddendum = compileContextualDocAddendum({
+    agentId: 'direitos-legislacao',
+    question: 'O plano de saúde cortou as terapias prescritas pela neuropediatra.',
+  });
+  assert.match(marinaAddendum, /FLUXOS SELECIONADOS PARA ESTE ATENDIMENTO/);
+  assert.match(marinaAddendum, /plano de saúde/i);
+  assert.match(marinaAddendum, /EXEMPLOS DE REFERÊNCIA COMPORTAMENTAL/);
+  assert.match(marinaAddendum, /Corte unilateral de horas de terapia/i);
 
   assert.equal(SPECIALIST_AGENTS.length, 10);
 });
 
-test('FASE 8.2: 8 cenários obrigatórios da Stella (incluindo apresentação completa dos 11 agentes sem sequestro por Camila)', async () => {
+test('FASE 8.2: 8 cenários obrigatórios da Stella (incluindo equipe + assunto como plano de saúde e diferenciação de busca local)', async () => {
   const teamQueries = [
     'Quais profissionais existem?',
     'Você tem outros especialistas?',
     'Quem pode me ajudar aqui na plataforma?',
     'Como funciona a equipe e a colaboração entre os agentes?',
+    'Quais profissionais vocês têm para me ajudar com questões do plano de saúde?',
+    'Quais especialistas existem aqui para educação e SUS?',
+    'Qual especialista da equipe ajuda com escola e PEI?',
   ];
   for (const q of teamQueries) {
+    assert.equal(classifyTeamOrServiceIntent(q), 'team_overview', `Deveria classificar como equipe: "${q}"`);
     assert.equal(detectTeamOverviewIntent(q), true, `Deveria detectar intenção de equipe em: "${q}"`);
     const routed = routeSpecialistAgents(q, 3);
     assert.equal(routed[0].id, 'orientacao-geral', `Pergunta "${q}" deve ficar com Stella, não ${routed[0].id}`);
+  }
+
+  // Busca por serviço humano local NÃO pode ser tratada como apresentação da equipe Stella:
+  const localQueries = [
+    'Onde encontrar uma clínica credenciada pelo plano de saúde perto de mim?',
+    'Qual fonoaudióloga atende na minha cidade pelo SUS?',
+  ];
+  for (const q of localQueries) {
+    assert.equal(classifyTeamOrServiceIntent(q), 'local_service_search', `Deveria ser busca local: "${q}"`);
+    assert.equal(detectTeamOverviewIntent(q), false);
+    const routed = routeSpecialistAgents(q, 3);
+    assert.notEqual(routed[0].id, 'orientacao-geral', `Busca local "${q}" deve ir ao especialista de rede/saúde`);
   }
 
   const allNames = ['Stella', 'Marina', 'Rafael', 'Clara', 'Miguel', 'Beatriz', 'Joana', 'Lívia', 'André', 'Camila', 'Daniel'];

@@ -1,4 +1,4 @@
-import { compileAgentDocContext } from './agentDocLoader.ts';
+import { compileAgentDocContext, compileContextualDocAddendum } from './agentDocLoader.ts';
 
 export type SpecialistAgentId =
   | 'direitos-legislacao'
@@ -108,7 +108,7 @@ const stellaCompiledDoc = compileAgentDocContext('stella');
 export const COORDINATOR_AGENT = {
   id: 'coordenadora',
   name: 'Stella',
-  role: 'Coordenadora pedagógica e integradora da Stella',
+  role: 'Coordenação geral e integração multidisciplinar da Stella',
   personality: 'serena, organizada, observadora e colaborativa; conduz sem autoritarismo, evita burocracia e sabe reconhecer incertezas',
   voice: 'acolhedora sem excesso de sentimentalismo, objetiva, humana e clara',
   systemPrompt: `Você é Stella, coordenadora de IA fictícia da plataforma Stella.
@@ -315,16 +315,42 @@ export function normalizeCanonicalAgentId(id?: string): string {
   return id;
 }
 
+export type TeamOrServiceIntent = 'team_overview' | 'local_service_search' | 'none';
+
 /**
- * Detecta quando a pessoa está perguntando explicitamente sobre a composição da equipe,
- * profissionais disponíveis na plataforma, especialidades ou como funciona a colaboração entre agentes.
+ * Classifica com precisão perguntas sobre:
+ * 1. Quais especialistas existem / quem da equipe atende determinado assunto ('team_overview'),
+ *    inclusive quando combinadas com temas como plano de saúde, SUS ou educação;
+ * 2. Busca por profissional humano presencial ou serviço local no mundo real ('local_service_search');
+ * 3. Demanda técnica direta sem pergunta sobre a equipe ('none').
  */
-export function detectTeamOverviewIntent(question: string): boolean {
+export function classifyTeamOrServiceIntent(question: string): TeamOrServiceIntent {
   const normalized = normalizeForRouting(question);
-  if (!normalized) return false;
+  if (!normalized) return 'none';
+
+  const explicitPlatformRef = /\b(na plataforma|da plataforma|aqui na plataforma|da stella|da equipe|entre os agentes|agentes|especialistas virtuais|voce tem|voces tem)\b/.test(
+    normalized,
+  );
+
+  const isLocalRealWorldSearch =
+    /\b(perto de mim|na minha cidade|no meu bairro|meu bairro|minha regiao|endereco|telefone|onde encontrar|onde procurar|onde buscar|atendimento presencial|credenciada|credenciado|indicacao de clinica|indicacao de medico|clinica perto)\b/.test(
+      normalized,
+    )
+    || (/\b(clinica|consultorio|medico|medica|fonoaudiologo|fonoaudiologa|psicologo|psicologa|terapeuta ocupacional|neuropediatra|psiquiatra)\b/.test(
+      normalized,
+    ) && !explicitPlatformRef)
+    || (/\b(atende pelo sus|atende pelo plano|faz diagnostico|faz avaliacao medica)\b/.test(normalized)
+      && !explicitPlatformRef);
+
+  if (isLocalRealWorldSearch && !/\b(agentes|equipe da stella|especialistas da plataforma)\b/.test(normalized)) {
+    return 'local_service_search';
+  }
 
   const hasPlatformTeamInquiry =
-    /\b(quais|que|quantos|tem|existem|existem quais|apresente|liste|me diga|conhecer)\b.*\b(profissionais|especialistas|agentes|equipe|especialidades)\b/.test(
+    /\b(quais|que|quantos|tem|existem|apresente|liste|me diga|conhecer)\b.*\b(profissionais|especialistas|agentes|equipe|especialidades)\b/.test(
+      normalized,
+    )
+    || /\b(qual|quem)\b.*\b(especialista|agente|profissional)\b.*\b(da equipe|da plataforma|da stella|aqui|cuida|atende|orienta|ajuda)\b/.test(
       normalized,
     )
     || /\b(quem|quais)\b.*\b(pode|podem)\s+(me\s+)?ajudar\b/.test(normalized)
@@ -335,16 +361,31 @@ export function detectTeamOverviewIntent(question: string): boolean {
       normalized,
     );
 
-  if (!hasPlatformTeamInquiry) {
-    return false;
+  if (hasPlatformTeamInquiry) {
+    return 'team_overview';
   }
 
-  // Não confundir com pedido concreto de busca local na cidade ("onde encontrar um profissional perto de mim")
-  // ou papel clínico específico ("qual profissional faz avaliação no SUS").
-  const isLocalServiceSearch = /\b(perto de mim|na minha cidade|bairro|endereco|telefone|clinica|sus|convenio|plano)\b/.test(
-    normalized,
-  );
-  return !isLocalServiceSearch;
+  return 'none';
+}
+
+/**
+ * Detecta quando a pessoa está perguntando explicitamente sobre a composição da equipe,
+ * profissionais disponíveis na plataforma, especialidades ou como funciona a colaboração entre agentes.
+ */
+export function detectTeamOverviewIntent(question: string): boolean {
+  return classifyTeamOrServiceIntent(question) === 'team_overview';
+}
+
+export function buildAgentDynamicDocBlock(
+  agentId: string,
+  question: string,
+  historyText?: string,
+): string {
+  return compileContextualDocAddendum({
+    agentId,
+    question,
+    historyText,
+  });
 }
 
 function matchesKeyword(normalizedText: string, normalizedKeyword: string): boolean {

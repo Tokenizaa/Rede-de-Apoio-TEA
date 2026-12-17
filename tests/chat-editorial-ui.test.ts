@@ -64,8 +64,9 @@ test('respostas dos agentes preservam parágrafos, criam blocos legíveis e usam
   // Readability and visual hierarchy are enforced in the actual generation prompt and UI.
   assert.match(renderer, /text-\[17px\]/);
   assert.match(renderer, /headingIcon\(title\)/);
-  assert.match(agents, /PADRÃO DE ESCRITA OBRIGATÓRIO/);
-  assert.match(agents, /no máximo uma pergunta real/i);
+  assert.match(agents, /REGRAS INEGOCIÁVEIS DE CONVERSA, QUALIDADE E SEGURANÇA/);
+  assert.match(agents, /NO MÁXIMO UMA pergunta objetiva/i);
+  assert.match(agents, /0 a 3 ícones funcionais/);
   assert.match(assistant, /Separe os parágrafos com uma linha em branco/);
-  assert.match(assistant, /títulos Markdown curtos com ícones contextuais/);
+  assert.match(assistant, /NÚCLEO OPERACIONAL INTEGRAL|buildAgentDynamicDocBlock/);
 });

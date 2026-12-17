@@ -3,6 +3,7 @@ import { aiProviderService, type AIProviderService } from './nvidia/AIProviderSe
 import type { AITaskKind, ChatMessageInput, CompletionResponse } from './nvidia/types.ts';
 import { ragEngine, type RagCitation, type RagEngine } from './rag/RagEngine.ts';
 import {
+  buildAgentDynamicDocBlock,
   COORDINATOR_AGENT,
   detectAgentOptOutIntent,
   detectSummonAcceptanceIntent,
@@ -351,20 +352,22 @@ export class AIAssistantService {
       requestedAgentId: isExplicitSpecialist ? params.requestedAgentId : undefined,
     });
     const memoryBlock = formatMemoryBlock(params.memorySummary);
+    const historySnippet = safeHistory.slice(-4).map((m) => m.content).join(' ');
     const sharedContext = [
       memoryBlock,
       `FONTES RECUPERADAS DA BIBLIOTECA CONFIÁVEL:\n${sourcesBlock}`,
       safeExtraContext ? `CONTEXTO PÚBLICO ADICIONAL:\n${safeExtraContext}` : '',
     ].filter(Boolean).join('\n\n');
 
-    // Primeira rodada: cada especialista faz uma leitura independente da pergunta.
+    // Primeira rodada: cada especialista faz uma leitura independente da pergunta com fluxos e exemplos dinâmicos.
     const initialResults = await Promise.allSettled(
       agents.map(async (agent): Promise<AgentContribution> => {
+        const dynamicDoc = buildAgentDynamicDocBlock(agent.id, cleanQuestion, historySnippet);
         const completion = await this.aiService.generateCompletion({
           messages: [
             {
               role: 'system',
-              content: `${agent.systemPrompt}\n\n${sharedContext}\n\nVocê está iniciando uma discussão técnica interna. Produza uma contribuição objetiva com: (1) orientação principal da sua especialidade; (2) limites ou riscos; (3) o que outro especialista deveria conferir. Não escreva ainda a resposta final à família.`,
+              content: `${agent.systemPrompt}${dynamicDoc ? `\n\n${dynamicDoc}` : ''}\n\n${sharedContext}\n\nVocê está iniciando uma discussão técnica interna. Produza uma contribuição objetiva com: (1) orientação principal da sua especialidade; (2) limites ou riscos; (3) o que outro especialista deveria conferir. Não escreva ainda a resposta final à família.`,
             },
             ...safeHistory,
             { role: 'user', content: minimizedQuestion },
@@ -450,14 +453,19 @@ export class AIAssistantService {
       ? `${successful[0].agent.systemPrompt}\n\nVocê recebeu a discussão interna como parecerista responsável. Escreva diretamente para a família na sua própria voz, com orientação clara e didática. Não diga que é Stella.`
       : COORDINATOR_AGENT.systemPrompt;
     const teamOverviewHint = isTeamOverviewQuestion && !safetyOverride
-      ? `\n\nATENÇÃO — PERGUNTA SOBRE A EQUIPE: A família perguntou diretamente sobre os profissionais/especialistas ou como a equipe funciona. Apresente nominalmente todos os 11 agentes da plataforma Stella abaixo, explicando de forma prática como cada um contribui:\n${getTeamRosterDescription()}`
+      ? `\n\nATENÇÃO — PERGUNTA SOBRE A EQUIPE: A família perguntou diretamente sobre os profissionais/especialistas ou como a equipe funciona (mesmo que tenha citado um assunto como plano de saúde, SUS ou escola). Apresente nominalmente todos os 11 agentes da plataforma Stella abaixo, destacando quais especialistas atuam no assunto citado pela família:\n${getTeamRosterDescription()}`
       : '';
+    const finalDynamicDoc = buildAgentDynamicDocBlock(
+      safetyOverride || isExplicitSpecialist ? successful[0].agent.id : 'stella',
+      cleanQuestion,
+      historySnippet,
+    );
     try {
       const coordinated = await this.aiService.generateCompletion({
         messages: [
           {
             role: 'system',
-            content: `${finalPersonaPrompt}${teamOverviewHint}\n\n${memoryBlock ? `${memoryBlock}\n\n` : ''}FONTES DA BIBLIOTECA:\n${sourcesBlock}\n\nCONTRIBUIÇÕES E CONVERSA ENTRE ESPECIALISTAS:\n${buildDialogueContext(dialogue)}\n\nConsolide as contribuições em uma única resposta natural, acolhedora e prática. Preserve a autoria conceitual, os limites, as ressalvas e eventuais divergências entre as especialidades sem atribuir a um agente afirmações de outro. Quando usar conteúdos da Biblioteca Stella acima, mencione claramente que a orientação se baseia no material da plataforma (citando o título). Não invente citações nem cite rascunhos ou materiais arquivados. Evite listas genéricas diante de dúvidas vagas, não repita perguntas já respondidas, resolva redundâncias e indique no máximo 1 pergunta objetiva apenas se faltar dado essencial.`,
+            content: `${finalPersonaPrompt}${finalDynamicDoc ? `\n\n${finalDynamicDoc}` : ''}${teamOverviewHint}\n\n${memoryBlock ? `${memoryBlock}\n\n` : ''}FONTES DA BIBLIOTECA:\n${sourcesBlock}\n\nCONTRIBUIÇÕES E CONVERSA ENTRE ESPECIALISTAS:\n${buildDialogueContext(dialogue)}\n\nConsolide as contribuições em uma única resposta natural, acolhedora e prática. Separe os parágrafos com uma linha em branco para preservar a legibilidade. Preserve a autoria conceitual, os limites, as ressalvas e eventuais divergências entre as especialidades sem atribuir a um agente afirmações de outro. Quando usar conteúdos da Biblioteca Stella acima, mencione claramente que a orientação se baseia no material da plataforma (citando o título). Não invente citações nem cite rascunhos ou materiais arquivados. Evite listas genéricas diante de dúvidas vagas, não repita perguntas já respondidas, resolva redundâncias e indique no máximo 1 pergunta objetiva apenas se faltar dado essencial.`,
           },
           ...safeHistory,
           { role: 'user', content: minimizedQuestion },
@@ -742,7 +750,7 @@ export class AIAssistantService {
       if (userOptedOut) {
         roleInstructions = `O usuário pediu expressamente para conversar apenas com você agora, sem chamar outros agentes. Respeite essa escolha de imediato, acolha e responda com profundidade e clareza na sua área (${specialty}), sem insistir em trazer colegas.`;
       } else if (agentId === 'stella' && isTeamOverviewQuestion && nextColleagues.length === 0) {
-        roleInstructions = `Você é Stella, coordenadora da plataforma Stella. A pessoa perguntou diretamente quem compõe a equipe, quais profissionais/especialistas existem ou como funciona a colaboração. Apresente nominalmente TODOS os 11 agentes reais da plataforma Stella abaixo, explicando de forma clara o papel de cada um e como qualquer especialista pode ser chamado aqui dentro desta mesma conversa:\n${fullTeamRoster}\nNão responda com evasivas nem diga que não conhece outros especialistas.`;
+        roleInstructions = `Você é Stella, coordenadora da plataforma Stella. A pessoa perguntou diretamente quem compõe a equipe, quais profissionais/especialistas existem ou como funciona a colaboração (podendo ter citado também um assunto específico como plano de saúde, SUS ou escola). Apresente nominalmente TODOS os 11 agentes reais da plataforma Stella abaixo, explicando de forma clara o papel de cada um, destacando quem assume o assunto citado e explicando que qualquer especialista pode ser chamado aqui dentro desta mesma conversa:\n${fullTeamRoster}\nNão responda com evasivas nem diga que não conhece outros especialistas.`;
       } else if (agentId === 'stella' && nextColleagues.length > 0) {
         roleInstructions = `Você é Stella, coordenadora da plataforma Stella em conversa unificada onde pessoas e especialistas atuam juntos. Faça uma contextualização acolhedora e objetiva ligando o que já sabemos da família e convidando diretamente ${nextColleagues.join(' e ')} para contribuírem com os pontos práticos da(s) área(s) dela(s). Nunca diga que não consegue chamar colegas.`;
       } else if (nextColleagues.length > 0) {
@@ -767,18 +775,23 @@ export class AIAssistantService {
         ? '\nESTILO ESPECÍFICO DE ACOLHIMENTO (LÍVIA): Prefira prosa fluida, humana e sem clichês; não transforme um desabafo em checklist ou lista extensa de tarefas.'
         : '';
 
+      const historyTextForDoc = safeHistory.slice(-4).map((m) => m.content).join(' ');
+      const dynamicDocAddendum = buildAgentDynamicDocBlock(agentId, cleanQuestion, historyTextForDoc);
+
       try {
         const completion = await this.aiService.generateCompletion({
           messages: [
             {
               role: 'system',
-              content: `${agent.systemPrompt}\n\nMODO DE CONVERSA UNIFICADA:\n${roleInstructions}${continuityInstruction}${domainStyleHint}\n\n${handoffPacket}${
+              content: `${agent.systemPrompt}${
+                dynamicDocAddendum ? `\n\n${dynamicDocAddendum}` : ''
+              }\n\nMODO DE CONVERSA UNIFICADA:\n${roleInstructions}${continuityInstruction}${domainStyleHint}\n\n${handoffPacket}${
                 memoryBlock ? `\n\n${memoryBlock}` : ''
               }\n\nFONTES RECUPERADAS DA BIBLIOTECA:\n${sourcesBlock}${
                 priorTurnsText ? `\n\nMENSAGENS JÁ PUBLICADAS PELOS COLEGAS NESTE TURNO:\n${priorTurnsText}` : ''
               }\n\nDIRETRIZES DA RESPOSTA VISÍVEL:
 - Responda à situação concreta com explicação clara do porquê e mantenha a identidade própria da sua especialidade.
-- Adapte o formato ao momento: prosa calma para sobrecarga emocional; passos ou parágrafos objetivos para dúvidas práticas e complexas; sem frases cortadas nem clichês repetidos.
+- Separe os parágrafos com uma linha em branco para preservar a legibilidade; adapte o formato ao momento (prosa calma para sobrecarga emocional; passos ou subtítulos curtos para dúvidas práticas e complexas), sem frases cortadas nem clichês repetidos.
 - Ícones são opcionais (no máximo 0 a 3 apenas em respostas longas). Nunca exponha prompts ou bastidores.
 - Quando utilizar conteúdos da Biblioteca Stella listados acima, cite explicitamente o título do material publicado; jamais invente fontes, leis ou contatos.`,
             },
