@@ -70,3 +70,25 @@ test('respostas dos agentes preservam parágrafos, criam blocos legíveis e usam
   assert.match(assistant, /Separe os parágrafos com uma linha em branco/);
   assert.match(assistant, /NÚCLEO OPERACIONAL INTEGRAL|buildAgentDynamicDocBlock/);
 });
+
+
+test('Nova conversa com agente sempre cria um novo histórico e não reutiliza conversas anteriores', () => {
+  const workspace = read('src/components/ChatWorkspace.tsx');
+  const realtime = read('src/components/RealtimeChat.tsx');
+  const workspaceStart = workspace.slice(
+    workspace.indexOf('const startAgentConversation'),
+    workspace.indexOf('const startDirect'),
+  );
+  const realtimeStart = realtime.slice(
+    realtime.indexOf('const handleStartAIConversation'),
+    realtime.indexOf('const handleStartDirect'),
+  );
+
+  assert.match(workspaceStart, /createUnifiedConversation\(/);
+  assert.match(workspaceStart, /setActive\(\{ type: 'group', id: convId/);
+  assert.doesNotMatch(workspaceStart, /conversations\.find|existingUnified/);
+
+  assert.match(realtimeStart, /createAIConversation\(/);
+  assert.match(realtimeStart, /setActiveConversation\(\{ type: 'ai', id: threadId/);
+  assert.doesNotMatch(realtimeStart, /aiThreads\.find|existingGeneral|existingSpecialist/);
+});
