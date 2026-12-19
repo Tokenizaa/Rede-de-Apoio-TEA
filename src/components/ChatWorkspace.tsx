@@ -141,7 +141,11 @@ function timeLabel(value: unknown): string {
 }
 
 function resolveExplicitAgentMentionIds(text: string): string[] {
-  const normalized = text.toLocaleLowerCase('pt-BR').normalize('NFD').replace(/[\\u0300-\\u036f]/g, '');
+  const normalized = text.toLocaleLowerCase('pt-BR').normalize('NFD').split('')
+    .filter((char) => {
+      const code = char.charCodeAt(0);
+      return code < 0x300 || code > 0x36f;
+    }).join('');
   const aliases: Record<string, string> = {
     stella: 'stella', helena: 'stella', marina: 'direitos-legislacao',
     rafael: 'educacao-inclusiva', clara: 'comunicacao-caa',
@@ -156,7 +160,11 @@ function resolveExplicitAgentMentionIds(text: string): string[] {
 
 function detectExplicitAgentMention(text: string): boolean {
   if (resolveExplicitAgentMentionIds(text).length > 0) return true;
-  const normalized = text.toLocaleLowerCase('pt-BR').normalize('NFD').replace(/[\\u0300-\\u036f]/g, '');
+  const normalized = text.toLocaleLowerCase('pt-BR').normalize('NFD').split('')
+    .filter((char) => {
+      const code = char.charCodeAt(0);
+      return code < 0x300 || code > 0x36f;
+    }).join('');
   const summonVerbs = ['chamar ', 'chame ', 'convidar ', 'convide ', 'falar com ', 'ouvir ', 'convoque ', 'traga ', 'inclua '];
   const names = ['stella', 'helena', 'marina', 'rafael', 'clara', 'miguel', 'beatriz', 'joana', 'livia', 'andre', 'camila', 'daniel'];
   return summonVerbs.some((verb) => names.some((name) => normalized.includes(`${verb}${name}`)));
