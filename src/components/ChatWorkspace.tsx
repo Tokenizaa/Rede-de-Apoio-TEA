@@ -150,15 +150,16 @@ function resolveExplicitAgentMentionIds(text: string): string[] {
     andre: 'conhecimento-cientifico', camila: 'rede-servicos',
     daniel: 'seguranca-protecao',
   };
-  return Array.from(new Set(Object.entries(aliases)
-    .filter(([name]) => new RegExp(`@${name}\\\\b`).test(normalized))
-    .map(([, id]) => id)));
+  const tokens = normalized.match(/@[a-z]+/g) ?? [];
+  return Array.from(new Set(tokens.map((token) => aliases[token.slice(1)]).filter(Boolean)));
 }
 
 function detectExplicitAgentMention(text: string): boolean {
   if (resolveExplicitAgentMentionIds(text).length > 0) return true;
   const normalized = text.toLocaleLowerCase('pt-BR').normalize('NFD').replace(/[\\u0300-\\u036f]/g, '');
-  return /\\b(chamar|chame|convidar|convide|falar com|ouvir|convoque|traga|inclua)\\s+(a\\s+|o\\s+)?(stella|helena|marina|rafael|clara|miguel|beatriz|joana|livia|andre|camila|daniel)\\b/.test(normalized);
+  const summonVerbs = ['chamar ', 'chame ', 'convidar ', 'convide ', 'falar com ', 'ouvir ', 'convoque ', 'traga ', 'inclua '];
+  const names = ['stella', 'helena', 'marina', 'rafael', 'clara', 'miguel', 'beatriz', 'joana', 'livia', 'andre', 'camila', 'daniel'];
+  return summonVerbs.some((verb) => names.some((name) => normalized.includes(`${verb}${name}`)));
 }
 
 export const ChatWorkspace: React.FC<Props> = ({
