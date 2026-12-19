@@ -1,46 +1,54 @@
-# Chat de grupo com participação de agentes de IA
+# Contrato de participação de agentes em conversas humanas e colaborativas
 
-## Experiência esperada
-- Conversas privadas continuam protegidas e só se tornam compartilhadas quando alguém convida participantes.
-- Grupos de apoio podem incluir agentes sob demanda.
-- O membro pode selecionar um agente ou mencioná-lo por `@nome`.
-- Quando um agente novo é convocado, a interface apresenta uma notificação discreta, sem modal, com o nome e o motivo da entrada.
-- O agente passa a integrar a lista de participantes ativos e pode continuar contribuindo em mensagens posteriores quando o assunto for pertinente ou quando for mencionado/selecionado.
-- Agentes ativos não respondem automaticamente a toda mensagem. A coordenação deve evitar ruído e repetição.
-- Cada contribuição aparece no histórico com identidade visual, nome e especialidade.
-- Stella mantém a continuidade e coordena a equipe; Daniel tem prioridade em situações de risco e proteção.
+## Regra principal: presença não é convocação
 
-## Continuidade e contexto
-- A lista de agentes ativos deve acompanhar a conversa e ser enviada ao serviço de orquestração.
-- A seleção de um agente já ativo deve preservar sua identidade e histórico.
-- Menções explícitas precisam resolver o ID estável do agente, não apenas detectar que existe um nome no texto.
-- Um agente convidado deve ler o histórico permitido e as contribuições anteriores antes de responder.
-- Não repetir explicações ou perguntas já respondidas.
-- Não enviar anexos ou dados privados que não sejam necessários para a pergunta e autorizados pelo usuário.
+- Uma conversa entre humanos é, por padrão, uma conversa humana. Agentes permanecem silenciosos.
+- A existência de um agente na lista de participantes, no roster ou no histórico não autoriza respostas automáticas.
+- Mensagens dirigidas a outro participante humano, inclusive menções como `@netto`, nunca convocam agentes.
+- Adicionar um agente à sala apenas o deixa disponível; não altera o modo de resposta.
+- O modo padrão de grupos mistos é silencioso para agentes.
+
+## Formas válidas de convocação
+
+1. **Menção direta `@Agente`:** convoca somente o agente mencionado. Se houver mais de uma menção, convoca somente os agentes explicitamente mencionados.
+2. **Seleção explícita no seletor:** convoca somente o agente selecionado.
+3. **Convocação de equipe:** quando a pessoa pede equipe, análise conjunta ou solicita que Stella convoque especialistas, Stella coordena os agentes necessários e registra cada convocação.
+4. **Modo automático/equipe:** só funciona quando a pessoa seleciona esse modo deliberadamente. Nunca é ativado apenas porque há agentes na sala.
+
+## Limites de comportamento
+
+- Agentes não respondem a conversas humanas paralelas.
+- Um agente não fala em nome de outro e não pode afirmar que consultou alguém sem chamada real e contribuição registrada.
+- Stella não transforma uma menção direta a ela em reunião multidisciplinar sem pedido explícito de equipe.
+- Uma resposta encerra a participação daquele agente naquele turno. Mensagens humanas posteriores não reabrem a execução.
+- A triagem de segurança mantém precedência quando o usuário efetivamente convoca a IA e a triagem identifica risco.
+- Cada contribuição aparece com identidade do agente que realmente a gerou.
+
+## Roteamento e contexto
+
+Cada invocação preserva ID da conversa e mensagem de origem, autor que convocou, IDs estáveis dos agentes convocados, histórico permitido, motivo/estado da convocação e autoria da contribuição. Menções a pessoas e agentes são resolvidas separadamente. Não inferir convocação pela mera presença de um nome próprio.
+
+## Anexos e multimodalidade
+
+- Imagens, PDFs e outros anexos não convocam agentes automaticamente.
+- A análise visual só é executada quando solicitada ou autorizada por configuração explícita da sala.
+- O resultado visual deve manter referência ao anexo original e só ser encaminhado aos agentes autorizados.
 
 ## Qualidade editorial
-As respostas devem ser acolhedoras, explicativas e legíveis. Devem contextualizar o caso, traduzir termos técnicos, explicar o motivo das orientações e apresentar próximos passos executáveis. Evitar respostas telegráficas, repetitivas, truncadas, com frases isoladas em sequência ou listas genéricas. Usar títulos, parágrafos curtos, listas e poucos ícones apenas quando ajudarem a leitura.
+
+As respostas devem ser acolhedoras, explicativas e legíveis, contextualizar o caso, traduzir termos técnicos, explicar o motivo das orientações e apresentar próximos passos executáveis. Evitar respostas telegráficas, repetitivas, truncadas ou listas genéricas.
 
 ## Componentes e serviços
-- Interface: `src/components/ChatWorkspace.tsx`.
-- Tipos de mensagem: `src/types/domain.ts`.
-- Persistência do histórico compartilhado: `src/services/firestoreService.ts`.
+
+- Interface e invocação: `src/components/ChatWorkspace.tsx`.
+- Persistência: `src/services/firestoreService.ts`.
 - Endpoint autenticado: `POST /api/ai/group-chat` em `server/app.ts`.
-- Compilação documental em runtime: `server/services/agents/agentDocLoader.ts`.
-- Seleção, equipe e personalidade: `server/services/agents/specialistAgents.ts`.
-- Orquestração, handoff contextual e síntese: `server/services/aiAssistant.ts`.
-- Autorização Firestore: `firestore.rules`.
+- Seleção e equipe: `server/services/agents/specialistAgents.ts`.
+- Orquestração, handoff e síntese: `server/services/aiAssistant.ts`.
+- Autorização: `firestore.rules`.
 
-## Privacidade e autorização
-- O endpoint exige Firebase Authentication e usa o rate limiter de IA existente.
-- A resposta de agente só pode ser registrada em conversa de grupo por membro autenticado já inscrito na sala.
-- A chamada deve enviar apenas o contexto necessário à orientação.
-- Conversas e anexos não devem ser expostos a agentes sem autorização explícita.
+## Privacidade e proveniência
 
-## Proveniência
-As regras atuais exigem que mensagens sejam gravadas por membro autenticado. A resposta gerada é persistida pelo cliente solicitante com `agentId` e identificada na interface como resposta de IA solicitada por esse membro. Esse campo não é identidade Firebase independente nem assinatura criptográfica do servidor; um cliente modificado poderia falsificar o metadado.
+O endpoint exige Firebase Authentication e rate limiting. A resposta é persistida pelo cliente solicitante com `agentId`; esse metadado não é identidade Firebase independente nem assinatura criptográfica do servidor. Para proveniência inviolável, respostas devem futuramente ser persistidas por serviço confiável com Firebase Admin, negando criação de mensagens de agente pelo cliente. Nunca expor chave de serviço no frontend.
 
-Para identidade de agente impossível de falsificar, a evolução necessária é persistir respostas por serviço confiável com Firebase Admin e negar criação de mensagens de agente pelo cliente. Nunca expor chave de serviço no frontend.
-
-## Limites de segurança
 Agentes não são membros humanos, não recebem permissões de grupo, não aprovam membros e não moderam por conta própria. A IA não substitui profissionais e não deve solicitar dados identificáveis de crianças.
