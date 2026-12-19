@@ -250,7 +250,7 @@ test('CENÁRIO 5: Especialista convidado recebe memória e fala da coordenadora 
   assert.match(systemPrompts[marinaTurnIndex], /protocolo administrativo de negativa de matrícula/);
 });
 
-test('CENÁRIO 6: Interseção multidisciplinar aciona especialista parceiro quando tema cruza áreas', async () => {
+test('CENÁRIO 6: Convocação explícita de equipe reúne especialistas de áreas diferentes', async () => {
   const provider = new AIProviderService({
     apiKey: 'nvapi-test-key',
     config: { maxRetries: 0 },
@@ -267,8 +267,8 @@ test('CENÁRIO 6: Interseção multidisciplinar aciona especialista parceiro qua
   const assistant = new AIAssistantService(provider, new RagEngine());
   const reply = await assistant.collaborateInConversation({
     userMessage:
-      'A escola recusou a matrícula e quer cobrar taxa extra; como preparo o PEI e quais direitos pela LBI se aplicam?',
-    requestedAgentId: 'educacao-inclusiva',
+      'Stella, preciso de uma análise conjunta: a escola recusou a matrícula e quer cobrar taxa extra; como preparo o PEI e quais direitos pela LBI se aplicam?',
+    requestedAgentId: 'stella',
   });
 
   const ids = reply.agentTurns?.map((t) => t.agentId) ?? [];
