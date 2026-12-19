@@ -675,9 +675,9 @@ export class AIAssistantService {
         || params.requestedAgentId === 'auto';
 
       const nonGeneralRouted = routedAgents.filter((a) => a.id !== 'orientacao-geral');
-      const explicitTeamRequest =
-        explicitlySummoned.length > 1
-        || /\\b(equipe|todos os agentes|todos os especialistas|multidisciplinar|em conjunto|analise conjunta|análise conjunta)\\b/i.test(cleanQuestion);
+      const explicitTeamTerms = ['equipe', 'todos os agentes', 'todos os especialistas', 'multidisciplinar', 'em conjunto', 'analise conjunta', 'análise conjunta'];
+      const explicitTeamRequest = explicitlySummoned.length > 1
+        || explicitTeamTerms.some((term) => cleanQuestion.toLocaleLowerCase('pt-BR').includes(term));
 
       if (isCoordinatorMode) {
         const automaticSelection = !requestedCanonical;
