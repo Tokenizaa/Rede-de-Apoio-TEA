@@ -153,7 +153,7 @@ test('Stella só convoca equipe quando a pessoa pede explicitamente uma atuaçã
   const service = new AIAssistantService(ai as never, rag as never);
 
   const reply = await service.collaborateInConversation({
-    userMessage: 'Stella, preciso de um plano multidisciplinar sobre escola, comunicação, saúde e assistência.',
+    userMessage: 'Stella, preciso de um plano sobre escola, comunicação, saúde e assistência, com prioridades para agora e para os próximos 30 dias.',
     requestedAgentId: 'stella',
     activeAgentIds: ['educacao-inclusiva', 'comunicacao-caa', 'saude-terapias'],
   });
