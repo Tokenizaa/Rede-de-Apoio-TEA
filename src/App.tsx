@@ -194,6 +194,10 @@ export default function App() {
   useEffect(() => {
     if (!authReady || !isVerifiedUser || !firebaseUser || !publicProfile) return;
     const uid = firebaseUser.uid;
+    // Reset the first-snapshot baseline whenever the authenticated account changes.
+    notifInitRef.current = false;
+    seenNotifIdsRef.current.clear();
+    setNotifications([]);
 
     const toEpochMs = (ts: unknown): number => {
       if (ts && typeof ts === 'object' && 'toMillis' in ts && typeof (ts as { toMillis: () => number }).toMillis === 'function') {
@@ -363,7 +367,10 @@ export default function App() {
 
         setNotifications(nextList);
       },
-      (err) => handleFirestoreError(err, OperationType.LIST, 'notifications'),
+      (err) => {
+        console.error('Falha ao acompanhar notificações em tempo real:', err);
+        setNotifications([]);
+      },
     );
 
     return () => {
