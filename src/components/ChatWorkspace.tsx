@@ -140,17 +140,25 @@ function timeLabel(value: unknown): string {
     : date.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' });
 }
 
+function resolveExplicitAgentMentionIds(text: string): string[] {
+  const normalized = text.toLocaleLowerCase('pt-BR').normalize('NFD').replace(/[\\u0300-\\u036f]/g, '');
+  const aliases: Record<string, string> = {
+    stella: 'stella', helena: 'stella', marina: 'direitos-legislacao',
+    rafael: 'educacao-inclusiva', clara: 'comunicacao-caa',
+    miguel: 'desenvolvimento-aprendizagem', beatriz: 'saude-terapias',
+    joana: 'assistencia-social', livia: 'acolhimento-familiar',
+    andre: 'conhecimento-cientifico', camila: 'rede-servicos',
+    daniel: 'seguranca-protecao',
+  };
+  return Array.from(new Set(Object.entries(aliases)
+    .filter(([name]) => new RegExp(`@${name}\\\\b`).test(normalized))
+    .map(([, id]) => id)));
+}
+
 function detectExplicitAgentMention(text: string): boolean {
-  const normalized = text
-    .toLocaleLowerCase('pt-BR')
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '');
-  if (/@(stella|helena|marina|rafael|clara|miguel|beatriz|joana|livia|andre|camila|daniel)\b/.test(normalized)) {
-    return true;
-  }
-  return /\b(chamar|chame|convidar|convide|falar com|ouvir)\s+(a\s+|o\s+)?(stella|helena|marina|rafael|clara|miguel|beatriz|joana|livia|andre|camila|daniel)\b/.test(
-    normalized,
-  );
+  if (resolveExplicitAgentMentionIds(text).length > 0) return true;
+  const normalized = text.toLocaleLowerCase('pt-BR').normalize('NFD').replace(/[\\u0300-\\u036f]/g, '');
+  return /\\b(chamar|chame|convidar|convide|falar com|ouvir|convoque|traga|inclua)\\s+(a\\s+|o\\s+)?(stella|helena|marina|rafael|clara|miguel|beatriz|joana|livia|andre|camila|daniel)\\b/.test(normalized);
 }
 
 export const ChatWorkspace: React.FC<Props> = ({
@@ -1005,15 +1013,14 @@ const UnifiedConversationThread: React.FC<UnifiedThreadProps> = ({
   const [pdfEndIndex, setPdfEndIndex] = useState(1);
   const [exportingPdf, setExportingPdf] = useState(false);
 
-  // Default responder selection: if room has active agents or is agent-started, default to 'auto';
-  // if pure human room/group, default to '' (people only) unless user selects an agent or mentions @Nome.
+  // Presença na sala não é convocação. Só uma conversa privada iniciada com um agente
+  // pode selecionar esse agente por padrão; salas com humanos começam silenciosas.
   const [selectedAgentMode, setSelectedAgentMode] = useState<string>(() => {
-    if (conversation.agentIds?.length && !conversation.groupId) {
-      const onlyAgent = conversation.agentIds[0];
-      const isStellaConversation = ['stella', 'helena', 'orientacao-geral', 'coordenadora'].includes(onlyAgent);
-      return conversation.agentIds.length === 1 && !isStellaConversation ? onlyAgent : 'auto';
-    }
-    return '';
+    const isAgentOnlyRoom = conversation.participantUids.length === 1 && !conversation.groupId;
+    if (!isAgentOnlyRoom || !conversation.agentIds?.length) return '';
+    const onlyAgent = conversation.agentIds[0];
+    const isStellaConversation = ['stella', 'helena', 'orientacao-geral', 'coordenadora'].includes(onlyAgent);
+    return conversation.agentIds.length === 1 && !isStellaConversation ? onlyAgent : 'auto';
   });
 
   const listRef = useRef<HTMLDivElement>(null);
@@ -1052,12 +1059,15 @@ const UnifiedConversationThread: React.FC<UnifiedThreadProps> = ({
   }, [conversation.id]);
 
   useEffect(() => {
-    if (conversation.agentIds?.length && !conversation.groupId && selectedAgentMode === '') {
-      const onlyAgent = conversation.agentIds[0];
-      const isStellaConversation = ['stella', 'helena', 'orientacao-geral', 'coordenadora'].includes(onlyAgent);
-      setSelectedAgentMode(conversation.agentIds.length === 1 && !isStellaConversation ? onlyAgent : 'auto');
+    const isAgentOnlyRoom = conversation.participantUids.length === 1 && !conversation.groupId;
+    if (!isAgentOnlyRoom || !conversation.agentIds?.length) {
+      setSelectedAgentMode('');
+      return;
     }
-  }, [conversation.id, conversation.agentIds, conversation.groupId]);
+    const onlyAgent = conversation.agentIds[0];
+    const isStellaConversation = ['stella', 'helena', 'orientacao-geral', 'coordenadora'].includes(onlyAgent);
+    setSelectedAgentMode(conversation.agentIds.length === 1 && !isStellaConversation ? onlyAgent : 'auto');
+  }, [conversation.id, conversation.agentIds, conversation.groupId, conversation.participantUids.length]);
 
   useEffect(() => {
     setOlderMessages([]);
@@ -1550,6 +1560,7 @@ const UnifiedConversationThread: React.FC<UnifiedThreadProps> = ({
         mentionedUids,
       });
 
+      const explicitMentionIds = resolveExplicitAgentMentionIds(bodyText);
       const shouldInvokeAgent =
         Boolean(draft.trim()) && (Boolean(selectedAgentMode) || detectExplicitAgentMention(bodyText));
 
@@ -1563,7 +1574,12 @@ const UnifiedConversationThread: React.FC<UnifiedThreadProps> = ({
       if (result.emergencyGuidance) setNotice(result.emergencyGuidance);
 
       if (shouldInvokeAgent) {
-        await invokeAgentsForMessage(bodyText);
+        const invocationTarget = explicitMentionIds.length === 1
+          ? explicitMentionIds[0]
+          : explicitMentionIds.length > 1
+            ? 'auto'
+            : undefined;
+        await invokeAgentsForMessage(bodyText, invocationTarget);
       }
     } catch (e) {
       setNotice(e instanceof Error ? e.message : 'Falha ao enviar mensagem.');
@@ -1608,11 +1624,17 @@ const UnifiedConversationThread: React.FC<UnifiedThreadProps> = ({
       if (result.emergencyGuidance) setNotice(result.emergencyGuidance);
 
       const spokenQuery = payload.transcript.trim();
+      const explicitMentionIds = resolveExplicitAgentMentionIds(spokenQuery);
       const shouldInvokeAgent =
         Boolean(spokenQuery) && (Boolean(selectedAgentMode) || detectExplicitAgentMention(spokenQuery));
 
       if (shouldInvokeAgent) {
-        await invokeAgentsForMessage(spokenQuery);
+        const invocationTarget = explicitMentionIds.length === 1
+          ? explicitMentionIds[0]
+          : explicitMentionIds.length > 1
+            ? 'auto'
+            : undefined;
+        await invokeAgentsForMessage(spokenQuery, invocationTarget);
       } else if (selectedAgentMode && !spokenQuery) {
         setNotice('Mensagem de voz enviada. Nenhuma fala foi transcrita para consulta automática ao agente.');
       }
@@ -1666,9 +1688,7 @@ const UnifiedConversationThread: React.FC<UnifiedThreadProps> = ({
         agentIds: nextIds,
         promoteToGroup: conversation.type === 'direct',
       });
-      if (!exists && selectedAgentMode === '') {
-        setSelectedAgentMode('auto');
-      }
+      // Adicionar um agente ao roster não o convoca nem altera o modo de resposta.
     } catch (error) {
       setNotice(error instanceof Error ? error.message : 'Não foi possível atualizar os agentes da conversa.');
     }
