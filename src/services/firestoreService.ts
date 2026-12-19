@@ -244,7 +244,22 @@ export async function bootstrapUserAccount(params: {
         notifyEditorial: true,
       };
     } else {
-      privateProfile = privSnap.data() as PrivateProfile;
+      const existingPrivate = privSnap.data() as PrivateProfile;
+      // Backfill notification preferences for accounts created before these fields existed.
+      // Preserve explicit opt-outs; only missing or invalid values receive the default.
+      const preferencePatch: Partial<PrivateProfile> = {};
+      if (typeof existingPrivate.notifyCommunity !== 'boolean') preferencePatch.notifyCommunity = true;
+      if (typeof existingPrivate.notifyMessages !== 'boolean') preferencePatch.notifyMessages = true;
+      if (typeof existingPrivate.notifyEvents !== 'boolean') preferencePatch.notifyEvents = true;
+      if (typeof existingPrivate.notifyEditorial !== 'boolean') preferencePatch.notifyEditorial = true;
+
+      if (Object.keys(preferencePatch).length > 0) {
+        await setDoc(privRef, {
+          ...preferencePatch,
+          updatedAt: serverTimestamp(),
+        }, { merge: true });
+      }
+      privateProfile = { ...existingPrivate, ...preferencePatch };
     }
 
     return { publicProfile, privateProfile, role };
@@ -583,6 +598,36 @@ export async function createPost(params: {
         updatedAt: serverTimestamp(),
       }),
     );
+
+    // Notify every eligible member (or every listed community profile for a public post).
+    // Firestore rules enforce each recipient's notifyCommunity preference.
+    try {
+      const recipientUids = params.groupId
+        ? (await listGroupMembers(params.groupId)).map((member) => member.uid)
+        : (await listPublicProfiles()).map((profile) => profile.uid);
+      await Promise.all(
+        Array.from(new Set(recipientUids))
+          .filter((recipientUid) => recipientUid && recipientUid !== params.authorUid)
+          .map(async (recipientUid) => {
+            const notificationId = `publication_${ref.id.slice(0, 36)}_${recipientUid.slice(0, 48)}`;
+            await setDoc(doc(db, 'notifications', notificationId), cleanUndefined({
+              recipientUid,
+              type: 'publication',
+              title: `Nova publicação de ${params.authorName}`.slice(0, 120),
+              body: params.title.trim().slice(0, 300),
+              read: false,
+              postId: ref.id,
+              groupId: params.groupId || undefined,
+              targetTab: 'community',
+              senderUid: params.authorUid,
+              senderName: params.authorName.slice(0, 80),
+              createdAt: serverTimestamp(),
+            }));
+          }),
+      );
+    } catch (notificationError) {
+      console.warn('Publicação criada, mas houve falha ao distribuir notificações:', notificationError);
+    }
     return ref.id;
   } catch (error) {
     handleFirestoreError(error, OperationType.CREATE, path);
@@ -1617,25 +1662,25 @@ export async function sendChatMessage(params: {
           }
 
             await setDoc(
-            notificationRef,
-            cleanUndefined({
-              recipientUid,
-              type: 'message',
-              title: isMentioned
-                ? `${params.senderName} mencionou você`
-                : params.agentId
-                  ? 'Nova resposta de um agente'
-                  : `Nova mensagem de ${params.senderName}`,
-              body: params.body.trim().slice(0, 300) || 'Você recebeu um anexo.',
-              read: false,
-              conversationId: params.conversationId,
-              messageId: msgRef.id,
-              agentId: params.agentId || undefined,
-              senderUid: params.senderUid,
-              senderName: params.senderName.slice(0, 80),
-              createdAt: serverTimestamp(),
-            }),
-          ).catch(() => undefined);
+              notificationRef,
+              cleanUndefined({
+                recipientUid,
+                type: 'message',
+                title: isMentioned
+                  ? `${params.senderName} mencionou você`
+                  : params.agentId
+                    ? 'Nova resposta de um agente'
+                    : `Nova mensagem de ${params.senderName}`,
+                body: params.body.trim().slice(0, 300) || 'Você recebeu um anexo.',
+                read: false,
+                conversationId: params.conversationId,
+                messageId: msgRef.id,
+                agentId: params.agentId || undefined,
+                senderUid: params.senderUid,
+                senderName: params.senderName.slice(0, 80),
+                createdAt: serverTimestamp(),
+              }),
+            );
           }),
         );
       }
