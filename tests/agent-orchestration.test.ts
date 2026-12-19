@@ -119,6 +119,49 @@ test('pergunta complexa em conversa com Stella convoca equipe multidisciplinar e
   assert.equal(reply.respondingAgent.id, 'stella');
 });
 
+test('agente selecionado responde sozinho mesmo com outros agentes no roster', async () => {
+  const ai = {
+    generateCompletion: async () => ({
+      content: 'Análise específica da comunicação alternativa e próximos passos.',
+      modelUsed: 'test-model',
+      fallbackUsed: false,
+    }),
+  };
+  const rag = { search: async () => ({ hasSufficientContext: false, citations: [] }) };
+  const service = new AIAssistantService(ai as never, rag as never);
+
+  const reply = await service.collaborateInConversation({
+    userMessage: 'Clara, analise esta situação de comunicação.',
+    requestedAgentId: 'comunicacao-caa',
+    activeAgentIds: ['stella', 'direitos-legislacao', 'saude-terapias'],
+  });
+
+  assert.equal(reply.agentTurns?.length, 1);
+  assert.equal(reply.agentTurns?.[0]?.agentId, 'comunicacao-caa');
+  assert.deepEqual(reply.summonedAgentIds, ['comunicacao-caa']);
+});
+
+test('Stella só convoca equipe quando a pessoa pede explicitamente uma atuação conjunta', async () => {
+  const ai = {
+    generateCompletion: async () => ({
+      content: 'Vou organizar a orientação inicial e explicar os próximos passos.',
+      modelUsed: 'test-model',
+      fallbackUsed: false,
+    }),
+  };
+  const rag = { search: async () => ({ hasSufficientContext: false, citations: [] }) };
+  const service = new AIAssistantService(ai as never, rag as never);
+
+  const reply = await service.collaborateInConversation({
+    userMessage: 'Stella, preciso de um plano multidisciplinar sobre escola, comunicação, saúde e assistência.',
+    requestedAgentId: 'stella',
+    activeAgentIds: ['educacao-inclusiva', 'comunicacao-caa', 'saude-terapias'],
+  });
+
+  assert.equal(reply.agentTurns?.length, 1);
+  assert.equal(reply.agentTurns?.[0]?.agentId, 'stella');
+});
+
 test('opt-out explícito impede convocação automática de outros especialistas', async () => {
   const ai = {
     generateCompletion: async () => ({
