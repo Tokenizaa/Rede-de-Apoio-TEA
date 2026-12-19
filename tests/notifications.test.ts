@@ -146,6 +146,8 @@ test('regras tratam preferências ausentes de contas antigas como habilitadas e 
 test('regras Firestore não contêm chamadas inválidas ao validar preferências', () => {
   const rules = read('firestore.rules');
   assert.doesNotMatch(rules, /profiles_private\/\$\(incoming\(\)\.recipientUid\)\)\(!\(/);
-  assert.match(rules, /\(!\('notifyMessages' in get\([\s\S]{0,180}\.data\) \|\| get\(/);
-  assert.match(rules, /\(!\('notifyCommunity' in get\([\s\S]{0,180}\.data\) \|\| get\(/);
+  assert.ok(rules.includes("(!('notifyMessages' in get("));
+  assert.ok(rules.includes("|| get(/databases/$(database)/documents/profiles_private/$(incoming().recipientUid)).data.notifyMessages == true)"));
+  assert.ok(rules.includes("(!('notifyCommunity' in get("));
+  assert.ok(rules.includes("|| get(/databases/$(database)/documents/profiles_private/$(incoming().recipientUid)).data.notifyCommunity == true)"));
 });
