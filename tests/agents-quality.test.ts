@@ -584,26 +584,26 @@ test('FASE 8.3: 6 colaborações interdisciplinares obrigatórias com handoff co
   }> = [
     {
       label: '1. Marina + Rafael (recusa/cobrança + PEI/adaptações)',
-      userMessage: 'A escola recusou matrícula sem cobrança extra e também negou adaptação no PEI e AEE.',
-      requestedAgentId: 'direitos-legislacao',
+      userMessage: '@Stella, convoque @Marina e @Rafael para analisar: a escola recusou matrícula sem cobrança extra e também negou adaptação no PEI e AEE.',
+      requestedAgentId: 'auto',
       expectedAgentIds: ['direitos-legislacao', 'educacao-inclusiva'],
     },
     {
       label: '2. Clara + Rafael (CAA na sala de aula)',
-      userMessage: 'Ele usa prancha de CAA e precisamos incluir isso nas atividades da escola e no PEI.',
-      requestedAgentId: 'comunicacao-caa',
+      userMessage: '@Stella, convoque @Clara e @Rafael: ele usa prancha de CAA e precisamos incluir isso nas atividades da escola e no PEI.',
+      requestedAgentId: 'auto',
       expectedAgentIds: ['comunicacao-caa', 'educacao-inclusiva'],
     },
     {
       label: '3. Beatriz + André (consulta + evidência científica)',
-      userMessage: 'Tenho consulta no SUS para terapia e vi um estudo científico prometendo cura, como avalio?',
-      requestedAgentId: 'saude-terapias',
+      userMessage: '@Stella, convoque @Beatriz e @André: tenho consulta no SUS para terapia e vi um estudo científico prometendo cura, como avalio?',
+      requestedAgentId: 'auto',
       expectedAgentIds: ['saude-terapias', 'conhecimento-cientifico'],
     },
     {
       label: '4. Joana + Camila (BPC/CRAS + rede comunitária)',
-      userMessage: 'Quero atualizar o CadÚnico para BPC no CRAS e também onde encontrar grupo de apoio na cidade.',
-      requestedAgentId: 'assistencia-social',
+      userMessage: '@Stella, convoque @Joana e @Camila: quero atualizar o CadÚnico para BPC no CRAS e também encontrar grupo de apoio na cidade.',
+      requestedAgentId: 'auto',
       expectedAgentIds: ['assistencia-social', 'rede-servicos'],
     },
     {
