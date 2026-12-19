@@ -136,8 +136,8 @@ test('listener reinicia baseline ao trocar de conta e reporta falha de assinatur
 
 test('regras tratam preferências ausentes de contas antigas como habilitadas e preservam opt-out explícito', () => {
   const rules = read('firestore.rules');
-  assert.match(rules, /!\('notifyMessages' in get\([\s\S]{0,180}\.data\)\)/);
-  assert.match(rules, /!\('notifyCommunity' in get\([\s\S]{0,180}\.data\)\)/);
+  assert.ok(rules.includes("!('notifyMessages' in get(/databases/$(database)/documents/profiles_private/$(incoming().recipientUid)).data)"));
+  assert.ok(rules.includes("!('notifyCommunity' in get(/databases/$(database)/documents/profiles_private/$(incoming().recipientUid)).data)"));
   assert.match(rules, /notifyMessages == true/);
   assert.match(rules, /notifyCommunity == true/);
 });
