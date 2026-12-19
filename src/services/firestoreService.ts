@@ -602,9 +602,18 @@ export async function createPost(params: {
     // Notify every eligible member (or every listed community profile for a public post).
     // Firestore rules enforce each recipient's notifyCommunity preference.
     try {
-      const recipientUids = params.groupId
-        ? (await listGroupMembers(params.groupId)).map((member) => member.uid)
-        : (await listPublicProfiles()).map((profile) => profile.uid);
+      const recipientSnapshot = params.groupId
+        ? await getDocs(query(
+            collection(db, 'groups', params.groupId, 'members'),
+            where('status', '==', 'approved'),
+          ))
+        : await getDocs(query(
+            collection(db, 'profiles_public'),
+            where('onboardingCompleted', 'in', [true, false]),
+          ));
+      const recipientUids = recipientSnapshot.docs.map((recipientDoc) =>
+        String(recipientDoc.data().uid || recipientDoc.id),
+      );
       await Promise.all(
         Array.from(new Set(recipientUids))
           .filter((recipientUid) => recipientUid && recipientUid !== params.authorUid)
