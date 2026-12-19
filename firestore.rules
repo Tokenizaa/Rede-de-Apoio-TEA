@@ -770,7 +770,7 @@ service cloud.firestore {
             && incoming().recipientUid in get(/databases/$(database)/documents/conversations/$(incoming().conversationId)).data.participantUids
             && incoming().recipientUid != request.auth.uid
             && exists(/databases/$(database)/documents/profiles_private/$(incoming().recipientUid))
-            && get(/databases/$(database)/documents/profiles_private/$(incoming().recipientUid))(!('notifyMessages' in get(/databases/$(database)/documents/profiles_private/$(incoming().recipientUid)).data) || get(/databases/$(database)/documents/profiles_private/$(incoming().recipientUid)).data.notifyMessages == true)
+            && (!('notifyMessages' in get(/databases/$(database)/documents/profiles_private/$(incoming().recipientUid)).data) || get(/databases/$(database)/documents/profiles_private/$(incoming().recipientUid)).data.notifyMessages == true)
             && exists(/databases/$(database)/documents/conversations/$(incoming().conversationId)/messages/$(incoming().messageId))
             && get(/databases/$(database)/documents/conversations/$(incoming().conversationId)/messages/$(incoming().messageId)).data.senderUid == request.auth.uid
           )
@@ -781,7 +781,7 @@ service cloud.firestore {
             && exists(/databases/$(database)/documents/posts/$(incoming().postId))
             && get(/databases/$(database)/documents/posts/$(incoming().postId)).data.authorUid == incoming().recipientUid
             && exists(/databases/$(database)/documents/profiles_private/$(incoming().recipientUid))
-            && get(/databases/$(database)/documents/profiles_private/$(incoming().recipientUid))(!('notifyCommunity' in get(/databases/$(database)/documents/profiles_private/$(incoming().recipientUid)).data) || get(/databases/$(database)/documents/profiles_private/$(incoming().recipientUid)).data.notifyCommunity == true)
+            && (!('notifyCommunity' in get(/databases/$(database)/documents/profiles_private/$(incoming().recipientUid)).data) || get(/databases/$(database)/documents/profiles_private/$(incoming().recipientUid)).data.notifyCommunity == true)
             && exists(/databases/$(database)/documents/posts/$(incoming().postId)/comments/$(incoming().commentId))
             && get(/databases/$(database)/documents/posts/$(incoming().postId)/comments/$(incoming().commentId)).data.authorUid == request.auth.uid
           )
@@ -792,7 +792,7 @@ service cloud.firestore {
             && incoming().recipientUid != request.auth.uid
             && exists(/databases/$(database)/documents/posts/$(incoming().postId))
             && exists(/databases/$(database)/documents/profiles_private/$(incoming().recipientUid))
-            && get(/databases/$(database)/documents/profiles_private/$(incoming().recipientUid))(!('notifyCommunity' in get(/databases/$(database)/documents/profiles_private/$(incoming().recipientUid)).data) || get(/databases/$(database)/documents/profiles_private/$(incoming().recipientUid)).data.notifyCommunity == true)
+            && (!('notifyCommunity' in get(/databases/$(database)/documents/profiles_private/$(incoming().recipientUid)).data) || get(/databases/$(database)/documents/profiles_private/$(incoming().recipientUid)).data.notifyCommunity == true)
             && exists(/databases/$(database)/documents/posts/$(incoming().postId)/comments/$(incoming().commentId))
             && get(/databases/$(database)/documents/posts/$(incoming().postId)/comments/$(incoming().commentId)).data.authorUid == request.auth.uid
           )
@@ -805,7 +805,7 @@ service cloud.firestore {
             && get(/databases/$(database)/documents/posts/$(incoming().postId)).data.authorUid == incoming().recipientUid
             && exists(/databases/$(database)/documents/posts/$(incoming().postId)/reactions/$(request.auth.uid))
             && exists(/databases/$(database)/documents/profiles_private/$(incoming().recipientUid))
-            && get(/databases/$(database)/documents/profiles_private/$(incoming().recipientUid))(!('notifyCommunity' in get(/databases/$(database)/documents/profiles_private/$(incoming().recipientUid)).data) || get(/databases/$(database)/documents/profiles_private/$(incoming().recipientUid)).data.notifyCommunity == true)
+            && (!('notifyCommunity' in get(/databases/$(database)/documents/profiles_private/$(incoming().recipientUid)).data) || get(/databases/$(database)/documents/profiles_private/$(incoming().recipientUid)).data.notifyCommunity == true)
           )
           || (
             incoming().type == 'group'
@@ -816,7 +816,7 @@ service cloud.firestore {
             && request.auth.uid in get(/databases/$(database)/documents/conversations/$(incoming().conversationId)).data.participantUids
             && incoming().recipientUid in get(/databases/$(database)/documents/conversations/$(incoming().conversationId)).data.participantUids
             && exists(/databases/$(database)/documents/profiles_private/$(incoming().recipientUid))
-            && get(/databases/$(database)/documents/profiles_private/$(incoming().recipientUid))(!('notifyMessages' in get(/databases/$(database)/documents/profiles_private/$(incoming().recipientUid)).data) || get(/databases/$(database)/documents/profiles_private/$(incoming().recipientUid)).data.notifyMessages == true)
+            && (!('notifyMessages' in get(/databases/$(database)/documents/profiles_private/$(incoming().recipientUid)).data) || get(/databases/$(database)/documents/profiles_private/$(incoming().recipientUid)).data.notifyMessages == true)
           )
           || (
             incoming().type == 'group'
@@ -839,7 +839,7 @@ service cloud.firestore {
             && 'senderUid' in incoming() && incoming().senderUid == request.auth.uid
             && incoming().recipientUid != request.auth.uid
             && exists(/databases/$(database)/documents/profiles_private/$(incoming().recipientUid))
-            && get(/databases/$(database)/documents/profiles_private/$(incoming().recipientUid))(!('notifyCommunity' in get(/databases/$(database)/documents/profiles_private/$(incoming().recipientUid)).data) || get(/databases/$(database)/documents/profiles_private/$(incoming().recipientUid)).data.notifyCommunity == true)
+            && (!('notifyCommunity' in get(/databases/$(database)/documents/profiles_private/$(incoming().recipientUid)).data) || get(/databases/$(database)/documents/profiles_private/$(incoming().recipientUid)).data.notifyCommunity == true)
             && (
               (
                 !('groupId' in incoming())
