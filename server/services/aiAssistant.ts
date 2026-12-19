@@ -570,10 +570,11 @@ export class AIAssistantService {
     );
     // Mantém até três candidatos para identificar uma combinação real de competências.
     // A quantidade efetivamente convocada é decidida pela complexidade, pelo opt-out e pelo limite de turnos.
+    // Roster é disponibilidade, não convocação. Continuidade automática só no modo auto escolhido.
     const routedAgents = routeSpecialistAgentsWithContext({
       question: cleanQuestion,
       history: safeHistory,
-      activeAgentIds: params.activeAgentIds,
+      activeAgentIds: params.requestedAgentId === 'auto' ? params.activeAgentIds : undefined,
       memorySummary: params.memorySummary,
       maxAgents: 3,
     });
@@ -674,11 +675,9 @@ export class AIAssistantService {
         || params.requestedAgentId === 'auto';
 
       const nonGeneralRouted = routedAgents.filter((a) => a.id !== 'orientacao-geral');
-      const isCrossDomainForDirectSpecialist =
-        Boolean(requestedCanonical)
-        && requestedCanonical !== 'stella'
-        && nonGeneralRouted.length >= 2
-        && nonGeneralRouted.some((a) => a.id !== requestedCanonical);
+      const explicitTeamRequest =
+        explicitlySummoned.length > 1
+        || /\\b(equipe|todos os agentes|todos os especialistas|multidisciplinar|em conjunto|analise conjunta|análise conjunta)\\b/i.test(cleanQuestion);
 
       if (isCoordinatorMode) {
         const automaticSelection = !requestedCanonical;
@@ -707,6 +706,7 @@ export class AIAssistantService {
           }
         } else if (
           requestedCanonical === 'stella'
+          && explicitTeamRequest
           && isComplexRequest
           && !nextAutoSummonMuted
           && nonGeneralRouted.length > 0
@@ -724,15 +724,6 @@ export class AIAssistantService {
           for (const routed of explicitlySummoned.map((id) => getAgentByCanonicalId(id))) {
             pushTurnId(routed.id, 'Convite explícito da família');
           }
-        }
-      } else if (
-        !nextAutoSummonMuted
-        && isCrossDomainForDirectSpecialist
-        && orderedTurnIds.length < MAX_AGENT_TURNS_PER_MESSAGE
-      ) {
-        const partner = nonGeneralRouted.find((a) => a.id !== requestedCanonical);
-        if (partner) {
-          pushTurnId(partner.id, 'Interseção de especialidade complementar');
         }
       }
     }
