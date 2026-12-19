@@ -334,7 +334,7 @@ service cloud.firestore {
       return data.keys().hasAll(['recipientUid', 'type', 'title', 'body', 'read', 'createdAt'])
         && data.keys().hasOnly(['recipientUid', 'type', 'title', 'body', 'read', 'conversationId', 'messageId', 'postId', 'commentId', 'contentId', 'groupId', 'eventId', 'agentId', 'targetTab', 'senderUid', 'senderName', 'createdAt'])
         && isValidId(data.recipientUid)
-        && data.type in ['message', 'comment', 'group', 'event', 'moderation', 'content']
+        && data.type in ['message', 'comment', 'group', 'event', 'moderation', 'content', 'publication']
         && data.title is string && data.title.size() >= 2 && data.title.size() <= 120
         && data.body is string && data.body.size() >= 2 && data.body.size() <= 300
         && data.read is bool
@@ -831,6 +831,28 @@ service cloud.firestore {
               || isModeratorOrAdmin()
               || (exists(/databases/$(database)/documents/groups/$(incoming().groupId)/members/$(request.auth.uid))
                   && get(/databases/$(database)/documents/groups/$(incoming().groupId)/members/$(request.auth.uid)).data.role in ['admin', 'moderator'])
+            )
+          )
+          || (
+            incoming().type == 'publication'
+            && 'postId' in incoming()
+            && 'senderUid' in incoming() && incoming().senderUid == request.auth.uid
+            && incoming().recipientUid != request.auth.uid
+            && exists(/databases/$(database)/documents/profiles_private/$(incoming().recipientUid))
+            && get(/databases/$(database)/documents/profiles_private/$(incoming().recipientUid)).data.notifyCommunity == true
+            && (
+              (
+                !('groupId' in incoming())
+                && exists(/databases/$(database)/documents/posts/$(incoming().postId))
+                && get(/databases/$(database)/documents/posts/$(incoming().postId)).data.authorUid == request.auth.uid
+              )
+              || (
+                'groupId' in incoming()
+                && exists(/databases/$(database)/documents/groups/$(incoming().groupId)/posts/$(incoming().postId))
+                && get(/databases/$(database)/documents/groups/$(incoming().groupId)/posts/$(incoming().postId)).data.authorUid == request.auth.uid
+                && exists(/databases/$(database)/documents/groups/$(incoming().groupId)/members/$(incoming().recipientUid))
+                && get(/databases/$(database)/documents/groups/$(incoming().groupId)/members/$(incoming().recipientUid)).data.status == 'approved'
+              )
             )
           )
           || (
