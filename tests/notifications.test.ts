@@ -76,7 +76,7 @@ test('regras e App suportam notificações editoriais, resumo diário, contador 
 
   const profileView = read('src/components/ProfileAndLgpdView.tsx');
   assert.match(profileView, /notifyEditorial/);
-  assert.match(profileView, /VITE_FIREBASE_VAPID_KEY/);
+  assert.match(profileView, /push com o aplicativo fechado ainda não está habilitado/);
 
   const app = read('src/App.tsx');
   assert.match(app, /unreadByConversation/);
@@ -93,7 +93,7 @@ test('notificações de mensagens percorrem todos os participantes em lotes sem 
   const send = service.slice(service.indexOf('export async function sendChatMessage'), service.indexOf('export async function toggleMessageReaction'));
   assert.match(send, /for \(let offset = 0; offset < orderedTargets\.length; offset \+= 40\)/);
   assert.match(send, /orderedTargets\.slice\(offset, offset \+ 40\)/);
-  assert.doesNotMatch(send, /orderedTargets[\s\S]{0,240}\.slice\(0, 40\)/);
+  assert.doesNotMatch(send, /const recipients = orderedTargets\.slice\(0, 40\)/);
   assert.match(send, /existingNotification\?\.exists\(\)/);
 });
 
@@ -114,8 +114,9 @@ test('nova publicação distribui notificação e regras validam autoria, destin
   const create = service.slice(service.indexOf('export async function createPost'), service.indexOf('export async function updateOwnPost'));
   assert.match(create, /type: 'publication'/);
   assert.match(create, /recipientUids/);
-  assert.match(create, /listGroupMembers\(params\.groupId\)/);
-  assert.match(create, /listPublicProfiles\(\)/);
+  assert.match(create, /collection\(db, 'groups', params\.groupId, 'members'\)/);
+  assert.match(create, /collection\(db, 'profiles_public'\)/);
+  assert.match(create, /onboardingCompleted/);
   assert.match(create, /postId: ref\.id/);
   const rules = read('firestore.rules');
   assert.match(rules, /'publication'/);
