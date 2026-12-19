@@ -96,3 +96,38 @@ test('notificações de mensagens percorrem todos os participantes em lotes sem 
   assert.doesNotMatch(send, /orderedTargets[\s\S]{0,240}\.slice\(0, 40\)/);
   assert.match(send, /existingNotification\?\.exists\(\)/);
 });
+
+
+test('bootstrap migra preferências ausentes sem sobrescrever opt-outs existentes', () => {
+  const service = read('src/services/firestoreService.ts');
+  const bootstrap = service.slice(service.indexOf('export async function bootstrapUserAccount'), service.indexOf('export interface SeedPlatformResult'));
+  assert.match(bootstrap, /typeof existingPrivate\.notifyCommunity !== 'boolean'/);
+  assert.match(bootstrap, /typeof existingPrivate\.notifyMessages !== 'boolean'/);
+  assert.match(bootstrap, /typeof existingPrivate\.notifyEvents !== 'boolean'/);
+  assert.match(bootstrap, /typeof existingPrivate\.notifyEditorial !== 'boolean'/);
+  assert.match(bootstrap, /setDoc\(privRef,[\s\S]*?\{ merge: true \}/);
+  assert.match(bootstrap, /privateProfile = \{ \.\.\.existingPrivate, \.\.\.preferencePatch \}/);
+});
+
+test('nova publicação distribui notificação e regras validam autoria, destinatário e preferência', () => {
+  const service = read('src/services/firestoreService.ts');
+  const create = service.slice(service.indexOf('export async function createPost'), service.indexOf('export async function updateOwnPost'));
+  assert.match(create, /type: 'publication'/);
+  assert.match(create, /recipientUids/);
+  assert.match(create, /listGroupMembers\(params\.groupId\)/);
+  assert.match(create, /listPublicProfiles\(\)/);
+  assert.match(create, /postId: ref\.id/);
+  const rules = read('firestore.rules');
+  assert.match(rules, /'publication'/);
+  const section = rules.slice(rules.indexOf("incoming\(\)\.type == 'publication'"), rules.indexOf("incoming\(\)\.type == 'moderation'"));
+  assert.match(section, /notifyCommunity == true/);
+  assert.match(section, /groups\/\$\(incoming\(\)\.groupId\)\/posts/);
+  assert.match(section, /incoming\(\)\.senderUid == request\.auth\.uid/);
+});
+
+test('listener reinicia baseline ao trocar de conta e reporta falha de assinatura', () => {
+  const app = read('src/App.tsx');
+  assert.match(app, /notifInitRef\.current = false/);
+  assert.match(app, /seenNotifIdsRef\.current\.clear\(\)/);
+  assert.match(app, /Falha ao acompanhar notificações em tempo real/);
+});
