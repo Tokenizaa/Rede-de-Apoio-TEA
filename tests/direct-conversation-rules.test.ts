@@ -229,6 +229,12 @@ test('agent messages can only be authored by the trusted backend', () => {
   const app = fs.readFileSync(path.resolve(process.cwd(), 'server/app.ts'), 'utf-8');
 
   assert.match(rules, /incoming\(\)\.senderUid == request\.auth\.uid[\s\S]*?!\('agentId' in incoming\(\)\)/);
+  const privateAIMessageRules = rules.slice(rules.indexOf('match /ai_conversations/{convId}'));
+  assert.match(privateAIMessageRules, /incoming\(\)\.role == 'user'/);
+  assert.match(clientService, /if \(msg\.role !== 'user'\)/);
+  assert.match(persistence, /assertPrivateAIConversationOwner/);
+  assert.match(persistence, /persistPrivateAIReply/);
+  assert.match(app, /await persistPrivateAIReply\(/);
   const clientSendFunction = clientService.slice(
     clientService.indexOf('export async function sendChatMessage'),
     clientService.indexOf('export async function ', clientService.indexOf('export async function sendChatMessage') + 1),
