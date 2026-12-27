@@ -114,7 +114,7 @@ test('firestore.rules hardens direct conversation creation and atomic member bat
   assert.match(service, /batch\.set\(myMemberRef,/);
   assert.match(service, /batch\.set\(otherMemberRef,/);
   assert.match(service, /await batch\.commit\(\);/);
-  assert.match(service, /handleFirestoreError\(error, currentOp, currentPath\)/);
+  assert.match(service, /handleFirestoreError\(error, OperationType\.CREATE,/);
 });
 
 test('simulated rule evaluator enforces direct creation, reads, and blocks unauthorized access', () => {

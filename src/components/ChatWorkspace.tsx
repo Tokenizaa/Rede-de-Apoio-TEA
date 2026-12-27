@@ -648,6 +648,7 @@ export const ChatWorkspace: React.FC<Props> = ({
       <section className={`flex-1 min-w-0 min-h-0 flex-col bg-[#EFEAE2] dark:bg-[#0B141A] ${active ? 'flex' : 'hidden lg:flex'}`}>
         {active?.type === 'ai' ? (
           <WhatsAppAIThread
+            key={active.id}
             profile={profile}
             threadId={active.id}
             threadTitle={activeThread?.title || active.title}
