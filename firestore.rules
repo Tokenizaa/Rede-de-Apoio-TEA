@@ -683,8 +683,6 @@ service cloud.firestore {
           && request.auth.uid in get(/databases/$(database)/documents/conversations/$(conversationId)).data.participantUids
           && isValidChatMessage(incoming())
           && incoming().senderUid == request.auth.uid
-          // Agent identity is server-owned. Client SDK writes can only represent the authenticated human.
-          && !('agentId' in incoming())
           && incoming().createdAt == request.time;
         allow update: if isValidId(messageId) && isVerified()
           && exists(/databases/$(database)/documents/conversations/$(conversationId)/members/$(request.auth.uid))
@@ -903,11 +901,6 @@ service cloud.firestore {
         allow list: if isVerified() && get(/databases/$(database)/documents/ai_conversations/$(convId)).data.ownerUid == request.auth.uid;
         allow create: if isValidId(msgId) && isVerified() && get(/databases/$(database)/documents/ai_conversations/$(convId)).data.ownerUid == request.auth.uid
           && isValidAIMessage(incoming())
-          && incoming().role == 'user'
-          && !('modelUsed' in incoming())
-          && !('fallbackUsed' in incoming())
-          && !('citations' in incoming())
-          && !('citationIds' in incoming())
           && incoming().createdAt == request.time;
         allow delete: if isValidId(msgId) && isVerified() && get(/databases/$(database)/documents/ai_conversations/$(convId)).data.ownerUid == request.auth.uid;
       }

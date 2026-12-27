@@ -308,12 +308,44 @@ export const AIAssistantView: React.FC<AIAssistantViewProps> = ({
         return;
       }
 
-      if (!activeThreadIdRef.current || activeThreadIdRef.current === threadId) {
-        setEphemeralMessages((prev) => mergeWithEphemeralMessages(prev, overlayMessages));
+      let clientSaved = false;
+      let clientSaveError: string | undefined;
+      let displayOverlay = overlayMessages;
+
+      if (data.persisted !== true) {
+        try {
+          const savedOverlay = [];
+          for (const msg of overlayMessages) {
+            const savedId = await appendAIMessage(threadId, {
+              role: 'assistant',
+              content: msg.content,
+              modelUsed: msg.modelUsed,
+              fallbackUsed: msg.fallbackUsed,
+              citations: msg.citations,
+              citationIds: msg.citationIds,
+              messageId: msg.id,
+            });
+            savedOverlay.push({
+              ...msg,
+              id: savedId,
+              ephemeral: undefined,
+              persistenceError: undefined,
+            });
+          }
+          displayOverlay = savedOverlay;
+          clientSaved = savedOverlay.length > 0;
+        } catch (saveErr) {
+          clientSaveError = saveErr instanceof Error ? saveErr.message : data.persistenceError;
+          console.warn('[AIAssistantView] Falha ao salvar resposta da IA via sessão do usuário:', saveErr);
+        }
       }
 
-      if (data.persisted === false) {
-        setServiceNotice(formatPersistenceWarning(data.persistenceError));
+      if (!activeThreadIdRef.current || activeThreadIdRef.current === threadId) {
+        setEphemeralMessages((prev) => mergeWithEphemeralMessages(prev, displayOverlay));
+      }
+
+      if (data.persisted !== true && !clientSaved) {
+        setServiceNotice(formatPersistenceWarning(clientSaveError || data.persistenceError));
       } else if (data.fallbackUsed) {
         setServiceNotice(
           `Resposta entregue pelo modelo de fallback (${data.modelUsed}) para manter o atendimento contínuo.`,

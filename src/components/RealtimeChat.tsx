@@ -614,12 +614,46 @@ export const RealtimeChat: React.FC<RealtimeChatProps> = ({
           return;
         }
 
-        if (activeHumanConvIdRef.current === convIdAtStart) {
-          setEphemeralMessages((prev) => mergeWithEphemeralMessages(prev, overlayMessages));
+        let clientSaved = false;
+        let clientSaveError: string | undefined;
+        let displayOverlay = overlayMessages;
+
+        if (data.persisted !== true) {
+          try {
+            const savedOverlay = [];
+            for (const msg of overlayMessages) {
+              const savedId = await sendChatMessage({
+                conversationId: convIdAtStart,
+                senderUid: profile.uid,
+                senderName: profile.displayName,
+                body: msg.body.slice(0, 8000),
+                agentId: msg.agentId,
+                messageId: msg.id,
+                notifyParticipants: true,
+              });
+              savedOverlay.push({
+                ...msg,
+                id: savedId,
+                senderUid: profile.uid,
+                senderName: profile.displayName,
+                ephemeral: undefined,
+                persistenceError: undefined,
+              });
+            }
+            displayOverlay = savedOverlay;
+            clientSaved = savedOverlay.length > 0;
+          } catch (saveErr) {
+            clientSaveError = saveErr instanceof Error ? saveErr.message : data.persistenceError;
+            console.warn('[RealtimeChat] Falha ao salvar resposta do agente via sessão do usuário:', saveErr);
+          }
         }
 
-        if (data.persisted === false) {
-          setStatusFeedback(formatPersistenceWarning(data.persistenceError));
+        if (activeHumanConvIdRef.current === convIdAtStart) {
+          setEphemeralMessages((prev) => mergeWithEphemeralMessages(prev, displayOverlay));
+        }
+
+        if (data.persisted !== true && !clientSaved) {
+          setStatusFeedback(formatPersistenceWarning(clientSaveError || data.persistenceError));
         } else if (data.emergencyGuidance) {
           setStatusFeedback(data.emergencyGuidance);
         } else if (data.fallbackUsed) {

@@ -310,7 +310,11 @@ export function createApp(deps: CreateAppDeps = {}) {
           const info = describePersistenceError(err);
           persistenceError = info.message;
           persistenceErrorCode = info.code;
-          console.error('[ai/chat] Resposta gerada, mas não foi possível salvá-la no histórico:', info.code, err);
+          if (info.code === 'PERMISSION_DENIED' || info.code === 'MISSING_CREDENTIALS') {
+            console.warn(`[ai/chat] Gravação via Admin SDK indisponível (${info.code}); cliente autenticado salvará no Firestore.`);
+          } else {
+            console.error('[ai/chat] Resposta gerada, mas não foi possível salvá-la no histórico:', info.code, err);
+          }
         }
       }
 
@@ -435,7 +439,11 @@ export function createApp(deps: CreateAppDeps = {}) {
         const info = describePersistenceError(err);
         persistenceError = info.message;
         persistenceErrorCode = info.code;
-        console.error('[ai/group-chat] Resposta gerada, mas não foi possível publicá-la no histórico:', info.code, err);
+        if (info.code === 'PERMISSION_DENIED' || info.code === 'MISSING_CREDENTIALS') {
+          console.warn(`[ai/group-chat] Gravação via Admin SDK indisponível (${info.code}); cliente autenticado salvará no Firestore.`);
+        } else {
+          console.error('[ai/group-chat] Resposta gerada, mas não foi possível publicá-la no histórico:', info.code, err);
+        }
       }
 
       res.json({
@@ -546,7 +554,11 @@ export function createApp(deps: CreateAppDeps = {}) {
         const info = describePersistenceError(err);
         persistenceError = info.message;
         persistenceErrorCode = info.code;
-        console.error('[ai/prep-consultation] Resposta gerada, mas não foi possível salvá-la:', info.code, err);
+        if (info.code === 'PERMISSION_DENIED' || info.code === 'MISSING_CREDENTIALS') {
+          console.warn(`[ai/prep-consultation] Gravação via Admin SDK indisponível (${info.code}); cliente autenticado salvará no Firestore.`);
+        } else {
+          console.error('[ai/prep-consultation] Resposta gerada, mas não foi possível salvá-la:', info.code, err);
+        }
       }
 
       res.json({

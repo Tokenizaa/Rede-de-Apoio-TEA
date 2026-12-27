@@ -411,8 +411,40 @@ export const WhatsAppAIThread: React.FC<Props> = ({
         return;
       }
 
+      let clientSaved = false;
+      let clientSaveError: string | undefined;
+      let displayOverlay = overlayMessages;
+
+      if (data.persisted !== true) {
+        try {
+          const savedOverlay = [];
+          for (const msg of overlayMessages) {
+            const savedId = await appendAIMessage(threadIdAtStart, {
+              role: 'assistant',
+              content: msg.content,
+              modelUsed: msg.modelUsed,
+              fallbackUsed: msg.fallbackUsed,
+              citations: msg.citations,
+              citationIds: msg.citationIds,
+              messageId: msg.id,
+            });
+            savedOverlay.push({
+              ...msg,
+              id: savedId,
+              ephemeral: undefined,
+              persistenceError: undefined,
+            });
+          }
+          displayOverlay = savedOverlay;
+          clientSaved = savedOverlay.length > 0;
+        } catch (saveErr) {
+          clientSaveError = saveErr instanceof Error ? saveErr.message : data.persistenceError;
+          console.warn('[WhatsAppAIThread] Falha ao salvar resposta da IA via sessão do usuário:', saveErr);
+        }
+      }
+
       if (activeThreadIdRef.current === threadIdAtStart) {
-        setEphemeralMessages((prev) => mergeWithEphemeralMessages(prev, overlayMessages));
+        setEphemeralMessages((prev) => mergeWithEphemeralMessages(prev, displayOverlay));
         requestAnimationFrame(() => {
           const el = scrollContainerRef.current;
           if (el && isNearBottomRef.current) {
@@ -441,8 +473,8 @@ export const WhatsAppAIThread: React.FC<Props> = ({
         setActiveAgentId(data.respondingAgent?.id || 'stella');
       }
 
-      if (data.persisted === false) {
-        setNotice(formatPersistenceWarning(data.persistenceError));
+      if (data.persisted !== true && !clientSaved) {
+        setNotice(formatPersistenceWarning(clientSaveError || data.persistenceError));
       } else if (data.fallbackUsed) {
         setNotice(`Resposta entregue por um modelo alternativo (${data.modelUsed || 'fallback'}).`);
       }

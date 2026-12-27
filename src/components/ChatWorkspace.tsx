@@ -1494,8 +1494,59 @@ const UnifiedConversationThread: React.FC<UnifiedThreadProps> = ({
         return;
       }
 
+      const citationIds = (Array.isArray(data.citations) ? data.citations : [])
+        .map((c) => c.docId)
+        .filter((id): id is string => typeof id === 'string')
+        .slice(0, 8);
+      const citationSuffix = (Array.isArray(data.citations) ? data.citations : [])
+        .slice(0, 4)
+        .map((c) => (c.title ? `• ${c.title}${c.sourceName ? ` — ${c.sourceName}` : ''}` : ''))
+        .filter(Boolean);
+
+      let clientSaved = false;
+      let clientSaveError: string | undefined;
+      let displayOverlay = overlayMessages;
+
+      if (data.persisted !== true) {
+        try {
+          const savedOverlay = [];
+          for (let i = 0; i < overlayMessages.length; i += 1) {
+            const msg = overlayMessages[i];
+            const isLast = i === overlayMessages.length - 1;
+            const fullBody = isLast && citationSuffix.length > 0
+              ? `${msg.body}\n\nFontes consultadas:\n${citationSuffix.join('\n')}`.slice(0, 8000)
+              : msg.body.slice(0, 8000);
+            const savedId = await sendChatMessage({
+              conversationId: convIdAtStart,
+              senderUid: profile.uid,
+              senderName: profile.displayName,
+              body: fullBody,
+              agentId: msg.agentId,
+              messageId: msg.id,
+              citationIds: isLast ? citationIds : undefined,
+              notifyParticipants: true,
+            });
+            savedOverlay.push({
+              ...msg,
+              id: savedId,
+              senderUid: profile.uid,
+              senderName: profile.displayName,
+              body: fullBody,
+              ...(isLast && citationIds.length ? { citationIds } : {}),
+              ephemeral: undefined,
+              persistenceError: undefined,
+            });
+          }
+          displayOverlay = savedOverlay;
+          clientSaved = savedOverlay.length > 0;
+        } catch (saveErr) {
+          clientSaveError = saveErr instanceof Error ? saveErr.message : data.persistenceError;
+          console.warn('[ChatWorkspace] Falha ao salvar resposta do agente via sessão do usuário:', saveErr);
+        }
+      }
+
       if (mountedRef.current && activeConvIdRef.current === convIdAtStart) {
-        setEphemeralMessages((prev) => mergeWithEphemeralMessages(prev, overlayMessages));
+        setEphemeralMessages((prev) => mergeWithEphemeralMessages(prev, displayOverlay));
         requestAnimationFrame(() => {
           const el = listRef.current;
           if (el && isNearBottomRef.current) {
@@ -1564,8 +1615,8 @@ const UnifiedConversationThread: React.FC<UnifiedThreadProps> = ({
       }
 
       const failedSummon = data.summonEvents?.find((ev) => ev.status === 'failed');
-      if (data.persisted === false) {
-        setNotice(formatPersistenceWarning(data.persistenceError));
+      if (data.persisted !== true && !clientSaved) {
+        setNotice(formatPersistenceWarning(clientSaveError || data.persistenceError));
       } else if (data.emergencyGuidance) {
         setNotice(data.emergencyGuidance);
       } else if (failedSummon) {

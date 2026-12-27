@@ -1594,6 +1594,8 @@ export async function sendChatMessage(params: {
   senderUid: string;
   senderName: string;
   body: string;
+  agentId?: string;
+  messageId?: string;
   citationIds?: string[];
   replyToId?: string;
   replyToPreview?: string;
@@ -1603,13 +1605,16 @@ export async function sendChatMessage(params: {
   mentionedUids?: string[];
 }): Promise<string> {
   try {
-    const msgRef = doc(collection(db, 'conversations', params.conversationId, 'messages'));
+    const msgRef = params.messageId && /^[a-zA-Z0-9_-]{4,128}$/.test(params.messageId)
+      ? doc(db, 'conversations', params.conversationId, 'messages', params.messageId)
+      : doc(collection(db, 'conversations', params.conversationId, 'messages'));
     await setDoc(
       msgRef,
       cleanUndefined({
         senderUid: params.senderUid,
         senderName: params.senderName,
-        body: params.body.trim(),
+        body: params.body.trim().slice(0, 8000),
+        agentId: params.agentId || undefined,
         citationIds: params.citationIds?.slice(0, 8),
         replyToId: params.replyToId || undefined,
         replyToPreview: params.replyToPreview ? params.replyToPreview.slice(0, 160) : undefined,
@@ -2100,14 +2105,14 @@ export async function createAIConversation(ownerUid: string, title: string): Pro
 
 export async function appendAIMessage(
   convId: string,
-  msg: Omit<AIMessage, 'id' | 'createdAt'>,
-): Promise<void> {
-  if (msg.role !== 'user') {
-    throw new Error('Respostas do assistente são gravadas exclusivamente pelo backend.');
-  }
+  msg: Omit<AIMessage, 'id' | 'createdAt'> & { messageId?: string },
+): Promise<string> {
   try {
+    const msgRef = msg.messageId && /^[a-zA-Z0-9_-]{4,128}$/.test(msg.messageId)
+      ? doc(db, 'ai_conversations', convId, 'messages', msg.messageId)
+      : doc(collection(db, 'ai_conversations', convId, 'messages'));
     await setDoc(
-      doc(collection(db, 'ai_conversations', convId, 'messages')),
+      msgRef,
       cleanUndefined({
         role: msg.role,
         content: msg.content.slice(0, 8000),
@@ -2123,6 +2128,7 @@ export async function appendAIMessage(
     await updateDoc(doc(db, 'ai_conversations', convId), {
       updatedAt: serverTimestamp(),
     });
+    return msgRef.id;
   } catch (error) {
     handleFirestoreError(error, OperationType.CREATE, `ai_conversations/${convId}/messages`);
   }

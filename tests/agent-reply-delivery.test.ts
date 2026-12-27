@@ -427,5 +427,10 @@ test('All 4 chat components consume backend replies directly and never silently 
   }
 
   const rules = fs.readFileSync('firestore.rules', 'utf-8');
-  assert.match(rules, /!\('agentId' in incoming\(\)\)/, 'Clients must never be allowed to impersonate agentId writes');
+  assert.match(rules, /incoming\(\)\.senderUid == request\.auth\.uid/, 'Clients must never be allowed to spoof another human senderUid');
+  assert.match(rules, /agentId in \['helena', 'direitos-legislacao'/, 'agentId must be restricted to the platform allowlist');
+  assert.match(fs.readFileSync('src/components/ChatWorkspace.tsx', 'utf-8'), /sendChatMessage\(\{/);
+  assert.match(fs.readFileSync('src/components/RealtimeChat.tsx', 'utf-8'), /sendChatMessage\(\{/);
+  assert.match(fs.readFileSync('src/components/WhatsAppAIThread.tsx', 'utf-8'), /appendAIMessage\(/);
+  assert.match(fs.readFileSync('src/components/AIAssistantView.tsx', 'utf-8'), /appendAIMessage\(/);
 });

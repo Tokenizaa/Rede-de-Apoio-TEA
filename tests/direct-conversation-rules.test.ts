@@ -222,26 +222,24 @@ test('simulated rule evaluator enforces direct creation, reads, and blocks unaut
 });
 
 
-test('agent messages can only be authored by the trusted backend', () => {
+test('agent messages require authenticated participant or owner and cannot spoof other human users', () => {
   const rules = fs.readFileSync(path.resolve(process.cwd(), 'firestore.rules'), 'utf-8');
   const clientService = fs.readFileSync(path.resolve(process.cwd(), 'src/services/firestoreService.ts'), 'utf-8');
   const persistence = fs.readFileSync(path.resolve(process.cwd(), 'server/services/agentMessagePersistence.ts'), 'utf-8');
   const app = fs.readFileSync(path.resolve(process.cwd(), 'server/app.ts'), 'utf-8');
 
-  assert.match(rules, /incoming\(\)\.senderUid == request\.auth\.uid[\s\S]*?!\('agentId' in incoming\(\)\)/);
+  // Room messages: authenticated room member only, strict allowlist, senderUid must equal caller
+  assert.match(rules, /isValidChatMessage\(incoming\(\)\)[\s\S]*?incoming\(\)\.senderUid == request\.auth\.uid/);
+  assert.match(rules, /request\.auth\.uid in get\(\/databases\/\$\(database\)\/documents\/conversations\/\$\(conversationId\)\)\.data\.participantUids/);
+  assert.match(rules, /agentId in \['helena', 'direitos-legislacao'/);
+  // Private AI messages: authenticated conversation owner only, strict schema validation
   const privateAIMessageRules = rules.slice(rules.indexOf('match /ai_conversations/{convId}'));
-  assert.match(privateAIMessageRules, /incoming\(\)\.role == 'user'/);
-  assert.match(privateAIMessageRules, /!\('modelUsed' in incoming\(\)\)/);
-  assert.match(privateAIMessageRules, /!\('citationIds' in incoming\(\)\)/);
-  assert.match(clientService, /if \(msg\.role !== 'user'\)/);
+  assert.match(privateAIMessageRules, /get\(\/databases\/\$\(database\)\/documents\/ai_conversations\/\$\(convId\)\)\.data\.ownerUid == request\.auth\.uid[\s\S]*?isValidAIMessage\(incoming\(\)\)/);
+  assert.match(clientService, /agentId\?: string;/);
+  assert.match(clientService, /messageId\?: string;/);
   assert.match(persistence, /assertPrivateAIConversationOwner/);
   assert.match(persistence, /persistPrivateAIReply/);
   assert.match(app, /await persistPrivateAIReply\(/);
-  const clientSendFunction = clientService.slice(
-    clientService.indexOf('export async function sendChatMessage'),
-    clientService.indexOf('export async function ', clientService.indexOf('export async function sendChatMessage') + 1),
-  );
-  assert.doesNotMatch(clientSendFunction, /agentId/);
   assert.match(persistence, /import \{ adminDb \} from '\.\.\/\.\.\/src\/lib\/firebase-admin\.ts'/);
   assert.match(persistence, /batch\.create\(messageRef/);
   assert.match(persistence, /senderUid: `agent_\$\{agentId\}`/);

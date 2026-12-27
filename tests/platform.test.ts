@@ -529,10 +529,13 @@ test('Chat em grupo: agente de proteção tem prioridade sobre agente solicitado
   assert.equal(routed[0].id, 'seguranca-protecao');
 });
 
-test('Chat em grupo: regras restringem respostas de agentes a salas de grupo e IDs conhecidos', () => {
+test('Chat em grupo: regras validam IDs de agentes, associação à sala e autoria na criação', () => {
   const rules = fs.readFileSync(path.resolve(process.cwd(), 'firestore.rules'), 'utf-8');
   assert.match(rules, /data\.agentId in \['helena', 'direitos-legislacao'[\s\S]*'stella'\]/);
-  assert.match(rules, /incoming\(\)\.senderUid == request\.auth\.uid[\s\S]*?!\('agentId' in incoming\(\)\)/);
+  assert.match(
+    rules,
+    /allow create: if isValidId\(messageId\) && isVerified\(\)[\s\S]*?isValidChatMessage\(incoming\(\)\)[\s\S]*?incoming\(\)\.senderUid == request\.auth\.uid[\s\S]*?incoming\(\)\.createdAt == request\.time/,
+  );
 });
 
 test('Agentes especialistas: todos os IDs (Stella, legado Helena, orientacao-geral e 10 especialistas) preservam identidade explícita', async () => {

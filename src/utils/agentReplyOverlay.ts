@@ -49,6 +49,28 @@ export interface AgentTurnPayload {
   content: string;
 }
 
+const ALLOWED_FIRESTORE_AGENT_IDS = new Set([
+  'helena',
+  'direitos-legislacao',
+  'educacao-inclusiva',
+  'comunicacao-caa',
+  'desenvolvimento-aprendizagem',
+  'saude-terapias',
+  'assistencia-social',
+  'acolhimento-familiar',
+  'conhecimento-cientifico',
+  'rede-servicos',
+  'seguranca-protecao',
+  'stella',
+]);
+
+export function normalizeAllowedAgentId(raw?: string): string {
+  if (!raw || raw === 'auto' || raw === 'orientacao-geral' || raw === 'coordenadora') {
+    return 'stella';
+  }
+  return ALLOWED_FIRESTORE_AGENT_IDS.has(raw) ? raw : 'stella';
+}
+
 export function buildChatWorkspaceOverlayMessages(params: {
   clientRequestId: string;
   requestedAgentId: string;
@@ -73,10 +95,10 @@ export function buildChatWorkspaceOverlayMessages(params: {
   if (params.persistedAgentMessages && params.persistedAgentMessages.length > 0) {
     return params.persistedAgentMessages.map((msg) => ({
       id: msg.id,
-      senderUid: `agent_${msg.agentId}`,
+      senderUid: `agent_${normalizeAllowedAgentId(msg.agentId)}`,
       senderName: msg.agentName,
       body: msg.body,
-      agentId: msg.agentId,
+      agentId: normalizeAllowedAgentId(msg.agentId),
       ...(msg.citationIds?.length ? { citationIds: msg.citationIds } : {}),
       reactions: [],
       createdAt: msg.createdAtIso ? new Date(msg.createdAtIso) : new Date(),
@@ -95,19 +117,17 @@ export function buildChatWorkspaceOverlayMessages(params: {
       ? validTurns.slice(0, 4)
       : cleanAnswer
         ? [{
-            agentId: params.respondingAgent?.id || (params.requestedAgentId === 'auto' ? 'stella' : params.requestedAgentId),
+            agentId: params.respondingAgent?.id || params.requestedAgentId,
             agentName: params.respondingAgent?.name || 'Stella',
             content: cleanAnswer,
           }]
         : [];
 
   return publishTurns.map((turn, idx) => {
-    const normalizedAgentId =
-      turn.agentId === 'orientacao-geral' || turn.agentId === 'helena'
-        ? 'stella'
-        : turn.agentId || 'stella';
+    const normalizedAgentId = normalizeAllowedAgentId(turn.agentId);
+    const safeReq = params.clientRequestId.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 48) || 'req';
     return {
-      id: `local_agent_${params.clientRequestId}_${idx}`,
+      id: `agent_${safeReq}_${idx}`,
       senderUid: `agent_${normalizedAgentId}`,
       senderName: turn.agentName || 'Stella',
       body: turn.content.trim(),
