@@ -156,6 +156,7 @@ export async function persistPrivateAIReply(input: {
   modelUsed?: string;
   fallbackUsed?: boolean;
   agentTurns?: AgentReplyTurn[];
+  respondingAgent?: { id?: string; name?: string };
   citations?: string[];
   citationIds?: string[];
 }): Promise<string[]> {
@@ -166,7 +167,7 @@ export async function persistPrivateAIReply(input: {
     .slice(0, 12);
   const publishedTurns = turns.length > 0
     ? turns
-    : [{ agentName: 'Assistente', specialty: '', content: input.answer }];
+    : [{ agentId: input.respondingAgent?.id, agentName: input.respondingAgent?.name || 'Assistente', specialty: '', content: input.answer }];
   const batch = adminDb.batch();
   const messageIds: string[] = [];
 
