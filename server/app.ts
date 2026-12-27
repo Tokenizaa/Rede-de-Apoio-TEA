@@ -273,7 +273,7 @@ export function createApp() {
           fallbackUsed: reply.fallbackUsed,
           agentTurns: reply.agentTurns,
           citations: (reply.citations ?? []).map((citation) => `${citation.title} (${citation.sourceName})`),
-          citationIds: (reply.citations ?? []).map((citation) => citation.docId).filter(Boolean),
+          citationIds: (reply.citations ?? []).map((citation) => citation.docId).filter((id): id is string => typeof id === 'string'),
         });
       }
       res.json(reply);
@@ -424,6 +424,10 @@ export function createApp() {
     }
     if (aiConversationId !== undefined && (typeof aiConversationId !== 'string' || !/^[a-zA-Z0-9_-]{1,128}$/.test(aiConversationId))) {
       res.status(400).json({ error: 'Identificador da conversa privada inválido.' });
+      return;
+    }
+    if (conversationId !== undefined && (typeof conversationId !== 'string' || !/^[a-zA-Z0-9_-]{1,128}$/.test(conversationId))) {
+      res.status(400).json({ error: 'Identificador da conversa compartilhada inválido.' });
       return;
     }
     if (conversationId !== undefined && aiConversationId !== undefined) {
