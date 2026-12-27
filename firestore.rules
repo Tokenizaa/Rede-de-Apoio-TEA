@@ -882,7 +882,7 @@ service cloud.firestore {
         allow get: if isValidId(msgId) && isVerified() && get(/databases/$(database)/documents/ai_conversations/$(convId)).data.ownerUid == request.auth.uid;
         allow list: if isVerified() && get(/databases/$(database)/documents/ai_conversations/$(convId)).data.ownerUid == request.auth.uid;
         allow create: if isValidId(msgId) && isVerified() && get(/databases/$(database)/documents/ai_conversations/$(convId)).data.ownerUid == request.auth.uid
-          && isValidAIMessage(incoming()) && incoming().createdAt == request.time;
+          && isValidAIMessage(incoming()) && incoming().role == 'user' && incoming().createdAt == request.time;
         allow delete: if isValidId(msgId) && isVerified() && get(/databases/$(database)/documents/ai_conversations/$(convId)).data.ownerUid == request.auth.uid;
       }
     }
