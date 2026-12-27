@@ -1612,14 +1612,14 @@ export async function sendChatMessage(params: {
       msgRef,
       cleanUndefined({
         senderUid: params.senderUid,
-        senderName: params.senderName,
+        senderName: params.senderName.trim().slice(0, 80) || 'Participante',
         body: params.body.trim().slice(0, 8000),
         agentId: params.agentId || undefined,
         citationIds: params.citationIds?.slice(0, 8),
         replyToId: params.replyToId || undefined,
         replyToPreview: params.replyToPreview ? params.replyToPreview.slice(0, 160) : undefined,
-        attachmentUrl: params.attachmentUrl || undefined,
-        attachmentName: params.attachmentName || undefined,
+        attachmentUrl: params.attachmentUrl ? params.attachmentUrl.slice(0, 500) : undefined,
+        attachmentName: params.attachmentName ? params.attachmentName.slice(0, 180) : undefined,
         reactions: [] as string[],
         createdAt: serverTimestamp(),
       }),
@@ -1627,6 +1627,8 @@ export async function sendChatMessage(params: {
     await updateDoc(doc(db, 'conversations', params.conversationId), {
       lastMessagePreview: params.body.trim().slice(0, 180),
       lastMessageAt: serverTimestamp(),
+    }).catch((metaError) => {
+      console.warn('Mensagem salva, mas não foi possível atualizar o resumo da conversa:', metaError);
     });
 
     // Notifica os demais participantes e incrementa unreadCount sem bloquear o envio.
@@ -2127,6 +2129,8 @@ export async function appendAIMessage(
     );
     await updateDoc(doc(db, 'ai_conversations', convId), {
       updatedAt: serverTimestamp(),
+    }).catch((metaError) => {
+      console.warn('Mensagem da IA salva, mas não foi possível atualizar updatedAt:', metaError);
     });
     return msgRef.id;
   } catch (error) {
