@@ -8,24 +8,15 @@ import {
   HeartHandshake,
   KeyRound,
   Lock,
-  Mail,
   ShieldCheck,
   X,
 } from 'lucide-react';
 import {
   registerWithEmail,
-  resendVerification,
   sendPasswordReset,
   signInWithEmail,
   signInWithGoogle,
 } from '../lib/firebase';
-
-interface AuthScreenProps {
-  needsEmailVerification?: boolean;
-  pendingEmail?: string | null;
-  onRefreshVerification?: () => Promise<void>;
-  onSignOutPending?: () => Promise<void>;
-}
 
 type AuthMode = 'login' | 'register' | 'reset';
 
@@ -112,12 +103,7 @@ const GoogleMark: React.FC = () => (
   </svg>
 );
 
-export const AuthScreen: React.FC<AuthScreenProps> = ({
-  needsEmailVerification,
-  pendingEmail,
-  onRefreshVerification,
-  onSignOutPending,
-}) => {
+export const AuthScreen: React.FC = () => {
   const [mode, setMode] = useState<AuthMode>('login');
   const [displayName, setDisplayName] = useState('');
   const [email, setEmail] = useState('');
@@ -262,63 +248,6 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
       setLoading(false);
     }
   };
-
-  if (needsEmailVerification) {
-    return (
-      <div className="min-h-screen flex items-center justify-center bg-[#F6F8F7] dark:bg-[#0D1311] p-6">
-        <div className="max-w-lg w-full bg-white dark:bg-[#141D1A] border border-[#DDE5E1] dark:border-[#24332D] rounded-2xl p-8 space-y-5">
-          <div className="flex items-center gap-3 text-[#1E6B5C] dark:text-[#4DB69F]">
-            <Mail className="w-6 h-6 shrink-0" />
-            <h1 className="text-xl font-semibold">Confirme seu e-mail para proteger a comunidade</h1>
-          </div>
-          <p className="text-sm text-[#4A5A54] dark:text-[#A3B5AE] leading-relaxed">
-            Enviamos um link de confirmação para <strong>{pendingEmail}</strong>. Isso protege as famílias contra perfis automatizados e garante a segurança das conversas.
-          </p>
-          {infoMsg && (
-            <p className="text-sm text-emerald-700 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-900 rounded-xl p-3">
-              {infoMsg}
-            </p>
-          )}
-          {errorMsg && (
-            <p role="alert" className="text-sm text-red-700 dark:text-red-400 bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900 rounded-xl p-3">
-              {errorMsg}
-            </p>
-          )}
-          <div className="flex flex-wrap gap-3">
-            <button
-              type="button"
-              onClick={onRefreshVerification}
-              className="min-h-[44px] px-5 py-2.5 rounded-xl bg-[#1E6B5C] text-white text-sm font-medium hover:bg-[#175549] transition-colors"
-            >
-              Já confirmei meu e-mail
-            </button>
-            <button
-              type="button"
-              onClick={async () => {
-                try {
-                  await resendVerification();
-                  setErrorMsg(null);
-                  setInfoMsg('Novo e-mail de verificação enviado.');
-                } catch {
-                  setErrorMsg('Aguarde um minuto antes de solicitar outro reenvio.');
-                }
-              }}
-              className="min-h-[44px] px-4 py-2.5 rounded-xl border border-[#DDE5E1] dark:border-[#24332D] text-sm font-medium hover:bg-[#EFF3F1] dark:hover:bg-[#192420] transition-colors"
-            >
-              Reenviar link
-            </button>
-            <button
-              type="button"
-              onClick={onSignOutPending}
-              className="min-h-[44px] px-4 py-2.5 text-sm text-[#4A5A54] dark:text-[#A3B5AE] hover:underline"
-            >
-              Sair
-            </button>
-          </div>
-        </div>
-      </div>
-    );
-  }
 
   return (
     <div className="min-h-screen bg-[#F6F8F7] dark:bg-[#0D1311] flex flex-col justify-center py-8 px-4 sm:px-6 lg:px-8">

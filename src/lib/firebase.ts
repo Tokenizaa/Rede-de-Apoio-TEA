@@ -3,7 +3,6 @@ import {
   createUserWithEmailAndPassword,
   getAuth,
   GoogleAuthProvider,
-  sendEmailVerification,
   sendPasswordResetEmail,
   signInWithEmailAndPassword,
   signInWithPopup,
@@ -103,11 +102,6 @@ export async function registerWithEmail(email: string, password: string, display
 
 export async function sendPasswordReset(email: string) {
   return sendPasswordResetEmail(auth, email);
-}
-
-export async function resendVerification() {
-  if (!auth.currentUser) throw new Error('Usuário não conectado.');
-  return sendEmailVerification(auth.currentUser);
 }
 
 export async function logOut() {
