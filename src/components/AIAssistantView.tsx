@@ -22,6 +22,13 @@ import {
 } from '../constants/agents';
 import { authFetch, db, handleFirestoreError, OperationType, readApiResponse } from '../lib/firebase';
 import {
+  buildPrivateAIOverlayMessages,
+  createClientRequestId,
+  formatPersistenceWarning,
+  mergeWithEphemeralMessages,
+  type ReturnedPersistedPrivateAIMessage,
+} from '../utils/agentReplyOverlay';
+import {
   appendAIMessage,
   createAIConversation,
   deleteAIConversation,
@@ -82,6 +89,7 @@ export const AIAssistantView: React.FC<AIAssistantViewProps> = ({
   };
 
   const [messages, setMessages] = useState<AIMessage[]>([]);
+  const [ephemeralMessages, setEphemeralMessages] = useState<AIMessage[]>([]);
   const [lastCitations, setLastCitations] = useState<RagCitationItem[]>([]);
   const [prompt, setPrompt] = useState('');
   const [deepAnalysis, setDeepAnalysis] = useState(false);
@@ -111,6 +119,7 @@ export const AIAssistantView: React.FC<AIAssistantViewProps> = ({
     if (embedded) return;
     setThreads([]);
     setMessages([]);
+    setEphemeralMessages([]);
     const q = query(
       collection(db, 'ai_conversations'),
       where('ownerUid', '==', profile.uid),
@@ -148,9 +157,11 @@ export const AIAssistantView: React.FC<AIAssistantViewProps> = ({
 
     if (!activeThreadId) {
       setMessages([]);
+      setEphemeralMessages([]);
       return;
     }
     setMessages([]);
+    setEphemeralMessages([]);
     const q = query(
       collection(db, 'ai_conversations', activeThreadId, 'messages'),
       orderBy('createdAt', 'asc'),
@@ -159,9 +170,10 @@ export const AIAssistantView: React.FC<AIAssistantViewProps> = ({
     return onSnapshot(
       q,
       (snap) => {
-        setMessages(
-          snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<AIMessage, 'id'>) })),
-        );
+        const nextMessages = snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<AIMessage, 'id'>) }));
+        setMessages(nextMessages);
+        const ids = new Set(nextMessages.map((item) => item.id));
+        setEphemeralMessages((prev) => (prev.length === 0 ? prev : prev.filter((item) => !ids.has(item.id))));
       },
       (err) => {
         handleFirestoreError(err, OperationType.LIST, `ai_conversations/${activeThreadId}/messages`);
@@ -169,9 +181,14 @@ export const AIAssistantView: React.FC<AIAssistantViewProps> = ({
     );
   }, [activeThreadId]);
 
+  const displayedMessages = useMemo(
+    () => mergeWithEphemeralMessages(messages, ephemeralMessages),
+    [messages, ephemeralMessages],
+  );
+
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-  }, [messages.length, sending]);
+  }, [displayedMessages.length, sending]);
 
   const effectiveAgent = useMemo(
     () =>
@@ -222,7 +239,8 @@ export const AIAssistantView: React.FC<AIAssistantViewProps> = ({
       // before calling the AI API so a server failure does not leave a sent draft.
       if (!customEndpoint) setPrompt('');
 
-      const historyPayload = messages.slice(-6).map((m) => ({
+      const clientRequestId = createClientRequestId();
+      const historyPayload = displayedMessages.slice(-6).map((m) => ({
         role: m.role,
         content: m.content,
       }));
@@ -230,20 +248,33 @@ export const AIAssistantView: React.FC<AIAssistantViewProps> = ({
       const res = customEndpoint
         ? await authFetch('/api/ai/prep-consultation', {
             method: 'POST',
-            body: JSON.stringify({ ...customEndpoint, aiConversationId: threadId }),
+            body: JSON.stringify({ ...customEndpoint, aiConversationId: threadId, clientRequestId }),
           })
         : await authFetch('/api/ai/chat', {
             method: 'POST',
             body: JSON.stringify({
               message: clean,
               aiConversationId: threadId,
+              clientRequestId,
               history: historyPayload,
               taskKind: deepAnalysis ? 'complex_analysis' : 'general',
               ...(effectiveAgentId ? { agentId: effectiveAgentId } : {}),
             }),
           });
 
-      const data = await readApiResponse<{ error?: string; fallbackUsed?: boolean; modelUsed?: string; emergencyGuidance?: string; citations?: RagCitationItem[]; respondingAgent?: { name?: string }; answer: string }>(res);
+      const data = await readApiResponse<{
+        error?: string;
+        fallbackUsed?: boolean;
+        modelUsed?: string;
+        emergencyGuidance?: string;
+        citations?: RagCitationItem[];
+        respondingAgent?: { id?: string; name?: string };
+        agentTurns?: Array<{ agentId: string; agentName: string; specialty: string; content: string }>;
+        persisted?: boolean;
+        persistenceError?: string;
+        persistedMessages?: ReturnedPersistedPrivateAIMessage[];
+        answer: string;
+      }>(res);
       if (!res.ok) {
         setServiceNotice(
           data.error
@@ -252,11 +283,6 @@ export const AIAssistantView: React.FC<AIAssistantViewProps> = ({
         return;
       }
 
-      if (data.fallbackUsed) {
-        setServiceNotice(
-          `Resposta entregue pelo modelo de fallback (${data.modelUsed}) para manter o atendimento contínuo.`,
-        );
-      }
       if (data.emergencyGuidance) {
         setEmergencyBanner(data.emergencyGuidance);
       }
@@ -264,8 +290,35 @@ export const AIAssistantView: React.FC<AIAssistantViewProps> = ({
       const citations: RagCitationItem[] = Array.isArray(data.citations) ? data.citations : [];
       setLastCitations(citations);
 
-      // The server has persisted the assistant reply; the snapshot listener renders it.
+      const overlayMessages = buildPrivateAIOverlayMessages({
+        clientRequestId,
+        answer: data.answer,
+        modelUsed: data.modelUsed,
+        fallbackUsed: data.fallbackUsed,
+        respondingAgent: data.respondingAgent,
+        agentTurns: data.agentTurns,
+        citations,
+        persisted: data.persisted,
+        persistenceError: data.persistenceError,
+        persistedMessages: data.persistedMessages,
+      });
 
+      if (overlayMessages.length === 0) {
+        setServiceNotice('O assistente não retornou texto nesta tentativa. Tente enviar novamente.');
+        return;
+      }
+
+      if (!activeThreadIdRef.current || activeThreadIdRef.current === threadId) {
+        setEphemeralMessages((prev) => mergeWithEphemeralMessages(prev, overlayMessages));
+      }
+
+      if (data.persisted === false) {
+        setServiceNotice(formatPersistenceWarning(data.persistenceError));
+      } else if (data.fallbackUsed) {
+        setServiceNotice(
+          `Resposta entregue pelo modelo de fallback (${data.modelUsed}) para manter o atendimento contínuo.`,
+        );
+      }
 
       setPrompt('');
     } catch (err: unknown) {
@@ -431,7 +484,7 @@ export const AIAssistantView: React.FC<AIAssistantViewProps> = ({
 
         {/* Message Stream */}
         <div className="flex-1 min-h-0 overflow-y-auto px-4 sm:px-6 py-4 space-y-4 bg-[#F7F9F8] dark:bg-[#0D1311]">
-          {messages.length === 0 && (
+          {displayedMessages.length === 0 && (
             <div className="space-y-4 py-2 max-w-2xl mx-auto">
               <div className="p-4 rounded-2xl bg-[#F4F2FF] dark:bg-[#1D1930] border border-[#E0DAFF] dark:border-[#342D54] space-y-1.5">
                 <p className="text-xs font-semibold text-[#533FA3] dark:text-[#C5B8FF]">
@@ -461,7 +514,7 @@ export const AIAssistantView: React.FC<AIAssistantViewProps> = ({
             </div>
           )}
 
-          {messages.map((m) => (
+          {displayedMessages.map((m) => (
             <div
               key={m.id}
               className={`flex flex-col ${m.role === 'user' ? 'items-end' : 'items-start'}`}
@@ -494,6 +547,14 @@ export const AIAssistantView: React.FC<AIAssistantViewProps> = ({
                       <p key={idx}>· {c}</p>
                     ))}
                   </div>
+                )}
+                {m.ephemeral && (
+                  <p
+                    title={m.persistenceError || 'Resposta não salva no histórico permanente'}
+                    className="text-[10px] font-medium text-amber-700 dark:text-amber-300"
+                  >
+                    Resposta não salva no histórico permanente
+                  </p>
                 )}
               </div>
             </div>

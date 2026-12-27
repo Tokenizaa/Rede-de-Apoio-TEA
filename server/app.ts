@@ -3,7 +3,15 @@ import dotenv from 'dotenv';
 import { requireAdmin, requireAuth, type AuthRequest } from './middleware/auth.ts';
 import { createRateLimiter } from './middleware/rateLimit.ts';
 import { aiAssistantService, sanitizeConversationMemorySummary } from './services/aiAssistant.ts';
-import { assertConversationParticipant, assertPrivateAIConversationOwner, persistAgentReply, persistPrivateAIReply } from './services/agentMessagePersistence.ts';
+import {
+  assertConversationParticipant,
+  assertPrivateAIConversationOwner,
+  describePersistenceError,
+  persistAgentReply as defaultPersistAgentReply,
+  persistPrivateAIReply as defaultPersistPrivateAIReply,
+  type PersistedAgentMessage,
+  type PersistedPrivateAIMessage,
+} from './services/agentMessagePersistence.ts';
 import { sanitizeText, screenContent } from './services/moderation.ts';
 import { aiProviderService } from './services/nvidia/AIProviderService.ts';
 import { AIUnavailableError, ProviderRequestError } from './services/nvidia/types.ts';
@@ -21,7 +29,22 @@ import { INITIAL_EDITORIAL_CATALOG } from '../shared/editorialCatalog.ts';
 
 dotenv.config();
 
-export function createApp() {
+function sanitizeClientRequestId(raw: unknown): string | undefined {
+  if (typeof raw !== 'string') return undefined;
+  const trimmed = raw.trim();
+  return /^[a-zA-Z0-9_-]{8,128}$/.test(trimmed) ? trimmed : undefined;
+}
+
+export interface CreateAppDeps {
+  persistAgentReply?: typeof defaultPersistAgentReply;
+  persistPrivateAIReply?: typeof defaultPersistPrivateAIReply;
+  assistantService?: Pick<typeof aiAssistantService, 'chat' | 'collaborateInConversation' | 'summarizePublicDiscussion' | 'prepareConsultationQuestions'>;
+}
+
+export function createApp(deps: CreateAppDeps = {}) {
+  const persistAgentReply = deps.persistAgentReply ?? defaultPersistAgentReply;
+  const persistPrivateAIReply = deps.persistPrivateAIReply ?? defaultPersistPrivateAIReply;
+  const assistant = deps.assistantService ?? aiAssistantService;
   const app = express();
   app.set('trust proxy', 1);
   app.use(express.json({ limit: '8mb' }));
@@ -199,7 +222,7 @@ export function createApp() {
 
   // NVIDIA Nemotron Assistant endpoints
   app.post('/api/ai/chat', requireAuth, aiLimiter, async (req: AuthRequest, res) => {
-    const { message, history, taskKind, agentId, collaborative, activeAgentIds, memorySummary, aiConversationId } = req.body ?? {};
+    const { message, history, taskKind, agentId, collaborative, activeAgentIds, memorySummary, aiConversationId, clientRequestId } = req.body ?? {};
     if (typeof message !== 'string' || !message.trim()) {
       res.status(400).json({ error: 'Digite uma pergunta para o assistente.' });
       return;
@@ -213,6 +236,7 @@ export function createApp() {
       res.status(400).json({ error: 'Identificador da conversa privada inválido.' });
       return;
     }
+    const safeRequestId = sanitizeClientRequestId(clientRequestId);
     // A geração da resposta não depende do Firestore Admin. O histórico já chega
     // no payload autenticado; a gravação é best-effort para não bloquear a resposta.
     const requestedAgentId = typeof agentId === 'string' && agentId.trim() ? agentId.trim() : undefined;
@@ -242,7 +266,7 @@ export function createApp() {
       const safeMemory = sanitizeConversationMemorySummary(memorySummary);
       const resolvedTaskKind = taskKind === 'complex_analysis' ? 'complex_analysis' : 'general';
       const reply = collaborative
-        ? await aiAssistantService.collaborateInConversation({
+        ? await assistant.collaborateInConversation({
             userMessage: message,
             history: safeHistory,
             requestedAgentId,
@@ -250,30 +274,55 @@ export function createApp() {
             taskKind: resolvedTaskKind,
             memorySummary: safeMemory,
           })
-        : await aiAssistantService.chat({
+        : await assistant.chat({
             userMessage: message,
             history: safeHistory,
             requestedAgentId: requestedAgentId === 'auto' ? undefined : requestedAgentId,
             taskKind: resolvedTaskKind,
             memorySummary: safeMemory,
           });
+      if (!reply.answer || !reply.answer.trim()) {
+        throw new ProviderRequestError('O modelo retornou uma resposta vazia.', 502, false, reply.modelUsed);
+      }
+
+      let persisted = false;
+      let persistenceError: string | undefined;
+      let persistenceErrorCode: string | undefined;
+      let persistedMessages: PersistedPrivateAIMessage[] = [];
+      const persistenceAttempted = Boolean(safeAIConversationId);
+
       if (safeAIConversationId) {
         try {
-          await persistPrivateAIReply({
+          persistedMessages = await persistPrivateAIReply({
             conversationId: safeAIConversationId,
             ownerUid: req.user!.uid,
             answer: reply.answer,
             modelUsed: reply.modelUsed,
             fallbackUsed: reply.fallbackUsed,
             agentTurns: reply.agentTurns,
+            respondingAgent: reply.respondingAgent,
             citations: (reply.citations ?? []).map((citation) => `${citation.title} (${citation.sourceName})`),
             citationIds: (reply.citations ?? []).map((citation) => citation.docId).filter((id): id is string => typeof id === 'string'),
+            requestId: safeRequestId,
           });
-        } catch (persistenceError) {
-          console.error('[ai/chat] Resposta gerada, mas não foi possível salvá-la no histórico:', persistenceError);
+          persisted = persistedMessages.length > 0;
+        } catch (err) {
+          const info = describePersistenceError(err);
+          persistenceError = info.message;
+          persistenceErrorCode = info.code;
+          console.error('[ai/chat] Resposta gerada, mas não foi possível salvá-la no histórico:', info.code, err);
         }
       }
-      res.json(reply);
+
+      res.json({
+        ...reply,
+        clientRequestId: safeRequestId,
+        persistenceAttempted,
+        persisted,
+        persistedMessages,
+        persistedMessageIds: persistedMessages.map((msg) => msg.id),
+        ...(persistenceError ? { persistenceError, persistenceErrorCode } : {}),
+      });
     } catch (err: unknown) {
       if (err instanceof AIUnavailableError) {
         res.status(503).json({
@@ -296,7 +345,7 @@ export function createApp() {
 
   // Group / unified conversation agent invocation with multi-agent visible collaboration
   app.post('/api/ai/group-chat', requireAuth, aiLimiter, async (req: AuthRequest, res) => {
-    const { message, agentId, activeAgentIds, history, collaborative, memorySummary, conversationId } = req.body ?? {};
+    const { message, agentId, activeAgentIds, history, collaborative, memorySummary, conversationId, clientRequestId } = req.body ?? {};
     if (typeof message !== 'string' || !message.trim() || message.length > 2400) {
       res.status(400).json({ error: 'A mensagem deve conter entre 1 e 2.400 caracteres.' });
       return;
@@ -311,6 +360,7 @@ export function createApp() {
       res.status(400).json({ error: 'A conversa precisa ser identificada para registrar a resposta do agente.' });
       return;
     }
+    const safeRequestId = sanitizeClientRequestId(clientRequestId);
     // Não consultar o Firestore Admin antes de gerar a resposta: essa dependência
     // fazia a conversa falhar quando o runtime não disponibilizava ADC.
     // O endpoint continua protegido por requireAuth e não lê dados da conversa.
@@ -340,7 +390,7 @@ export function createApp() {
 
     try {
       const reply = collaborative !== false
-        ? await aiAssistantService.collaborateInConversation({
+        ? await assistant.collaborateInConversation({
             userMessage: message,
             conversationId: safeConversationId,
             history: safeHistory,
@@ -349,18 +399,26 @@ export function createApp() {
             taskKind: 'general',
             memorySummary: safeMemory,
           })
-        : await aiAssistantService.chat({
+        : await assistant.chat({
             userMessage: message,
             history: safeHistory,
             requestedAgentId: requestedAgentId === 'auto' ? undefined : requestedAgentId,
             taskKind: 'general',
             memorySummary: safeMemory,
           });
+      if (!reply.answer || !reply.answer.trim()) {
+        throw new ProviderRequestError('O modelo retornou uma resposta vazia.', 502, false, reply.modelUsed);
+      }
+
       const citationLabels = (reply.citations ?? [])
         .slice(0, 4)
         .map((citation) => citation.title ? `• ${citation.title}${citation.sourceName ? ` — ${citation.sourceName}` : ''}` : '')
         .filter(Boolean);
-      let persistedAgentMessages: Array<{ id: string; agentId: string; agentName: string }> = [];
+      let persistedAgentMessages: PersistedAgentMessage[] = [];
+      let persisted = false;
+      let persistenceError: string | undefined;
+      let persistenceErrorCode: string | undefined;
+
       try {
         persistedAgentMessages = await persistAgentReply({
           conversationId: safeConversationId,
@@ -370,11 +428,24 @@ export function createApp() {
           respondingAgent: reply.respondingAgent,
           citationIds: (reply.citations ?? []).map((citation) => citation.docId).filter((id): id is string => typeof id === 'string'),
           citationLabels,
+          requestId: safeRequestId,
         });
-      } catch (persistenceError) {
-        console.error('[ai/group-chat] Resposta gerada, mas não foi possível publicá-la no histórico:', persistenceError);
+        persisted = persistedAgentMessages.length > 0;
+      } catch (err) {
+        const info = describePersistenceError(err);
+        persistenceError = info.message;
+        persistenceErrorCode = info.code;
+        console.error('[ai/group-chat] Resposta gerada, mas não foi possível publicá-la no histórico:', info.code, err);
       }
-      res.json({ ...reply, persistedAgentMessages });
+
+      res.json({
+        ...reply,
+        clientRequestId: safeRequestId,
+        persistenceAttempted: true,
+        persisted,
+        persistedAgentMessages,
+        ...(persistenceError ? { persistenceError, persistenceErrorCode } : {}),
+      });
     } catch (err: unknown) {
       if (err instanceof AIUnavailableError) {
         res.status(503).json({ error: err.message, unavailable: true });
@@ -400,7 +471,7 @@ export function createApp() {
       return;
     }
     try {
-      const reply = await aiAssistantService.summarizePublicDiscussion({
+      const reply = await assistant.summarizePublicDiscussion({
         title,
         body,
         comments: Array.isArray(comments) ? comments.filter((c) => typeof c === 'string') : [],
@@ -415,7 +486,7 @@ export function createApp() {
   });
 
   app.post('/api/ai/prep-consultation', requireAuth, aiLimiter, async (req: AuthRequest, res) => {
-    const { specialty, observations, conversationId, aiConversationId } = req.body ?? {};
+    const { specialty, observations, conversationId, aiConversationId, clientRequestId } = req.body ?? {};
     if (typeof specialty !== 'string' || typeof observations !== 'string' || !observations.trim()) {
       res.status(400).json({ error: 'Informe a especialidade e suas observações.' });
       return;
@@ -432,31 +503,62 @@ export function createApp() {
       res.status(400).json({ error: 'Informe apenas uma conversa de destino.' });
       return;
     }
+    const safeRequestId = sanitizeClientRequestId(clientRequestId);
     try {
-      const reply = await aiAssistantService.prepareConsultationQuestions({
+      const reply = await assistant.prepareConsultationQuestions({
         specialty,
         observations,
       });
+      if (!reply.answer || !reply.answer.trim()) {
+        throw new ProviderRequestError('O modelo retornou uma resposta vazia.', 502, false, reply.modelUsed);
+      }
+
+      const persistenceAttempted = Boolean(conversationId || aiConversationId);
+      let persisted = false;
+      let persistenceError: string | undefined;
+      let persistenceErrorCode: string | undefined;
+      let persistedAgentMessages: PersistedAgentMessage[] = [];
+      let persistedMessages: PersistedPrivateAIMessage[] = [];
+
       try {
         if (typeof conversationId === 'string' && /^[a-zA-Z0-9_-]{1,128}$/.test(conversationId)) {
-          await persistAgentReply({
+          persistedAgentMessages = await persistAgentReply({
             conversationId,
             actorUid: req.user!.uid,
             answer: reply.answer,
             respondingAgent: reply.respondingAgent,
+            requestId: safeRequestId,
           });
+          persisted = persistedAgentMessages.length > 0;
         } else if (typeof aiConversationId === 'string' && /^[a-zA-Z0-9_-]{1,128}$/.test(aiConversationId)) {
-          await persistPrivateAIReply({
+          persistedMessages = await persistPrivateAIReply({
             conversationId: aiConversationId,
             ownerUid: req.user!.uid,
             answer: reply.answer,
+            modelUsed: reply.modelUsed,
+            fallbackUsed: reply.fallbackUsed,
             respondingAgent: reply.respondingAgent,
+            requestId: safeRequestId,
           });
+          persisted = persistedMessages.length > 0;
         }
-      } catch (persistenceError) {
-        console.error('[ai/prep-consultation] Resposta gerada, mas não foi possível salvá-la:', persistenceError);
+      } catch (err) {
+        const info = describePersistenceError(err);
+        persistenceError = info.message;
+        persistenceErrorCode = info.code;
+        console.error('[ai/prep-consultation] Resposta gerada, mas não foi possível salvá-la:', info.code, err);
       }
-      res.json(reply);
+
+      res.json({
+        ...reply,
+        clientRequestId: safeRequestId,
+        persistenceAttempted,
+        persisted,
+        persistedAgentMessages,
+        persistedMessages,
+        persistedMessageIds: persistedMessages.map((msg) => msg.id),
+        ...(persistenceError ? { persistenceError, persistenceErrorCode } : {}),
+      });
     } catch (err: unknown) {
       res.status(err instanceof AIUnavailableError ? 503 : 502).json({
         error: err instanceof Error ? err.message : 'Assistente temporariamente indisponível.',

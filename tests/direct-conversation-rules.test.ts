@@ -245,6 +245,6 @@ test('agent messages can only be authored by the trusted backend', () => {
   assert.match(persistence, /import \{ adminDb \} from '\.\.\/\.\.\/src\/lib\/firebase-admin\.ts'/);
   assert.match(persistence, /batch\.create\(messageRef/);
   assert.match(persistence, /senderUid: `agent_\$\{agentId\}`/);
-  assert.match(app, /await assertConversationParticipant\(safeConversationId, req\.user!\.uid\)/);
+  assert.match(persistence, /assertConversationParticipant\(input\.conversationId, input\.actorUid/);
   assert.match(app, /await persistAgentReply\(/);
 });

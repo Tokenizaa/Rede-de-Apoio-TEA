@@ -355,6 +355,7 @@ export class AIAssistantService {
 
     const isExplicitSpecialist = Boolean(
       params.requestedAgentId
+      && params.requestedAgentId !== 'auto'
       && params.requestedAgentId !== 'stella'
       && params.requestedAgentId !== 'helena'
       && params.requestedAgentId !== 'orientacao-geral',

@@ -43,6 +43,13 @@ import {
 } from '../constants/agents';
 import { authFetch, db, handleFirestoreError, OperationType, readApiResponse } from '../lib/firebase';
 import {
+  buildChatWorkspaceOverlayMessages,
+  createClientRequestId,
+  formatPersistenceWarning,
+  mergeWithEphemeralMessages,
+  type ReturnedPersistedAgentMessage,
+} from '../utils/agentReplyOverlay';
+import {
   blockUser,
   createAIConversation,
   createOrOpenDirectConversation,
@@ -124,6 +131,8 @@ export const RealtimeChat: React.FC<RealtimeChatProps> = ({
   onSelectConversation,
 }) => {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [ephemeralMessages, setEphemeralMessages] = useState<ChatMessage[]>([]);
+  const activeHumanConvIdRef = useRef<string | null>(null);
   const messageListRef = useRef<HTMLDivElement | null>(null);
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
   const [confirmDeleteMessageId, setConfirmDeleteMessageId] = useState<string | null>(null);
@@ -271,6 +280,8 @@ export const RealtimeChat: React.FC<RealtimeChatProps> = ({
 
   // Real-time listener for active human DM or group conversation messages
   useEffect(() => {
+    activeHumanConvIdRef.current = activeHumanConversation?.id ?? null;
+    setEphemeralMessages([]);
     if (!activeHumanConversation) {
       setMessages([]);
       return;
@@ -285,12 +296,13 @@ export const RealtimeChat: React.FC<RealtimeChatProps> = ({
     const unsub = onSnapshot(
       msgQuery,
       (snap) => {
-        setMessages(
-          snap.docs.map((d) => ({
-            id: d.id,
-            ...(d.data() as Omit<ChatMessage, 'id'>),
-          })),
-        );
+        const nextMessages = snap.docs.map((d) => ({
+          id: d.id,
+          ...(d.data() as Omit<ChatMessage, 'id'>),
+        }));
+        setMessages(nextMessages);
+        const ids = new Set(nextMessages.map((item) => item.id));
+        setEphemeralMessages((prev) => (prev.length === 0 ? prev : prev.filter((item) => !ids.has(item.id))));
       },
       (err) => handleFirestoreError(err, OperationType.LIST, `conversations/${activeHumanConversation.id}/messages`),
     );
@@ -310,7 +322,7 @@ export const RealtimeChat: React.FC<RealtimeChatProps> = ({
     if (distanceFromBottom < 220) {
       messagesEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
     }
-  }, [messages.length]);
+  }, [messages.length, ephemeralMessages.length]);
 
   const handleDeleteMessage = async (messageId: string) => {
     if (!activeHumanConversation) return;
@@ -366,13 +378,14 @@ export const RealtimeChat: React.FC<RealtimeChatProps> = ({
   }, [conversations, aiThreads]);
 
   const filteredMessages = useMemo(() => {
+    const combined = mergeWithEphemeralMessages(messages, ephemeralMessages);
     const q = historySearch.trim().toLowerCase();
-    return messages.filter((m) => {
+    return combined.filter((m) => {
       if (blockedUids.has(m.senderUid)) return false;
       if (!q) return true;
       return m.body.toLowerCase().includes(q) || m.senderName.toLowerCase().includes(q);
     });
-  }, [messages, blockedUids, historySearch]);
+  }, [messages, ephemeralMessages, blockedUids, historySearch]);
 
   const modalFilteredUsers = useMemo(() => {
     const q = newModalSearch.trim().toLowerCase();
@@ -545,27 +558,73 @@ export const RealtimeChat: React.FC<RealtimeChatProps> = ({
     setAttachmentName('');
     setStatusFeedback(screen.emergencyGuidance ?? null);
 
-    if (shouldCallAgent) {
+    if (shouldCallAgent && activeHumanConversation) {
+      const convIdAtStart = activeHumanConversation.id;
+      const clientRequestId = createClientRequestId();
+      const historyPayload = mergeWithEphemeralMessages(messages, ephemeralMessages).slice(-16).map((m) => ({
+        role: (m.agentId ? 'assistant' : 'user') as 'user' | 'assistant',
+        content: m.agentId
+          ? `${findSpecialistAgent(m.agentId)?.name || 'Agente'}: ${m.body}`
+          : `${m.senderName}: ${m.body}`,
+      }));
+
       setCallingAgent(true);
       try {
         const agentResponse = await authFetch('/api/ai/group-chat', {
           method: 'POST',
           body: JSON.stringify({
             message: bodyText,
-            conversationId: activeHumanConversation?.id,
+            conversationId: convIdAtStart,
+            clientRequestId,
             agentId: selectedAgentId,
+            history: historyPayload,
             collaborative: true,
           }),
         });
-        const data = await readApiResponse<{ error?: string; answer?: string; citations?: Array<{ title?: string; sourceName?: string }>; respondingAgent?: { id?: string }; emergencyGuidance?: string; fallbackUsed?: boolean }>(agentResponse);
+        const data = await readApiResponse<{
+          error?: string;
+          answer?: string;
+          citations?: Array<{ title?: string; sourceName?: string }>;
+          respondingAgent?: { id?: string; name?: string };
+          agentTurns?: Array<{ agentId: string; agentName: string; specialty: string; content: string }>;
+          emergencyGuidance?: string;
+          fallbackUsed?: boolean;
+          persisted?: boolean;
+          persistenceError?: string;
+          persistedAgentMessages?: ReturnedPersistedAgentMessage[];
+        }>(agentResponse);
         if (!agentResponse.ok) {
           setStatusFeedback(data.error || 'O agente não conseguiu responder agora. Sua mensagem já foi enviada ao grupo.');
           return;
         }
 
-        // O backend já persistiu a resposta do agente na conversa.
-        if (data.emergencyGuidance) setStatusFeedback(data.emergencyGuidance);
-        else if (data.fallbackUsed) setStatusFeedback('O agente respondeu usando o modelo de contingência.');
+        const overlayMessages = buildChatWorkspaceOverlayMessages({
+          clientRequestId,
+          requestedAgentId: selectedAgentId,
+          answer: data.answer,
+          respondingAgent: data.respondingAgent,
+          agentTurns: data.agentTurns,
+          persisted: data.persisted,
+          persistenceError: data.persistenceError,
+          persistedAgentMessages: data.persistedAgentMessages,
+        });
+
+        if (overlayMessages.length === 0) {
+          setStatusFeedback('O agente não retornou texto nesta tentativa. Tente novamente.');
+          return;
+        }
+
+        if (activeHumanConvIdRef.current === convIdAtStart) {
+          setEphemeralMessages((prev) => mergeWithEphemeralMessages(prev, overlayMessages));
+        }
+
+        if (data.persisted === false) {
+          setStatusFeedback(formatPersistenceWarning(data.persistenceError));
+        } else if (data.emergencyGuidance) {
+          setStatusFeedback(data.emergencyGuidance);
+        } else if (data.fallbackUsed) {
+          setStatusFeedback('O agente respondeu usando o modelo de contingência.');
+        }
       } catch (error) {
         setStatusFeedback(error instanceof Error
           ? `Sua mensagem foi enviada, mas o agente não respondeu: ${error.message}`
@@ -1192,7 +1251,15 @@ export const RealtimeChat: React.FC<RealtimeChatProps> = ({
                         )}
 
                         <p className="text-sm leading-relaxed whitespace-pre-wrap break-words">{msg.body}</p>
-                        <div className="flex items-center justify-end gap-1 text-[10px] opacity-65 tabular-nums">
+                        <div className="flex items-center justify-end gap-1.5 text-[10px] opacity-65 tabular-nums">
+                          {msg.ephemeral && (
+                            <span
+                              title={msg.persistenceError || 'Resposta não salva no histórico permanente'}
+                              className="text-amber-700 dark:text-amber-300 font-medium opacity-100"
+                            >
+                              Não salvo no histórico ·
+                            </span>
+                          )}
                           <span>{formatShortTime(msg.createdAt)}</span>
                           {isMine && <CheckCircle2 className="w-3 h-3" aria-label="Mensagem enviada" />}
                         </div>

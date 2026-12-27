@@ -37,6 +37,13 @@ import {
   saveAIConversationMemory,
 } from '../services/firestoreService';
 import { CHAT_PAGE_SIZE, mergeChronologicalMessages } from '../utils/chatPagination';
+import {
+  buildPrivateAIOverlayMessages,
+  createClientRequestId,
+  formatPersistenceWarning,
+  mergeWithEphemeralMessages,
+  type ReturnedPersistedPrivateAIMessage,
+} from '../utils/agentReplyOverlay';
 import type {
   ActiveTab,
   AIMessage,
@@ -111,6 +118,7 @@ export const WhatsAppAIThread: React.FC<Props> = ({
 }) => {
   const [olderMessages, setOlderMessages] = useState<AIMessage[]>([]);
   const [liveTailMessages, setLiveTailMessages] = useState<AIMessage[]>([]);
+  const [ephemeralMessages, setEphemeralMessages] = useState<AIMessage[]>([]);
   const [hasMoreOlder, setHasMoreOlder] = useState(false);
   const [loadingOlder, setLoadingOlder] = useState(false);
   const [pendingNewMessages, setPendingNewMessages] = useState(0);
@@ -143,9 +151,14 @@ export const WhatsAppAIThread: React.FC<Props> = ({
   const isNearBottomRef = useRef(true);
   const prevTailLastIdRef = useRef<string | null>(null);
 
+  const activeThreadIdRef = useRef(threadId);
+  useEffect(() => {
+    activeThreadIdRef.current = threadId;
+  }, [threadId]);
+
   const messages = useMemo(
-    () => mergeChronologicalMessages(olderMessages, liveTailMessages),
-    [olderMessages, liveTailMessages],
+    () => mergeWithEphemeralMessages(mergeChronologicalMessages(olderMessages, liveTailMessages), ephemeralMessages),
+    [olderMessages, liveTailMessages, ephemeralMessages],
   );
 
   useEffect(() => {
@@ -155,6 +168,7 @@ export const WhatsAppAIThread: React.FC<Props> = ({
   useEffect(() => {
     setOlderMessages([]);
     setLiveTailMessages([]);
+    setEphemeralMessages([]);
     setHasMoreOlder(false);
     setPendingNewMessages(0);
     tailFirstDocRef.current = null;
@@ -181,6 +195,8 @@ export const WhatsAppAIThread: React.FC<Props> = ({
         prevTailLastIdRef.current = newLast?.id ?? null;
 
         setLiveTailMessages(nextTail);
+        const tailIds = new Set(nextTail.map((item) => item.id));
+        setEphemeralMessages((prev) => (prev.length === 0 ? prev : prev.filter((item) => !tailIds.has(item.id))));
 
         if (!initialScrollDoneRef.current) {
           requestAnimationFrame(() => {
@@ -332,17 +348,20 @@ export const WhatsAppAIThread: React.FC<Props> = ({
         return;
       }
 
+      const threadIdAtStart = threadId;
+      const clientRequestId = createClientRequestId();
       const history = messages.slice(-16).map((m) => ({ role: m.role, content: m.content }));
       const response = customPrep
         ? await authFetch('/api/ai/prep-consultation', {
             method: 'POST',
-            body: JSON.stringify({ ...customPrep, aiConversationId: threadId }),
+            body: JSON.stringify({ ...customPrep, aiConversationId: threadIdAtStart, clientRequestId }),
           })
         : await authFetch('/api/ai/chat', {
             method: 'POST',
             body: JSON.stringify({
               message: clean,
-              aiConversationId: threadId,
+              aiConversationId: threadIdAtStart,
+              clientRequestId,
               history,
               taskKind: 'general',
               collaborative: true,
@@ -362,6 +381,9 @@ export const WhatsAppAIThread: React.FC<Props> = ({
         agentTurns?: Array<{ agentId: string; agentName: string; specialty: string; content: string }>;
         updatedMemorySummary?: ConversationMemorySummary;
         summonEvents?: Array<{ agentName: string; status: string; reason: string; timestamp: string }>;
+        persisted?: boolean;
+        persistenceError?: string;
+        persistedMessages?: ReturnedPersistedPrivateAIMessage[];
         answer: string;
       }>(response);
 
@@ -370,26 +392,58 @@ export const WhatsAppAIThread: React.FC<Props> = ({
         return;
       }
       if (data.emergencyGuidance) setEmergency(data.emergencyGuidance);
-      // The server has persisted the assistant turns; the snapshot listener renders them.
 
+      const overlayMessages = buildPrivateAIOverlayMessages({
+        clientRequestId,
+        answer: data.answer,
+        modelUsed: data.modelUsed,
+        fallbackUsed: data.fallbackUsed,
+        respondingAgent: data.respondingAgent,
+        agentTurns: data.agentTurns,
+        citations: data.citations,
+        persisted: data.persisted,
+        persistenceError: data.persistenceError,
+        persistedMessages: data.persistedMessages,
+      });
+
+      if (overlayMessages.length === 0) {
+        setNotice('O assistente não retornou texto nesta tentativa. Tente enviar novamente.');
+        return;
+      }
+
+      if (activeThreadIdRef.current === threadIdAtStart) {
+        setEphemeralMessages((prev) => mergeWithEphemeralMessages(prev, overlayMessages));
+        requestAnimationFrame(() => {
+          const el = scrollContainerRef.current;
+          if (el && isNearBottomRef.current) {
+            el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' });
+          }
+        });
+      }
 
       if (data.updatedMemorySummary || data.summonEvents?.length) {
         const newLogEntries = (data.summonEvents ?? []).map(
           (ev) => `${ev.agentName} (${ev.status}): ${ev.reason}`,
         );
-        await saveAIConversationMemory({
-          convId: threadId,
-          memorySummary: data.updatedMemorySummary,
-          existingSummonLog: threadSummonLog,
-          newSummonEntries: newLogEntries,
-        });
+        try {
+          await saveAIConversationMemory({
+            convId: threadIdAtStart,
+            memorySummary: data.updatedMemorySummary,
+            existingSummonLog: threadSummonLog,
+            newSummonEntries: newLogEntries,
+          });
+        } catch (memoryError) {
+          console.warn('[WhatsAppAIThread] Resposta exibida, mas falha ao salvar memória:', memoryError);
+        }
       }
 
       if (data.updatedMemorySummary?.autoSummonMuted && activeAgentId === 'auto') {
         setActiveAgentId(data.respondingAgent?.id || 'stella');
       }
 
-      if (data.fallbackUsed) {
+      if (data.persisted === false) {
+        setNotice(formatPersistenceWarning(data.persistenceError));
+      } else if (data.fallbackUsed) {
         setNotice(`Resposta entregue por um modelo alternativo (${data.modelUsed || 'fallback'}).`);
       }
     } catch (error) {
@@ -626,6 +680,14 @@ export const WhatsAppAIThread: React.FC<Props> = ({
                   />
                 )}
                 <div className="flex justify-end items-center gap-1.5 mt-1">
+                  {message.ephemeral && (
+                    <span
+                      title={message.persistenceError || 'Resposta não salva no histórico permanente'}
+                      className="text-[10px] font-medium text-amber-700 dark:text-amber-300"
+                    >
+                      Não salvo no histórico ·
+                    </span>
+                  )}
                   {message.fallbackUsed && <span className="text-[10px] text-[#667781] dark:text-[#AEBAC1]">alternativo ·</span>}
                   <span className="text-[10px] text-[#667781] dark:text-[#AEBAC1] tabular-nums">
                     {timestamp(message.createdAt)}

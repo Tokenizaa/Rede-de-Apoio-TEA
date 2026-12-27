@@ -85,6 +85,13 @@ import {
   type ActiveAtMentionMatch,
 } from '../utils/chatPagination';
 import {
+  buildChatWorkspaceOverlayMessages,
+  createClientRequestId,
+  formatPersistenceWarning,
+  mergeWithEphemeralMessages,
+  type ReturnedPersistedAgentMessage,
+} from '../utils/agentReplyOverlay';
+import {
   exportConversationToPdf,
   isImageAttachment,
   loadImageAsDataUrl,
@@ -996,6 +1003,7 @@ const UnifiedConversationThread: React.FC<UnifiedThreadProps> = ({
 }) => {
   const [olderMessages, setOlderMessages] = useState<ChatMessage[]>([]);
   const [liveTailMessages, setLiveTailMessages] = useState<ChatMessage[]>([]);
+  const [ephemeralMessages, setEphemeralMessages] = useState<ChatMessage[]>([]);
   const [hasMoreOlder, setHasMoreOlder] = useState(false);
   const [loadingOlder, setLoadingOlder] = useState(false);
   const [pendingNewMessages, setPendingNewMessages] = useState(0);
@@ -1054,8 +1062,8 @@ const UnifiedConversationThread: React.FC<UnifiedThreadProps> = ({
   const selectedMentionUidsRef = useRef<Set<string>>(new Set());
 
   const messages = useMemo(
-    () => mergeChronologicalMessages(olderMessages, liveTailMessages),
-    [olderMessages, liveTailMessages],
+    () => mergeWithEphemeralMessages(mergeChronologicalMessages(olderMessages, liveTailMessages), ephemeralMessages),
+    [olderMessages, liveTailMessages, ephemeralMessages],
   );
 
   useEffect(() => {
@@ -1089,6 +1097,7 @@ const UnifiedConversationThread: React.FC<UnifiedThreadProps> = ({
   useEffect(() => {
     setOlderMessages([]);
     setLiveTailMessages([]);
+    setEphemeralMessages([]);
     setHasMoreOlder(false);
     setPendingNewMessages(0);
     setMentionMatch(null);
@@ -1122,6 +1131,8 @@ const UnifiedConversationThread: React.FC<UnifiedThreadProps> = ({
         prevTailLastIdRef.current = newLast?.id ?? null;
 
         setLiveTailMessages(nextTail);
+        const tailIds = new Set(nextTail.map((item) => item.id));
+        setEphemeralMessages((prev) => (prev.length === 0 ? prev : prev.filter((item) => !tailIds.has(item.id))));
 
         if (!initialScrollDoneRef.current) {
           requestAnimationFrame(() => {
@@ -1371,6 +1382,8 @@ const UnifiedConversationThread: React.FC<UnifiedThreadProps> = ({
   };
 
   const invokeAgentsForMessage = async (promptText: string, overrideAgentId?: string) => {
+    const convIdAtStart = conversation.id;
+    const clientRequestId = createClientRequestId();
     const explicitMode = overrideAgentId ?? selectedAgentMode;
     const requestedAgentId = explicitMode || 'auto';
     setCallingAgent(true);
@@ -1383,11 +1396,15 @@ const UnifiedConversationThread: React.FC<UnifiedThreadProps> = ({
             requestedAgentId === 'auto' ? 'stella' : requestedAgentId,
           ]),
         );
-        await updateConversationAgents({
-          conversationId: conversation.id,
-          agentIds: nextAgents,
-          promoteToGroup: true,
-        });
+        try {
+          await updateConversationAgents({
+            conversationId: convIdAtStart,
+            agentIds: nextAgents,
+            promoteToGroup: true,
+          });
+        } catch (metaError) {
+          console.warn('[ChatWorkspace] Não foi possível atualizar agentes da conversa antes do envio:', metaError);
+        }
       }
 
       const historyPayload = messages.slice(-16).map((m) => ({
@@ -1401,7 +1418,8 @@ const UnifiedConversationThread: React.FC<UnifiedThreadProps> = ({
         method: 'POST',
         body: JSON.stringify({
           message: promptText,
-          conversationId: conversation.id,
+          conversationId: convIdAtStart,
+          clientRequestId,
           agentId: requestedAgentId,
           activeAgentIds,
           history: historyPayload,
@@ -1421,6 +1439,9 @@ const UnifiedConversationThread: React.FC<UnifiedThreadProps> = ({
         summonEvents?: Array<{ agentName: string; status: string; reason: string; timestamp: string }>;
         emergencyGuidance?: string;
         fallbackUsed?: boolean;
+        persisted?: boolean;
+        persistenceError?: string;
+        persistedAgentMessages?: ReturnedPersistedAgentMessage[];
         orchestrationTrace?: {
           runId: string;
           complexity: string;
@@ -1453,12 +1474,35 @@ const UnifiedConversationThread: React.FC<UnifiedThreadProps> = ({
               agentId: data.respondingAgent?.id || (requestedAgentId === 'auto' ? 'stella' : requestedAgentId),
               agentName: data.respondingAgent?.name || 'Stella',
               specialty: '',
-              content: String(data.answer || 'Não foi possível gerar uma resposta completa.'),
+              content: String(data.answer || '').trim(),
             },
-          ];
+          ].filter((t) => Boolean(t.content));
 
-      // O backend já persistiu a resposta do agente com identidade confiável.
-      // A interface apenas atualiza a memória e acompanha as mensagens em tempo real.
+      const overlayMessages = buildChatWorkspaceOverlayMessages({
+        clientRequestId,
+        requestedAgentId,
+        answer: data.answer,
+        respondingAgent: data.respondingAgent,
+        agentTurns: data.agentTurns,
+        persisted: data.persisted,
+        persistenceError: data.persistenceError,
+        persistedAgentMessages: data.persistedAgentMessages,
+      });
+
+      if (overlayMessages.length === 0) {
+        setNotice('O agente não retornou texto nesta tentativa. Tente enviar novamente.');
+        return;
+      }
+
+      if (mountedRef.current && activeConvIdRef.current === convIdAtStart) {
+        setEphemeralMessages((prev) => mergeWithEphemeralMessages(prev, overlayMessages));
+        requestAnimationFrame(() => {
+          const el = listRef.current;
+          if (el && isNearBottomRef.current) {
+            el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' });
+          }
+        });
+      }
 
       const newlyJoined = Array.from(
         new Set([
@@ -1468,11 +1512,15 @@ const UnifiedConversationThread: React.FC<UnifiedThreadProps> = ({
         ]),
       );
       if (newlyJoined.some((id) => !activeAgentIds.includes(id))) {
-        await updateConversationAgents({
-          conversationId: conversation.id,
-          agentIds: newlyJoined,
-          promoteToGroup: conversation.type === 'direct',
-        });
+        try {
+          await updateConversationAgents({
+            conversationId: convIdAtStart,
+            agentIds: newlyJoined,
+            promoteToGroup: conversation.type === 'direct',
+          });
+        } catch (metaError) {
+          console.warn('[ChatWorkspace] Não foi possível atualizar a lista de agentes após a resposta:', metaError);
+        }
       }
 
       if (data.updatedMemorySummary || data.summonEvents?.length || data.orchestrationTrace) {
@@ -1499,12 +1547,16 @@ const UnifiedConversationThread: React.FC<UnifiedThreadProps> = ({
             newLogEntries.push(`Divergências revisadas: ${trace.review.divergences.length}.`);
           }
         }
-        await saveConversationMemory({
-          conversationId: conversation.id,
-          memorySummary: data.updatedMemorySummary,
-          existingSummonLog: conversation.summonLog,
-          newSummonEntries: newLogEntries,
-        });
+        try {
+          await saveConversationMemory({
+            conversationId: convIdAtStart,
+            memorySummary: data.updatedMemorySummary,
+            existingSummonLog: conversation.summonLog,
+            newSummonEntries: newLogEntries,
+          });
+        } catch (memoryError) {
+          console.warn('[ChatWorkspace] Resposta exibida, mas falha ao atualizar memória da conversa:', memoryError);
+        }
       }
 
       if (data.updatedMemorySummary?.autoSummonMuted && selectedAgentMode === 'auto') {
@@ -1512,7 +1564,9 @@ const UnifiedConversationThread: React.FC<UnifiedThreadProps> = ({
       }
 
       const failedSummon = data.summonEvents?.find((ev) => ev.status === 'failed');
-      if (data.emergencyGuidance) {
+      if (data.persisted === false) {
+        setNotice(formatPersistenceWarning(data.persistenceError));
+      } else if (data.emergencyGuidance) {
         setNotice(data.emergencyGuidance);
       } else if (failedSummon) {
         setNotice(`${failedSummon.agentName} não conseguiu entrar agora; os demais participantes responderam normalmente.`);
@@ -2036,7 +2090,15 @@ const UnifiedConversationThread: React.FC<UnifiedThreadProps> = ({
                     );
                   })()}
 
-                  <div className="flex items-center justify-end gap-1 text-[10px] text-[#667781] dark:text-[#AEBAC1] tabular-nums pt-0.5">
+                  <div className="flex items-center justify-end gap-1.5 text-[10px] text-[#667781] dark:text-[#AEBAC1] tabular-nums pt-0.5">
+                    {m.ephemeral && (
+                      <span
+                        title={m.persistenceError || 'Resposta não salva no histórico permanente'}
+                        className="text-amber-700 dark:text-amber-300 font-medium"
+                      >
+                        Não salvo no histórico ·
+                      </span>
+                    )}
                     <span>{timeLabel(m.createdAt)}</span>
                     {mine && <CheckCircle2 size={11} aria-label="Mensagem enviada" />}
                   </div>

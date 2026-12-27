@@ -144,6 +144,8 @@ export interface ChatMessage {
   attachmentName?: string;
   reactions?: string[];
   createdAt?: unknown;
+  ephemeral?: boolean;
+  persistenceError?: string;
 }
 
 export interface EducationalContent {
@@ -275,6 +277,8 @@ export interface AIMessage {
   attachmentUrl?: string;
   attachmentName?: string;
   createdAt?: unknown;
+  ephemeral?: boolean;
+  persistenceError?: string;
 }
 
 export interface RagCitationItem {
