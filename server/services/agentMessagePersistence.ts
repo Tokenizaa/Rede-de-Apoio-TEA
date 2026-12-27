@@ -70,7 +70,7 @@ export async function persistAgentReply(input: AgentReplyPersistenceInput): Prom
         content: input.answer,
       }]
     : turns.length > 0
-      ? turns
+      ? turns.slice(0, 4)
       : [{
           agentId: input.respondingAgent?.id || 'stella',
           agentName: input.respondingAgent?.name || 'Stella',
