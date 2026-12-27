@@ -1456,7 +1456,7 @@ const UnifiedConversationThread: React.FC<UnifiedThreadProps> = ({
         new Set([
           ...activeAgentIds,
           ...turns.map((t) => (t.agentId === 'orientacao-geral' || t.agentId === 'helena' ? 'stella' : t.agentId)),
-          ...(shouldPublishSynthesis ? ['stella'] : []),
+          ...(turns.length > 1 ? ['stella'] : []),
         ]),
       );
       if (newlyJoined.some((id) => !activeAgentIds.includes(id))) {
