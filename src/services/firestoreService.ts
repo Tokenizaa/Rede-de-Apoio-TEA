@@ -1321,7 +1321,10 @@ export async function createUnifiedConversation(params: {
       uniqueMembersMap.set(user.uid, user.displayName || 'Participante');
     }
   }
-  const participantUids = Array.from(uniqueMembersMap.keys()).slice(0, 50);
+  if (uniqueMembersMap.size > 50) {
+    throw new Error('Uma conversa compartilhada aceita no máximo 50 pessoas, incluindo você.');
+  }
+  const participantUids = Array.from(uniqueMembersMap.keys());
   const agentIds = Array.from(new Set((params.agentIds ?? []).filter(Boolean))).slice(0, 12);
 
   try {
@@ -1425,7 +1428,21 @@ export async function addParticipantToConversation(params: {
 }): Promise<void> {
   try {
     const convRef = doc(db, 'conversations', params.conversationId);
-    await updateDoc(
+    const convSnap = await getDoc(convRef);
+    if (!convSnap.exists()) {
+      throw new Error('Esta conversa não está mais disponível.');
+    }
+    const currentUids = Array.isArray(convSnap.data()?.participantUids)
+      ? convSnap.data().participantUids as string[]
+      : [];
+    if (!currentUids.includes(params.targetUid) && currentUids.length >= 50) {
+      throw new Error('Esta conversa já atingiu o limite de 50 pessoas.');
+    }
+
+    const memberRef = doc(db, 'conversations', params.conversationId, 'members', params.targetUid);
+    const memberSnap = await getDoc(memberRef);
+    const batch = writeBatch(db);
+    batch.update(
       convRef,
       cleanUndefined({
         type: 'group',
@@ -1436,11 +1453,8 @@ export async function addParticipantToConversation(params: {
         lastMessageAt: serverTimestamp(),
       }),
     );
-
-    const memberRef = doc(db, 'conversations', params.conversationId, 'members', params.targetUid);
-    const memberSnap = await getDoc(memberRef);
     if (!memberSnap.exists()) {
-      await setDoc(memberRef, {
+      batch.set(memberRef, {
         uid: params.targetUid,
         displayName: params.targetName.slice(0, 80) || 'Participante',
         unreadCount: 0,
@@ -1448,6 +1462,7 @@ export async function addParticipantToConversation(params: {
         joinedAt: serverTimestamp(),
       });
     }
+    await batch.commit();
 
     if (params.invitedByUid && params.targetUid !== params.invitedByUid) {
       await setDoc(

@@ -312,6 +312,8 @@ test('ChatWorkspace reutiliza conversas unificadas por agente e RealtimeChat ret
   );
   assert.match(unifiedFn, /const convRef = doc\(collection\(db, 'conversations'\)\)/);
   assert.match(unifiedFn, /participantUids\.map\(\(uid\)/);
+  assert.match(unifiedFn, /uniqueMembersMap\.size > 50/);
+  assert.match(unifiedFn, /no máximo 50 pessoas/);
 
   const aiConvFn = firestoreService.slice(
     firestoreService.indexOf('export async function createAIConversation'),
@@ -320,6 +322,8 @@ test('ChatWorkspace reutiliza conversas unificadas por agente e RealtimeChat ret
   assert.match(aiConvFn, /const ref = doc\(collection\(db, 'ai_conversations'\)\)/);
 
   assert.match(workspace, /conversationId: conversation\.id,[\s\S]*?agentId: requestedAgentId/);
+  assert.match(firestoreService, /currentUids\.length >= 50/);
+  assert.match(firestoreService, /batch\.update\(/);
   assert.match(workspace, /<UnifiedConversationThread[\s\S]*?key=\{activeHuman\.id\}/);
   assert.match(workspace, /<WhatsAppAIThread[\s\S]*?key=\{active\.id\}/);
   assert.match(realtime, /<AIAssistantView[\s\S]*?key=\{activeConversation\.id\}/);
