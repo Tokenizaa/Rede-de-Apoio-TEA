@@ -767,24 +767,37 @@ export const CommunityFeed: React.FC<CommunityFeedProps> = ({
       )}
 
       {reportTarget && (
-        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
+        <div
+          className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4"
+          onClick={() => setReportTarget(null)}
+        >
           <form
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="report-modal-title"
+            onClick={(e) => e.stopPropagation()}
             onSubmit={handleReportSubmit}
             className="max-w-md w-full bg-white dark:bg-[#141D1A] border border-[#DDE5E1] dark:border-[#24332D] rounded-2xl p-6 space-y-4"
           >
-            <h3 className="text-lg font-semibold">Denunciar publicação</h3>
+            <h3 id="report-modal-title" className="text-lg font-semibold">Denunciar publicação</h3>
             <p className="text-xs text-[#4A5A54] dark:text-[#A3B5AE]">
               Descreva o motivo. Nossa equipe humana de moderação analisará com sigilo.
             </p>
-            <textarea
-              required
-              rows={3}
-              maxLength={500}
-              value={reportReason}
-              onChange={(e) => setReportReason(e.target.value)}
-              placeholder="Ex.: Exposição de dados de criança, ofensa ou recomendação médica perigosa..."
-              className="w-full p-3 rounded-xl bg-[#F6F8F7] dark:bg-[#0D1311] border border-[#DDE5E1] dark:border-[#24332D] text-sm"
-            />
+            <div>
+              <label htmlFor="report-reason" className="block text-xs font-medium mb-1">
+                Motivo da denúncia <span className="text-red-600">*</span>
+              </label>
+              <textarea
+                id="report-reason"
+                required
+                rows={3}
+                maxLength={500}
+                value={reportReason}
+                onChange={(e) => setReportReason(e.target.value)}
+                placeholder="Ex.: Exposição de dados de criança, ofensa ou recomendação médica perigosa..."
+                className="w-full p-3 rounded-xl bg-[#F6F8F7] dark:bg-[#0D1311] border border-[#DDE5E1] dark:border-[#24332D] text-sm"
+              />
+            </div>
             <div className="flex justify-end gap-2">
               <button
                 type="button"

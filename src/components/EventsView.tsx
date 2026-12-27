@@ -27,6 +27,7 @@ export const EventsView: React.FC<EventsViewProps> = ({ profile, events }) => {
   const [capacity, setCapacity] = useState(30);
   const [busyEventId, setBusyEventId] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
+  const [formError, setFormError] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
   useEffect(() => {
@@ -102,20 +103,21 @@ export const EventsView: React.FC<EventsViewProps> = ({ profile, events }) => {
     const cleanStartsAt = startsAt.trim();
     const safeCapacity = Math.min(10000, Math.max(1, Math.trunc(Number(capacity) || 20)));
 
+    setFormError(null);
     if (cleanTitle.length < 3 || cleanTitle.length > 140) {
-      setFeedback({ type: 'error', text: 'O título deve ter entre 3 e 140 caracteres.' });
+      setFormError('O título deve ter entre 3 e 140 caracteres.');
       return;
     }
     if (cleanDesc.length < 10 || cleanDesc.length > 1500) {
-      setFeedback({ type: 'error', text: 'A descrição deve ter entre 10 e 1500 caracteres.' });
+      setFormError('A descrição deve ter entre 10 e 1500 caracteres.');
       return;
     }
     if (cleanLocation.length < 3 || cleanLocation.length > 300) {
-      setFeedback({ type: 'error', text: 'Informe o endereço ou link com 3 a 300 caracteres.' });
+      setFormError('Informe o endereço ou link com 3 a 300 caracteres.');
       return;
     }
     if (cleanStartsAt.length < 10 || cleanStartsAt.length > 40) {
-      setFeedback({ type: 'error', text: 'Informe data e horário válidos (ex.: 2026-12-22 19:00).' });
+      setFormError('Informe data e horário válidos (ex.: 2026-12-22 19:00).');
       return;
     }
 
@@ -269,75 +271,129 @@ export const EventsView: React.FC<EventsViewProps> = ({ profile, events }) => {
       </div>
 
       {showCreate && (
-        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
+        <div
+          className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4"
+          onClick={() => {
+            setShowCreate(false);
+            setFormError(null);
+          }}
+        >
           <form
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="event-modal-title"
+            onClick={(e) => e.stopPropagation()}
             onSubmit={handleCreate}
-            className="max-w-lg w-full bg-white dark:bg-[#141D1A] border border-[#DDE5E1] dark:border-[#24332D] rounded-2xl p-6 space-y-3"
+            className="max-w-lg w-full bg-white dark:bg-[#141D1A] border border-[#DDE5E1] dark:border-[#24332D] rounded-2xl p-6 space-y-3.5 max-h-[90vh] overflow-y-auto"
           >
-            <h3 className="text-lg font-semibold">Cadastrar novo encontro</h3>
-            <input
-              type="text"
-              required
-              minLength={3}
-              maxLength={140}
-              value={title}
-              onChange={(e) => setTitle(e.target.value)}
-              placeholder="Título do encontro"
-              className="w-full min-h-[42px] px-3.5 py-2 rounded-xl bg-[#F6F8F7] dark:bg-[#0D1311] border border-[#DDE5E1] dark:border-[#24332D] text-sm"
-            />
-            <div className="grid grid-cols-2 gap-3">
-              <select
-                value={mode}
-                onChange={(e) => setMode(e.target.value as 'online' | 'presencial')}
-                className="min-h-[42px] px-3 py-2 rounded-xl bg-[#F6F8F7] dark:bg-[#0D1311] border border-[#DDE5E1] dark:border-[#24332D] text-xs"
-              >
-                <option value="online">Online</option>
-                <option value="presencial">Presencial</option>
-              </select>
+            <h3 id="event-modal-title" className="text-lg font-semibold">Cadastrar novo encontro</h3>
+            {formError && (
+              <p role="alert" className="p-2.5 rounded-xl bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900 text-xs text-red-700 dark:text-red-300">
+                {formError}
+              </p>
+            )}
+            <div>
+              <label htmlFor="event-title" className="block text-xs font-medium mb-1">
+                Título do encontro <span className="text-red-600">*</span>
+              </label>
               <input
-                type="number"
-                min={1}
-                max={10000}
-                value={capacity}
-                onChange={(e) => setCapacity(Number(e.target.value))}
-                placeholder="Vagas"
-                className="min-h-[42px] px-3.5 py-2 rounded-xl bg-[#F6F8F7] dark:bg-[#0D1311] border border-[#DDE5E1] dark:border-[#24332D] text-sm"
+                id="event-title"
+                type="text"
+                required
+                minLength={3}
+                maxLength={140}
+                value={title}
+                onChange={(e) => setTitle(e.target.value)}
+                placeholder="Ex.: Roda de conversa sobre PEI escolar"
+                className="w-full min-h-[42px] px-3.5 py-2 rounded-xl bg-[#F6F8F7] dark:bg-[#0D1311] border border-[#DDE5E1] dark:border-[#24332D] text-sm"
               />
             </div>
-            <input
-              type="text"
-              required
-              minLength={10}
-              maxLength={40}
-              value={startsAt}
-              onChange={(e) => setStartsAt(e.target.value)}
-              placeholder="Data e horário (ex.: 2026-12-22 19:00)"
-              className="w-full min-h-[42px] px-3.5 py-2 rounded-xl bg-[#F6F8F7] dark:bg-[#0D1311] border border-[#DDE5E1] dark:border-[#24332D] text-sm"
-            />
-            <input
-              type="text"
-              required
-              minLength={3}
-              maxLength={300}
-              value={locationOrLink}
-              onChange={(e) => setLocationOrLink(e.target.value)}
-              placeholder="Endereço ou instruções de acesso"
-              className="w-full min-h-[42px] px-3.5 py-2 rounded-xl bg-[#F6F8F7] dark:bg-[#0D1311] border border-[#DDE5E1] dark:border-[#24332D] text-sm"
-            />
-            <textarea
-              required
-              rows={3}
-              minLength={10}
-              maxLength={1500}
-              value={description}
-              onChange={(e) => setDescription(e.target.value)}
-              placeholder="Descrição do encontro"
-              className="w-full p-3 rounded-xl bg-[#F6F8F7] dark:bg-[#0D1311] border border-[#DDE5E1] dark:border-[#24332D] text-sm"
-            />
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label htmlFor="event-mode" className="block text-xs font-medium mb-1">
+                  Modalidade
+                </label>
+                <select
+                  id="event-mode"
+                  value={mode}
+                  onChange={(e) => setMode(e.target.value as 'online' | 'presencial')}
+                  className="w-full min-h-[42px] px-3 py-2 rounded-xl bg-[#F6F8F7] dark:bg-[#0D1311] border border-[#DDE5E1] dark:border-[#24332D] text-xs"
+                >
+                  <option value="online">Online</option>
+                  <option value="presencial">Presencial</option>
+                </select>
+              </div>
+              <div>
+                <label htmlFor="event-capacity" className="block text-xs font-medium mb-1">
+                  Vagas
+                </label>
+                <input
+                  id="event-capacity"
+                  type="number"
+                  min={1}
+                  max={10000}
+                  value={capacity}
+                  onChange={(e) => setCapacity(Number(e.target.value))}
+                  placeholder="30"
+                  className="w-full min-h-[42px] px-3.5 py-2 rounded-xl bg-[#F6F8F7] dark:bg-[#0D1311] border border-[#DDE5E1] dark:border-[#24332D] text-sm"
+                />
+              </div>
+            </div>
+            <div>
+              <label htmlFor="event-starts-at" className="block text-xs font-medium mb-1">
+                Data e horário <span className="text-red-600">*</span>
+              </label>
+              <input
+                id="event-starts-at"
+                type="text"
+                required
+                minLength={10}
+                maxLength={40}
+                value={startsAt}
+                onChange={(e) => setStartsAt(e.target.value)}
+                placeholder="Ex.: 2026-12-22 19:00"
+                className="w-full min-h-[42px] px-3.5 py-2 rounded-xl bg-[#F6F8F7] dark:bg-[#0D1311] border border-[#DDE5E1] dark:border-[#24332D] text-sm"
+              />
+            </div>
+            <div>
+              <label htmlFor="event-location" className="block text-xs font-medium mb-1">
+                Endereço ou instruções de acesso <span className="text-red-600">*</span>
+              </label>
+              <input
+                id="event-location"
+                type="text"
+                required
+                minLength={3}
+                maxLength={300}
+                value={locationOrLink}
+                onChange={(e) => setLocationOrLink(e.target.value)}
+                placeholder="Link da sala ou endereço completo"
+                className="w-full min-h-[42px] px-3.5 py-2 rounded-xl bg-[#F6F8F7] dark:bg-[#0D1311] border border-[#DDE5E1] dark:border-[#24332D] text-sm"
+              />
+            </div>
+            <div>
+              <label htmlFor="event-description" className="block text-xs font-medium mb-1">
+                Descrição do encontro <span className="text-red-600">*</span>
+              </label>
+              <textarea
+                id="event-description"
+                required
+                rows={3}
+                minLength={10}
+                maxLength={1500}
+                value={description}
+                onChange={(e) => setDescription(e.target.value)}
+                placeholder="Conte o objetivo e o que será abordado"
+                className="w-full p-3 rounded-xl bg-[#F6F8F7] dark:bg-[#0D1311] border border-[#DDE5E1] dark:border-[#24332D] text-sm"
+              />
+            </div>
             <div className="flex justify-end gap-2 pt-2">
               <button
                 type="button"
-                onClick={() => setShowCreate(false)}
+                onClick={() => {
+                  setShowCreate(false);
+                  setFormError(null);
+                }}
                 className="min-h-[40px] px-4 py-2 rounded-xl border border-[#DDE5E1] dark:border-[#24332D] text-sm"
               >
                 Cancelar

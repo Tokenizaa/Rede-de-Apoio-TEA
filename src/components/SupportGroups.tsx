@@ -547,26 +547,38 @@ export const SupportGroups: React.FC<SupportGroupsProps> = ({
                   className="bg-white dark:bg-[#141D1A] border border-[#DDE5E1] dark:border-[#24332D] rounded-2xl p-5 space-y-3"
                 >
                   <h4 className="text-sm font-semibold">Nova publicação neste grupo</h4>
-                  <input
-                    type="text"
-                    required
-                    minLength={3}
-                    maxLength={160}
-                    value={postTitle}
-                    onChange={(e) => setPostTitle(e.target.value)}
-                    placeholder="Assunto da conversa"
-                    className="w-full min-h-[42px] px-3.5 py-2 rounded-xl bg-[#F6F8F7] dark:bg-[#0D1311] border border-[#DDE5E1] dark:border-[#24332D] text-sm"
-                  />
-                  <textarea
-                    rows={3}
-                    required
-                    minLength={5}
-                    maxLength={4000}
-                    value={postBody}
-                    onChange={(e) => setPostBody(e.target.value)}
-                    placeholder="Compartilhe com os membros do grupo..."
-                    className="w-full p-3.5 rounded-xl bg-[#F6F8F7] dark:bg-[#0D1311] border border-[#DDE5E1] dark:border-[#24332D] text-sm"
-                  />
+                  <div>
+                    <label htmlFor="group-post-title" className="block text-xs font-medium mb-1">
+                      Assunto da conversa <span className="text-red-600">*</span>
+                    </label>
+                    <input
+                      id="group-post-title"
+                      type="text"
+                      required
+                      minLength={3}
+                      maxLength={160}
+                      value={postTitle}
+                      onChange={(e) => setPostTitle(e.target.value)}
+                      placeholder="Ex.: Dúvidas sobre adaptação escolar"
+                      className="w-full min-h-[42px] px-3.5 py-2 rounded-xl bg-[#F6F8F7] dark:bg-[#0D1311] border border-[#DDE5E1] dark:border-[#24332D] text-sm"
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="group-post-body" className="block text-xs font-medium mb-1">
+                      Mensagem <span className="text-red-600">*</span>
+                    </label>
+                    <textarea
+                      id="group-post-body"
+                      rows={3}
+                      required
+                      minLength={5}
+                      maxLength={4000}
+                      value={postBody}
+                      onChange={(e) => setPostBody(e.target.value)}
+                      placeholder="Compartilhe com os membros do grupo..."
+                      className="w-full p-3.5 rounded-xl bg-[#F6F8F7] dark:bg-[#0D1311] border border-[#DDE5E1] dark:border-[#24332D] text-sm"
+                    />
+                  </div>
                   <div className="flex justify-end">
                     <button
                       type="submit"
@@ -672,62 +684,99 @@ export const SupportGroups: React.FC<SupportGroupsProps> = ({
       )}
 
       {showCreateModal && (
-        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
+        <div
+          className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4"
+          onClick={() => setShowCreateModal(false)}
+        >
           <form
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="create-group-title"
+            onClick={(e) => e.stopPropagation()}
             onSubmit={handleCreateGroup}
-            className="max-w-lg w-full bg-white dark:bg-[#141D1A] border border-[#DDE5E1] dark:border-[#24332D] rounded-2xl p-6 space-y-4"
+            className="max-w-lg w-full bg-white dark:bg-[#141D1A] border border-[#DDE5E1] dark:border-[#24332D] rounded-2xl p-6 space-y-4 max-h-[90vh] overflow-y-auto"
           >
-            <h3 className="text-lg font-semibold">Criar novo grupo de apoio</h3>
-            <input
-              type="text"
-              required
-              minLength={3}
-              maxLength={100}
-              value={newName}
-              onChange={(e) => setNewName(e.target.value)}
-              placeholder="Nome do grupo"
-              className="w-full min-h-[44px] px-3.5 py-2 rounded-xl bg-[#F6F8F7] dark:bg-[#0D1311] border border-[#DDE5E1] dark:border-[#24332D] text-sm"
-            />
-            <div className="grid grid-cols-2 gap-3">
-              <select
-                value={newCategory}
-                onChange={(e) => setNewCategory(e.target.value)}
-                className="min-h-[44px] px-3 py-2 rounded-xl bg-[#F6F8F7] dark:bg-[#0D1311] border border-[#DDE5E1] dark:border-[#24332D] text-xs"
-              >
-                {COMMUNITY_CATEGORIES.map((c) => (
-                  <option key={c} value={c}>
-                    {c}
-                  </option>
-                ))}
-              </select>
-              <select
-                value={newVisibility}
-                onChange={(e) => setNewVisibility(e.target.value as 'public' | 'private' | 'closed')}
-                className="min-h-[44px] px-3 py-2 rounded-xl bg-[#F6F8F7] dark:bg-[#0D1311] border border-[#DDE5E1] dark:border-[#24332D] text-xs"
-              >
-                <option value="public">Público (entrada livre)</option>
-                <option value="private">Privado (com aprovação)</option>
-                <option value="closed">Fechado (moderado)</option>
-              </select>
+            <h3 id="create-group-title" className="text-lg font-semibold">Criar novo grupo de apoio</h3>
+            <div>
+              <label htmlFor="group-name" className="block text-xs font-medium mb-1">
+                Nome do grupo <span className="text-red-600">*</span>
+              </label>
+              <input
+                id="group-name"
+                type="text"
+                required
+                minLength={3}
+                maxLength={100}
+                value={newName}
+                onChange={(e) => setNewName(e.target.value)}
+                placeholder="Ex.: Famílias na Primeira Infância"
+                className="w-full min-h-[44px] px-3.5 py-2 rounded-xl bg-[#F6F8F7] dark:bg-[#0D1311] border border-[#DDE5E1] dark:border-[#24332D] text-sm"
+              />
             </div>
-            <textarea
-              required
-              rows={3}
-              minLength={5}
-              maxLength={600}
-              value={newDesc}
-              onChange={(e) => setNewDesc(e.target.value)}
-              placeholder="Propósito do grupo e quem se beneficia dele"
-              className="w-full p-3 rounded-xl bg-[#F6F8F7] dark:bg-[#0D1311] border border-[#DDE5E1] dark:border-[#24332D] text-sm"
-            />
-            <textarea
-              rows={2}
-              maxLength={1000}
-              value={newRules}
-              onChange={(e) => setNewRules(e.target.value)}
-              placeholder="Regras de acolhimento e segurança (opcional)"
-              className="w-full p-3 rounded-xl bg-[#F6F8F7] dark:bg-[#0D1311] border border-[#DDE5E1] dark:border-[#24332D] text-sm"
-            />
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label htmlFor="group-category" className="block text-xs font-medium mb-1">
+                  Tema principal
+                </label>
+                <select
+                  id="group-category"
+                  value={newCategory}
+                  onChange={(e) => setNewCategory(e.target.value)}
+                  className="w-full min-h-[44px] px-3 py-2 rounded-xl bg-[#F6F8F7] dark:bg-[#0D1311] border border-[#DDE5E1] dark:border-[#24332D] text-xs"
+                >
+                  {COMMUNITY_CATEGORIES.map((c) => (
+                    <option key={c} value={c}>
+                      {c}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label htmlFor="group-visibility" className="block text-xs font-medium mb-1">
+                  Acesso
+                </label>
+                <select
+                  id="group-visibility"
+                  value={newVisibility}
+                  onChange={(e) => setNewVisibility(e.target.value as 'public' | 'private' | 'closed')}
+                  className="w-full min-h-[44px] px-3 py-2 rounded-xl bg-[#F6F8F7] dark:bg-[#0D1311] border border-[#DDE5E1] dark:border-[#24332D] text-xs"
+                >
+                  <option value="public">Público (entrada livre)</option>
+                  <option value="private">Privado (com aprovação)</option>
+                  <option value="closed">Fechado (moderado)</option>
+                </select>
+              </div>
+            </div>
+            <div>
+              <label htmlFor="group-desc" className="block text-xs font-medium mb-1">
+                Propósito do grupo <span className="text-red-600">*</span>
+              </label>
+              <textarea
+                id="group-desc"
+                required
+                rows={3}
+                minLength={5}
+                maxLength={600}
+                value={newDesc}
+                onChange={(e) => setNewDesc(e.target.value)}
+                placeholder="Descreva quem se beneficia deste grupo"
+                className="w-full p-3 rounded-xl bg-[#F6F8F7] dark:bg-[#0D1311] border border-[#DDE5E1] dark:border-[#24332D] text-sm"
+              />
+            </div>
+            <div>
+              <label htmlFor="group-rules" className="block text-xs font-medium mb-1">
+                Regras de acolhimento e segurança (opcional)
+              </label>
+              <textarea
+                id="group-rules"
+                rows={2}
+                maxLength={1000}
+                value={newRules}
+                onChange={(e) => setNewRules(e.target.value)}
+                placeholder="Ex.: Respeito mútuo e sem exposição de dados infantis"
+                className="w-full p-3 rounded-xl bg-[#F6F8F7] dark:bg-[#0D1311] border border-[#DDE5E1] dark:border-[#24332D] text-sm"
+              />
+            </div>
             <div className="flex justify-end gap-2">
               <button
                 type="button"

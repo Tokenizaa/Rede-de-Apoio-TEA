@@ -867,8 +867,9 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
             </h3>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               <div>
-                <label className="block text-xs font-medium mb-1">Modelo principal</label>
+                <label htmlFor="ai-primary-model" className="block text-xs font-medium mb-1">Modelo principal</label>
                 <input
+                  id="ai-primary-model"
                   type="text"
                   value={primaryModel}
                   onChange={(e) => setPrimaryModel(e.target.value)}
@@ -876,8 +877,9 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
                 />
               </div>
               <div>
-                <label className="block text-xs font-medium mb-1">Modelo fallback primário</label>
+                <label htmlFor="ai-fallback-model" className="block text-xs font-medium mb-1">Modelo fallback primário</label>
                 <input
+                  id="ai-fallback-model"
                   type="text"
                   value={fallbackModel}
                   onChange={(e) => setFallbackModel(e.target.value)}
@@ -885,8 +887,9 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
                 />
               </div>
               <div>
-                <label className="block text-xs font-medium mb-1">Modelo especializado opcional</label>
+                <label htmlFor="ai-specialized-model" className="block text-xs font-medium mb-1">Modelo especializado opcional</label>
                 <input
+                  id="ai-specialized-model"
                   type="text"
                   value={specializedModel}
                   onChange={(e) => setSpecializedModel(e.target.value)}
@@ -894,8 +897,9 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
                 />
               </div>
               <div>
-                <label className="block text-xs font-medium mb-1">Timeout (ms)</label>
+                <label htmlFor="ai-timeout-ms" className="block text-xs font-medium mb-1">Timeout (ms)</label>
                 <input
+                  id="ai-timeout-ms"
                   type="number"
                   min={2000}
                   max={120000}
@@ -1158,43 +1162,67 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
               Gerar rascunho diário com agente especialista
             </h3>
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-              <select
-                value={genAgentId}
-                onChange={(e) => setGenAgentId(e.target.value)}
-                className="min-h-[40px] px-3 py-1.5 rounded-xl bg-[#F6F8F7] dark:bg-[#0D1311] border border-[#DDE5E1] dark:border-[#24332D] text-xs font-medium"
-              >
-                {SPECIALIST_AGENT_CATALOG.map((ag) => (
-                  <option key={ag.id} value={ag.id}>
-                    {ag.name} — {ag.specialty}
-                  </option>
-                ))}
-              </select>
-              <select
-                value={genType}
-                onChange={(e) => setGenType(e.target.value as EducationalContent['contentType'])}
-                className="min-h-[40px] px-3 py-1.5 rounded-xl bg-[#F6F8F7] dark:bg-[#0D1311] border border-[#DDE5E1] dark:border-[#24332D] text-xs font-medium"
-              >
-                <option value="guide">Guia prático</option>
-                <option value="article">Artigo</option>
-                <option value="material">Material educativo</option>
-                <option value="faq">Perguntas frequentes</option>
-                <option value="document">Documento</option>
-              </select>
+              <div>
+                <label htmlFor="gen-agent-id" className="block text-[11px] font-medium mb-1">
+                  Agente especialista
+                </label>
+                <select
+                  id="gen-agent-id"
+                  value={genAgentId}
+                  onChange={(e) => setGenAgentId(e.target.value)}
+                  className="w-full min-h-[40px] px-3 py-1.5 rounded-xl bg-[#F6F8F7] dark:bg-[#0D1311] border border-[#DDE5E1] dark:border-[#24332D] text-xs font-medium"
+                >
+                  {SPECIALIST_AGENT_CATALOG.map((ag) => (
+                    <option key={ag.id} value={ag.id}>
+                      {ag.name} — {ag.specialty}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label htmlFor="gen-content-type" className="block text-[11px] font-medium mb-1">
+                  Formato
+                </label>
+                <select
+                  id="gen-content-type"
+                  value={genType}
+                  onChange={(e) => setGenType(e.target.value as EducationalContent['contentType'])}
+                  className="w-full min-h-[40px] px-3 py-1.5 rounded-xl bg-[#F6F8F7] dark:bg-[#0D1311] border border-[#DDE5E1] dark:border-[#24332D] text-xs font-medium"
+                >
+                  <option value="guide">Guia prático</option>
+                  <option value="article">Artigo</option>
+                  <option value="material">Material educativo</option>
+                  <option value="faq">Perguntas frequentes</option>
+                  <option value="document">Documento</option>
+                </select>
+              </div>
+              <div>
+                <label htmlFor="gen-topic" className="block text-[11px] font-medium mb-1">
+                  Tema do conteúdo
+                </label>
+                <input
+                  id="gen-topic"
+                  type="text"
+                  value={genTopic}
+                  onChange={(e) => setGenTopic(e.target.value)}
+                  placeholder="Ex.: Adaptação sensorial no refeitório"
+                  className="w-full min-h-[40px] px-3 py-1.5 rounded-xl bg-[#F6F8F7] dark:bg-[#0D1311] border border-[#DDE5E1] dark:border-[#24332D] text-xs"
+                />
+              </div>
+            </div>
+            <div>
+              <label htmlFor="gen-notes" className="block text-[11px] font-medium mb-1">
+                Diretrizes ou enfoque específico (opcional)
+              </label>
               <input
+                id="gen-notes"
                 type="text"
-                value={genTopic}
-                onChange={(e) => setGenTopic(e.target.value)}
-                placeholder="Tema do conteúdo (ex.: Adaptação sensorial no refeitório)"
-                className="min-h-[40px] px-3 py-1.5 rounded-xl bg-[#F6F8F7] dark:bg-[#0D1311] border border-[#DDE5E1] dark:border-[#24332D] text-xs"
+                value={genNotes}
+                onChange={(e) => setGenNotes(e.target.value)}
+                placeholder="Ex.: Priorizar orientações práticas para escola pública"
+                className="w-full min-h-[40px] px-3 py-1.5 rounded-xl bg-[#F6F8F7] dark:bg-[#0D1311] border border-[#DDE5E1] dark:border-[#24332D] text-xs"
               />
             </div>
-            <input
-              type="text"
-              value={genNotes}
-              onChange={(e) => setGenNotes(e.target.value)}
-              placeholder="Diretrizes ou enfoque específico para o rascunho (opcional)"
-              className="w-full min-h-[40px] px-3 py-1.5 rounded-xl bg-[#F6F8F7] dark:bg-[#0D1311] border border-[#DDE5E1] dark:border-[#24332D] text-xs"
-            />
             <button
               type="submit"
               disabled={generatingDraft}
@@ -1366,62 +1394,104 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
           >
             <h3 className="text-base font-semibold">Publicar conteúdo manual verificado na Biblioteca + Índice RAG</h3>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label htmlFor="lib-title" className="block text-xs font-medium mb-1">
+                  Título do material <span className="text-red-600">*</span>
+                </label>
+                <input
+                  id="lib-title"
+                  type="text"
+                  required
+                  value={libTitle}
+                  onChange={(e) => setLibTitle(e.target.value)}
+                  placeholder="Ex.: Guia prático sobre CIPTEA"
+                  className="w-full min-h-[42px] px-3.5 py-2 rounded-xl bg-[#F6F8F7] dark:bg-[#0D1311] border border-[#DDE5E1] dark:border-[#24332D] text-sm"
+                />
+              </div>
+              <div>
+                <label htmlFor="lib-category" className="block text-xs font-medium mb-1">
+                  Categoria <span className="text-red-600">*</span>
+                </label>
+                <input
+                  id="lib-category"
+                  type="text"
+                  required
+                  value={libCategory}
+                  onChange={(e) => setLibCategory(e.target.value)}
+                  placeholder="Ex.: Direitos e Inclusão"
+                  className="w-full min-h-[42px] px-3.5 py-2 rounded-xl bg-[#F6F8F7] dark:bg-[#0D1311] border border-[#DDE5E1] dark:border-[#24332D] text-sm"
+                />
+              </div>
+              <div>
+                <label htmlFor="lib-author" className="block text-xs font-medium mb-1">
+                  Autoria <span className="text-red-600">*</span>
+                </label>
+                <input
+                  id="lib-author"
+                  type="text"
+                  required
+                  value={libAuthor}
+                  onChange={(e) => setLibAuthor(e.target.value)}
+                  placeholder="Nome da equipe ou autor(a)"
+                  className="w-full min-h-[42px] px-3.5 py-2 rounded-xl bg-[#F6F8F7] dark:bg-[#0D1311] border border-[#DDE5E1] dark:border-[#24332D] text-sm"
+                />
+              </div>
+              <div>
+                <label htmlFor="lib-source" className="block text-xs font-medium mb-1">
+                  Fonte oficial <span className="text-red-600">*</span>
+                </label>
+                <input
+                  id="lib-source"
+                  type="text"
+                  required
+                  value={libSource}
+                  onChange={(e) => setLibSource(e.target.value)}
+                  placeholder="Ex.: Lei 13.977/2020 · Planalto"
+                  className="w-full min-h-[42px] px-3.5 py-2 rounded-xl bg-[#F6F8F7] dark:bg-[#0D1311] border border-[#DDE5E1] dark:border-[#24332D] text-sm"
+                />
+              </div>
+            </div>
+            <div>
+              <label htmlFor="lib-reviewer" className="block text-xs font-medium mb-1">
+                Revisão técnica (nome e registro profissional, opcional)
+              </label>
               <input
+                id="lib-reviewer"
                 type="text"
-                required
-                value={libTitle}
-                onChange={(e) => setLibTitle(e.target.value)}
-                placeholder="Título do material"
-                className="min-h-[42px] px-3.5 py-2 rounded-xl bg-[#F6F8F7] dark:bg-[#0D1311] border border-[#DDE5E1] dark:border-[#24332D] text-sm"
-              />
-              <input
-                type="text"
-                required
-                value={libCategory}
-                onChange={(e) => setLibCategory(e.target.value)}
-                placeholder="Categoria"
-                className="min-h-[42px] px-3.5 py-2 rounded-xl bg-[#F6F8F7] dark:bg-[#0D1311] border border-[#DDE5E1] dark:border-[#24332D] text-sm"
-              />
-              <input
-                type="text"
-                required
-                value={libAuthor}
-                onChange={(e) => setLibAuthor(e.target.value)}
-                placeholder="Autoria"
-                className="min-h-[42px] px-3.5 py-2 rounded-xl bg-[#F6F8F7] dark:bg-[#0D1311] border border-[#DDE5E1] dark:border-[#24332D] text-sm"
-              />
-              <input
-                type="text"
-                required
-                value={libSource}
-                onChange={(e) => setLibSource(e.target.value)}
-                placeholder="Fonte oficial (obrigatório)"
-                className="min-h-[42px] px-3.5 py-2 rounded-xl bg-[#F6F8F7] dark:bg-[#0D1311] border border-[#DDE5E1] dark:border-[#24332D] text-sm"
+                value={libReviewer}
+                onChange={(e) => setLibReviewer(e.target.value)}
+                placeholder="Ex.: Dra. Maria Silva · CRP 00/0000"
+                className="w-full min-h-[42px] px-3.5 py-2 rounded-xl bg-[#F6F8F7] dark:bg-[#0D1311] border border-[#DDE5E1] dark:border-[#24332D] text-sm"
               />
             </div>
-            <input
-              type="text"
-              value={libReviewer}
-              onChange={(e) => setLibReviewer(e.target.value)}
-              placeholder="Revisão técnica (nome e registro profissional, opcional)"
-              className="w-full min-h-[42px] px-3.5 py-2 rounded-xl bg-[#F6F8F7] dark:bg-[#0D1311] border border-[#DDE5E1] dark:border-[#24332D] text-sm"
-            />
-            <input
-              type="text"
-              required
-              value={libSummary}
-              onChange={(e) => setLibSummary(e.target.value)}
-              placeholder="Resumo curto"
-              className="w-full min-h-[42px] px-3.5 py-2 rounded-xl bg-[#F6F8F7] dark:bg-[#0D1311] border border-[#DDE5E1] dark:border-[#24332D] text-sm"
-            />
-            <textarea
-              rows={4}
-              required
-              value={libBody}
-              onChange={(e) => setLibBody(e.target.value)}
-              placeholder="Texto completo com referências verificáveis..."
-              className="w-full p-3 rounded-xl bg-[#F6F8F7] dark:bg-[#0D1311] border border-[#DDE5E1] dark:border-[#24332D] text-sm"
-            />
+            <div>
+              <label htmlFor="lib-summary" className="block text-xs font-medium mb-1">
+                Resumo curto <span className="text-red-600">*</span>
+              </label>
+              <input
+                id="lib-summary"
+                type="text"
+                required
+                value={libSummary}
+                onChange={(e) => setLibSummary(e.target.value)}
+                placeholder="Síntese objetiva do material"
+                className="w-full min-h-[42px] px-3.5 py-2 rounded-xl bg-[#F6F8F7] dark:bg-[#0D1311] border border-[#DDE5E1] dark:border-[#24332D] text-sm"
+              />
+            </div>
+            <div>
+              <label htmlFor="lib-body" className="block text-xs font-medium mb-1">
+                Texto completo com referências verificáveis <span className="text-red-600">*</span>
+              </label>
+              <textarea
+                id="lib-body"
+                rows={4}
+                required
+                value={libBody}
+                onChange={(e) => setLibBody(e.target.value)}
+                placeholder="Texto completo com referências verificáveis..."
+                className="w-full p-3 rounded-xl bg-[#F6F8F7] dark:bg-[#0D1311] border border-[#DDE5E1] dark:border-[#24332D] text-sm"
+              />
+            </div>
             <div className="flex flex-wrap items-center gap-2">
               <button
                 type="submit"

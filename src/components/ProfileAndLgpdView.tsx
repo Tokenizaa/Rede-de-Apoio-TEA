@@ -286,10 +286,14 @@ export const ProfileAndLgpdView: React.FC<ProfileAndLgpdViewProps> = ({
           </div>
 
           <div>
-            <label className="block text-xs font-medium mb-1">Nome de exibição</label>
+            <label htmlFor="profile-display-name" className="block text-xs font-medium mb-1">
+              Nome de exibição <span className="text-red-600">*</span>
+            </label>
             <input
+              id="profile-display-name"
               type="text"
               required
+              autoComplete="name"
               minLength={2}
               maxLength={80}
               value={displayName}
@@ -299,8 +303,11 @@ export const ProfileAndLgpdView: React.FC<ProfileAndLgpdViewProps> = ({
           </div>
 
           <div>
-            <label className="block text-xs font-medium mb-1">Apresentação breve (opcional)</label>
+            <label htmlFor="profile-bio" className="block text-xs font-medium mb-1">
+              Apresentação breve (opcional)
+            </label>
             <textarea
+              id="profile-bio"
               rows={3}
               maxLength={400}
               value={bio}
@@ -312,9 +319,13 @@ export const ProfileAndLgpdView: React.FC<ProfileAndLgpdViewProps> = ({
 
           <div className="grid grid-cols-3 gap-3">
             <div className="col-span-2">
-              <label className="block text-xs font-medium mb-1">Cidade (opcional)</label>
+              <label htmlFor="profile-city" className="block text-xs font-medium mb-1">
+                Cidade (opcional)
+              </label>
               <input
+                id="profile-city"
                 type="text"
+                autoComplete="address-level2"
                 maxLength={80}
                 value={city}
                 onChange={(e) => setCity(e.target.value)}
@@ -322,9 +333,13 @@ export const ProfileAndLgpdView: React.FC<ProfileAndLgpdViewProps> = ({
               />
             </div>
             <div>
-              <label className="block text-xs font-medium mb-1">UF (opcional)</label>
+              <label htmlFor="profile-state" className="block text-xs font-medium mb-1">
+                UF (opcional)
+              </label>
               <input
+                id="profile-state"
                 type="text"
+                autoComplete="address-level1"
                 maxLength={2}
                 value={stateUf}
                 onChange={(e) => setStateUf(e.target.value)}
@@ -537,51 +552,82 @@ export const ProfileAndLgpdView: React.FC<ProfileAndLgpdViewProps> = ({
               </div>
             ))}
 
-            <form onSubmit={handleAddChild} className="space-y-2.5 pt-2 border-t border-[#DDE5E1] dark:border-[#24332D]">
+            <form onSubmit={handleAddChild} className="space-y-3 pt-2 border-t border-[#DDE5E1] dark:border-[#24332D]">
               <div className="grid grid-cols-3 gap-2">
-                <input
-                  type="text"
-                  maxLength={60}
-                  value={childNickname}
-                  onChange={(e) => setChildNickname(e.target.value)}
-                  placeholder="Apelido ou inicial"
-                  className="col-span-2 min-h-[40px] px-3 py-1.5 rounded-xl bg-[#F6F8F7] dark:bg-[#0D1311] border border-[#DDE5E1] dark:border-[#24332D] text-xs"
-                />
-                <select
-                  value={childAgeRange}
-                  onChange={(e) => setChildAgeRange(e.target.value as ChildPrivateProfile['ageRange'])}
-                  className="min-h-[40px] px-2 py-1.5 rounded-xl bg-[#F6F8F7] dark:bg-[#0D1311] border border-[#DDE5E1] dark:border-[#24332D] text-xs"
-                >
-                  <option value="0-5">0-5 anos</option>
-                  <option value="6-12">6-12 anos</option>
-                  <option value="13-17">13-17 anos</option>
-                  <option value="18+">18+ anos</option>
-                </select>
+                <div className="col-span-2">
+                  <label htmlFor="child-nickname" className="block text-[11px] font-medium mb-1">
+                    Apelido ou inicial <span className="text-red-600">*</span>
+                  </label>
+                  <input
+                    id="child-nickname"
+                    type="text"
+                    required
+                    maxLength={60}
+                    value={childNickname}
+                    onChange={(e) => setChildNickname(e.target.value)}
+                    placeholder="Ex.: L. ou Bia"
+                    className="w-full min-h-[40px] px-3 py-1.5 rounded-xl bg-[#F6F8F7] dark:bg-[#0D1311] border border-[#DDE5E1] dark:border-[#24332D] text-xs"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="child-age-range" className="block text-[11px] font-medium mb-1">
+                    Faixa etária
+                  </label>
+                  <select
+                    id="child-age-range"
+                    value={childAgeRange}
+                    onChange={(e) => setChildAgeRange(e.target.value as ChildPrivateProfile['ageRange'])}
+                    className="w-full min-h-[40px] px-2 py-1.5 rounded-xl bg-[#F6F8F7] dark:bg-[#0D1311] border border-[#DDE5E1] dark:border-[#24332D] text-xs"
+                  >
+                    <option value="0-5">0-5 anos</option>
+                    <option value="6-12">6-12 anos</option>
+                    <option value="13-17">13-17 anos</option>
+                    <option value="18+">18+ anos</option>
+                  </select>
+                </div>
               </div>
-              <input
-                type="text"
-                maxLength={120}
-                value={childComm}
-                onChange={(e) => setChildComm(e.target.value)}
-                placeholder="Forma de comunicação (ex.: verbal, CAA, gestos)"
-                className="w-full min-h-[40px] px-3 py-1.5 rounded-xl bg-[#F6F8F7] dark:bg-[#0D1311] border border-[#DDE5E1] dark:border-[#24332D] text-xs"
-              />
-              <input
-                type="text"
-                maxLength={300}
-                value={childFocus}
-                onChange={(e) => setChildFocus(e.target.value)}
-                placeholder="Anotação privada de conforto ou rotina (opcional)"
-                className="w-full min-h-[40px] px-3 py-1.5 rounded-xl bg-[#F6F8F7] dark:bg-[#0D1311] border border-[#DDE5E1] dark:border-[#24332D] text-xs"
-              />
-              <input
-                type="text"
-                maxLength={400}
-                value={childSensory}
-                onChange={(e) => setChildSensory(e.target.value)}
-                placeholder="Preferências ou sensibilidades sensoriais (opcional)"
-                className="w-full min-h-[40px] px-3 py-1.5 rounded-xl bg-[#F6F8F7] dark:bg-[#0D1311] border border-[#DDE5E1] dark:border-[#24332D] text-xs"
-              />
+              <div>
+                <label htmlFor="child-comm" className="block text-[11px] font-medium mb-1">
+                  Forma de comunicação (opcional)
+                </label>
+                <input
+                  id="child-comm"
+                  type="text"
+                  maxLength={120}
+                  value={childComm}
+                  onChange={(e) => setChildComm(e.target.value)}
+                  placeholder="Ex.: verbal, CAA, gestos"
+                  className="w-full min-h-[40px] px-3 py-1.5 rounded-xl bg-[#F6F8F7] dark:bg-[#0D1311] border border-[#DDE5E1] dark:border-[#24332D] text-xs"
+                />
+              </div>
+              <div>
+                <label htmlFor="child-focus" className="block text-[11px] font-medium mb-1">
+                  Anotação privada de conforto ou rotina (opcional)
+                </label>
+                <input
+                  id="child-focus"
+                  type="text"
+                  maxLength={300}
+                  value={childFocus}
+                  onChange={(e) => setChildFocus(e.target.value)}
+                  placeholder="Ex.: prefere rotina visual pela manhã"
+                  className="w-full min-h-[40px] px-3 py-1.5 rounded-xl bg-[#F6F8F7] dark:bg-[#0D1311] border border-[#DDE5E1] dark:border-[#24332D] text-xs"
+                />
+              </div>
+              <div>
+                <label htmlFor="child-sensory" className="block text-[11px] font-medium mb-1">
+                  Preferências ou sensibilidades sensoriais (opcional)
+                </label>
+                <input
+                  id="child-sensory"
+                  type="text"
+                  maxLength={400}
+                  value={childSensory}
+                  onChange={(e) => setChildSensory(e.target.value)}
+                  placeholder="Ex.: sensibilidade a ruídos altos"
+                  className="w-full min-h-[40px] px-3 py-1.5 rounded-xl bg-[#F6F8F7] dark:bg-[#0D1311] border border-[#DDE5E1] dark:border-[#24332D] text-xs"
+                />
+              </div>
               <button
                 type="submit"
                 disabled={addingChild}
