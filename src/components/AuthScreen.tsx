@@ -251,7 +251,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
         await registerWithEmail(cleanEmail, password, displayName.trim());
         setPassword('');
         setConfirmPassword('');
-        setInfoMsg('Conta criada! Enviamos um link de verificação para o seu e-mail.');
+        setInfoMsg('Conta criada com sucesso! Entrando na comunidade...');
       } else {
         await sendPasswordReset(cleanEmail);
         setInfoMsg('Se houver uma conta com este e-mail, enviaremos as instruções de recuperação em instantes.');

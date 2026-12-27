@@ -45,10 +45,6 @@ export const requireAuth = async (
 
   try {
     const decoded = await activeVerifier(token);
-    if (!decoded.email_verified) {
-      res.status(403).json({ error: 'Verifique seu e-mail para acessar este recurso.' });
-      return;
-    }
     req.user = decoded;
     req.isAdmin = isVerifiedAdminToken(decoded);
     next();

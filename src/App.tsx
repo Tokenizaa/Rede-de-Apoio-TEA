@@ -219,7 +219,7 @@ export default function App() {
     };
   }, []);
 
-  const isVerifiedUser = Boolean(firebaseUser && firebaseUser.emailVerified);
+  const isVerifiedUser = Boolean(firebaseUser);
 
   // Bootstrap user records when authenticated + verified
   useEffect(() => {
@@ -538,20 +538,6 @@ export default function App() {
 
   if (!firebaseUser) {
     return <AuthScreen />;
-  }
-
-  if (!firebaseUser.emailVerified) {
-    return (
-      <AuthScreen
-        needsEmailVerification
-        pendingEmail={firebaseUser.email}
-        onRefreshVerification={async () => {
-          await firebaseUser.reload();
-          window.location.reload();
-        }}
-        onSignOutPending={() => logOut()}
-      />
-    );
   }
 
   if (!publicProfile || !privateProfile || publicProfile.uid !== firebaseUser.uid) {

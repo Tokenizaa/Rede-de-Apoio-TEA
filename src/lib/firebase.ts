@@ -98,7 +98,6 @@ export async function registerWithEmail(email: string, password: string, display
   if (displayName.trim()) {
     await updateProfile(cred.user, { displayName: displayName.trim() });
   }
-  await sendEmailVerification(cred.user);
   return cred;
 }
 

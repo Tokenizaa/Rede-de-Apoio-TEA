@@ -10,13 +10,15 @@ service cloud.firestore {
     function incoming() { return request.resource.data; }
     function existing() { return resource.data; }
     function isSignedIn() { return request.auth != null; }
-    function isVerified() { return isSignedIn() && request.auth.token.email_verified == true; }
+    function isEmailVerified() { return isSignedIn() && request.auth.token.email_verified == true; }
+    // Verificação de e-mail desabilitada para usuários comuns; mantida obrigatoriamente para o admin bootstrapped.
+    function isVerified() { return isSignedIn(); }
     function isOwner(uid) { return isVerified() && request.auth.uid == uid; }
     function isValidId(id) {
       return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
     }
     function isBootstrappedAdmin() {
-      return isVerified() && request.auth.token.email == 'olfnetto@gmail.com';
+      return isEmailVerified() && request.auth.token.email == 'olfnetto@gmail.com';
     }
     function hasRole(allowedRoles) {
       return isVerified()
