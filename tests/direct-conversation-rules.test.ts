@@ -220,3 +220,23 @@ test('simulated rule evaluator enforces direct creation, reads, and blocks unaut
     false,
   );
 });
+
+
+test('agent messages can only be authored by the trusted backend', () => {
+  const rules = fs.readFileSync(path.resolve(process.cwd(), 'firestore.rules'), 'utf-8');
+  const clientService = fs.readFileSync(path.resolve(process.cwd(), 'src/services/firestoreService.ts'), 'utf-8');
+  const persistence = fs.readFileSync(path.resolve(process.cwd(), 'server/services/agentMessagePersistence.ts'), 'utf-8');
+  const app = fs.readFileSync(path.resolve(process.cwd(), 'server/app.ts'), 'utf-8');
+
+  assert.match(rules, /incoming\(\)\.senderUid == request\.auth\.uid[\s\S]*?!\('agentId' in incoming\(\)\)/);
+  const clientSendFunction = clientService.slice(
+    clientService.indexOf('export async function sendChatMessage'),
+    clientService.indexOf('export async function ', clientService.indexOf('export async function sendChatMessage') + 1),
+  );
+  assert.doesNotMatch(clientSendFunction, /agentId/);
+  assert.match(persistence, /import \{ adminDb \} from '\.\.\/\.\.\/src\/lib\/firebase-admin\.ts'/);
+  assert.match(persistence, /batch\.create\(messageRef/);
+  assert.match(persistence, /senderUid: `agent_\$\{agentId\}`/);
+  assert.match(app, /await assertConversationParticipant\(safeConversationId, req\.user!\.uid\)/);
+  assert.match(app, /await persistAgentReply\(/);
+});
