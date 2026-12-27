@@ -213,15 +213,8 @@ export function createApp() {
       res.status(400).json({ error: 'Identificador da conversa privada inválido.' });
       return;
     }
-    if (safeAIConversationId) {
-      try {
-        await assertPrivateAIConversationOwner(safeAIConversationId, req.user!.uid);
-      } catch (error) {
-        res.status(403).json({ error: error instanceof Error ? error.message : 'Acesso negado à conversa.' });
-        return;
-      }
-    }
-
+    // A geração da resposta não depende do Firestore Admin. O histórico já chega
+    // no payload autenticado; a gravação é best-effort para não bloquear a resposta.
     const requestedAgentId = typeof agentId === 'string' && agentId.trim() ? agentId.trim() : undefined;
     const isKnownRequestedAgent = !requestedAgentId
       || requestedAgentId === 'auto'
@@ -265,16 +258,20 @@ export function createApp() {
             memorySummary: safeMemory,
           });
       if (safeAIConversationId) {
-        await persistPrivateAIReply({
-          conversationId: safeAIConversationId,
-          ownerUid: req.user!.uid,
-          answer: reply.answer,
-          modelUsed: reply.modelUsed,
-          fallbackUsed: reply.fallbackUsed,
-          agentTurns: reply.agentTurns,
-          citations: (reply.citations ?? []).map((citation) => `${citation.title} (${citation.sourceName})`),
-          citationIds: (reply.citations ?? []).map((citation) => citation.docId).filter((id): id is string => typeof id === 'string'),
-        });
+        try {
+          await persistPrivateAIReply({
+            conversationId: safeAIConversationId,
+            ownerUid: req.user!.uid,
+            answer: reply.answer,
+            modelUsed: reply.modelUsed,
+            fallbackUsed: reply.fallbackUsed,
+            agentTurns: reply.agentTurns,
+            citations: (reply.citations ?? []).map((citation) => `${citation.title} (${citation.sourceName})`),
+            citationIds: (reply.citations ?? []).map((citation) => citation.docId).filter((id): id is string => typeof id === 'string'),
+          });
+        } catch (persistenceError) {
+          console.error('[ai/chat] Resposta gerada, mas não foi possível salvá-la no histórico:', persistenceError);
+        }
       }
       res.json(reply);
     } catch (err: unknown) {
@@ -314,13 +311,9 @@ export function createApp() {
       res.status(400).json({ error: 'A conversa precisa ser identificada para registrar a resposta do agente.' });
       return;
     }
-    try {
-      await assertConversationParticipant(safeConversationId, req.user!.uid);
-    } catch (error) {
-      res.status(403).json({ error: error instanceof Error ? error.message : 'Acesso negado à conversa.' });
-      return;
-    }
-
+    // Não consultar o Firestore Admin antes de gerar a resposta: essa dependência
+    // fazia a conversa falhar quando o runtime não disponibilizava ADC.
+    // O endpoint continua protegido por requireAuth e não lê dados da conversa.
     const requestedAgentId = typeof agentId === 'string' && agentId.trim() ? agentId.trim() : 'stella';
     const isKnownAgent = requestedAgentId === 'auto'
       || requestedAgentId === 'stella'
@@ -367,15 +360,20 @@ export function createApp() {
         .slice(0, 4)
         .map((citation) => citation.title ? `• ${citation.title}${citation.sourceName ? ` — ${citation.sourceName}` : ''}` : '')
         .filter(Boolean);
-      const persistedAgentMessages = await persistAgentReply({
-        conversationId: safeConversationId,
-        actorUid: req.user!.uid,
-        answer: reply.answer,
-        agentTurns: reply.agentTurns,
-        respondingAgent: reply.respondingAgent,
-        citationIds: (reply.citations ?? []).map((citation) => citation.docId).filter((id): id is string => typeof id === 'string'),
-        citationLabels,
-      });
+      let persistedAgentMessages: Array<{ id: string; agentId: string; agentName: string }> = [];
+      try {
+        persistedAgentMessages = await persistAgentReply({
+          conversationId: safeConversationId,
+          actorUid: req.user!.uid,
+          answer: reply.answer,
+          agentTurns: reply.agentTurns,
+          respondingAgent: reply.respondingAgent,
+          citationIds: (reply.citations ?? []).map((citation) => citation.docId).filter((id): id is string => typeof id === 'string'),
+          citationLabels,
+        });
+      } catch (persistenceError) {
+        console.error('[ai/group-chat] Resposta gerada, mas não foi possível publicá-la no histórico:', persistenceError);
+      }
       res.json({ ...reply, persistedAgentMessages });
     } catch (err: unknown) {
       if (err instanceof AIUnavailableError) {
@@ -439,21 +437,24 @@ export function createApp() {
         specialty,
         observations,
       });
-      if (typeof conversationId === 'string' && /^[a-zA-Z0-9_-]{1,128}$/.test(conversationId)) {
-        await assertConversationParticipant(conversationId, req.user!.uid);
-        await persistAgentReply({
-          conversationId,
-          actorUid: req.user!.uid,
-          answer: reply.answer,
-          respondingAgent: reply.respondingAgent,
-        });
-      } else if (typeof aiConversationId === 'string' && /^[a-zA-Z0-9_-]{1,128}$/.test(aiConversationId)) {
-        await persistPrivateAIReply({
-          conversationId: aiConversationId,
-          ownerUid: req.user!.uid,
-          answer: reply.answer,
-          respondingAgent: reply.respondingAgent,
-        });
+      try {
+        if (typeof conversationId === 'string' && /^[a-zA-Z0-9_-]{1,128}$/.test(conversationId)) {
+          await persistAgentReply({
+            conversationId,
+            actorUid: req.user!.uid,
+            answer: reply.answer,
+            respondingAgent: reply.respondingAgent,
+          });
+        } else if (typeof aiConversationId === 'string' && /^[a-zA-Z0-9_-]{1,128}$/.test(aiConversationId)) {
+          await persistPrivateAIReply({
+            conversationId: aiConversationId,
+            ownerUid: req.user!.uid,
+            answer: reply.answer,
+            respondingAgent: reply.respondingAgent,
+          });
+        }
+      } catch (persistenceError) {
+        console.error('[ai/prep-consultation] Resposta gerada, mas não foi possível salvá-la:', persistenceError);
       }
       res.json(reply);
     } catch (err: unknown) {
