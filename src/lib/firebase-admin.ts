@@ -55,7 +55,7 @@ function buildAdminOptions(): AppOptions {
   }
 
   const clientEmail = process.env.FIREBASE_CLIENT_EMAIL?.trim();
-  const privateKey = process.env.FIREBASE_PRIVATE_KEY?.replace(/\\\\n/g, '\n').trim();
+  const privateKey = process.env.FIREBASE_PRIVATE_KEY?.replace(/\\n/g, '\n').trim();
   if (clientEmail && privateKey) {
     return {
       credential: cert({ projectId, clientEmail, privateKey }),
