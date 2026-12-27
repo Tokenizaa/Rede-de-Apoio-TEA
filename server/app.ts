@@ -3,6 +3,7 @@ import dotenv from 'dotenv';
 import { requireAdmin, requireAuth, type AuthRequest } from './middleware/auth.ts';
 import { createRateLimiter } from './middleware/rateLimit.ts';
 import { aiAssistantService, sanitizeConversationMemorySummary } from './services/aiAssistant.ts';
+import { assertConversationParticipant, persistAgentReply } from './services/agentMessagePersistence.ts';
 import { sanitizeText, screenContent } from './services/moderation.ts';
 import { aiProviderService } from './services/nvidia/AIProviderService.ts';
 import { AIUnavailableError, ProviderRequestError } from './services/nvidia/types.ts';
@@ -280,6 +281,17 @@ export function createApp() {
         ? conversationId.trim()
         : undefined;
 
+    if (!safeConversationId) {
+      res.status(400).json({ error: 'A conversa precisa ser identificada para registrar a resposta do agente.' });
+      return;
+    }
+    try {
+      await assertConversationParticipant(safeConversationId, req.user!.uid);
+    } catch (error) {
+      res.status(403).json({ error: error instanceof Error ? error.message : 'Acesso negado à conversa.' });
+      return;
+    }
+
     const requestedAgentId = typeof agentId === 'string' && agentId.trim() ? agentId.trim() : 'stella';
     const isKnownAgent = requestedAgentId === 'auto'
       || requestedAgentId === 'stella'
@@ -322,7 +334,20 @@ export function createApp() {
             taskKind: 'general',
             memorySummary: safeMemory,
           });
-      res.json(reply);
+      const citationLabels = (reply.citations ?? [])
+        .slice(0, 4)
+        .map((citation) => citation.title ? `• ${citation.title}${citation.sourceName ? ` — ${citation.sourceName}` : ''}` : '')
+        .filter(Boolean);
+      const persistedAgentMessages = await persistAgentReply({
+        conversationId: safeConversationId,
+        actorUid: req.user!.uid,
+        answer: reply.answer,
+        agentTurns: reply.agentTurns,
+        respondingAgent: reply.respondingAgent,
+        citationIds: (reply.citations ?? []).map((citation) => citation.docId).filter(Boolean),
+        citationLabels,
+      });
+      res.json({ ...reply, persistedAgentMessages });
     } catch (err: unknown) {
       if (err instanceof AIUnavailableError) {
         res.status(503).json({ error: err.message, unavailable: true });
