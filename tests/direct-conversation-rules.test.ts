@@ -231,6 +231,8 @@ test('agent messages can only be authored by the trusted backend', () => {
   assert.match(rules, /incoming\(\)\.senderUid == request\.auth\.uid[\s\S]*?!\('agentId' in incoming\(\)\)/);
   const privateAIMessageRules = rules.slice(rules.indexOf('match /ai_conversations/{convId}'));
   assert.match(privateAIMessageRules, /incoming\(\)\.role == 'user'/);
+  assert.match(privateAIMessageRules, /!\('modelUsed' in incoming\(\)\)/);
+  assert.match(privateAIMessageRules, /!\('citationIds' in incoming\(\)\)/);
   assert.match(clientService, /if \(msg\.role !== 'user'\)/);
   assert.match(persistence, /assertPrivateAIConversationOwner/);
   assert.match(persistence, /persistPrivateAIReply/);
