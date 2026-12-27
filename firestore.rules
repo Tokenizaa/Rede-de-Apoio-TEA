@@ -665,7 +665,8 @@ service cloud.firestore {
           && exists(/databases/$(database)/documents/conversations/$(conversationId)/members/$(request.auth.uid))
           && isValidChatMessage(incoming())
           && incoming().senderUid == request.auth.uid
-          && (!('agentId' in incoming()) || get(/databases/$(database)/documents/conversations/$(conversationId)).data.type == 'group')
+          // Agent identity is server-owned. Client SDK writes can only represent the authenticated human.
+          && !('agentId' in incoming())
           && incoming().createdAt == request.time;
         allow update: if isValidId(messageId) && isVerified()
           && exists(/databases/$(database)/documents/conversations/$(conversationId)/members/$(request.auth.uid))
