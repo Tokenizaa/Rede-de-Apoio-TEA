@@ -397,7 +397,7 @@ export function analyzeIntent(params: {
 
   const shouldUseStellaOnly =
     !immediateSafety
-    && (isTeamOverview || (isVagueSimple && activeSpecialistIds.length === 0 && !acceptedSuggestedAgentId));
+    && (isTeamOverview || (isVagueSimple && (!isOngoingConversation || activeSpecialistIds.length === 0) && !acceptedSuggestedAgentId));
 
   return {
     objective: question.slice(0, 240),
@@ -574,7 +574,7 @@ export function routeByCompetency(params: {
   // 7. Auto / Stella-coordinated mode
   if (isAutoMode) {
     // Follow-up with active specialist and no new domains -> preserve continuity cleanly
-    if (intent.candidateAgentIds.length === 0 && intent.historySignals.hasActiveSpecialist) {
+    if (intent.candidateAgentIds.length === 0 && intent.historySignals.hasActiveSpecialist && intent.historySignals.isOngoingConversation) {
       const activeId = intent.historySignals.activeSpecialistIds[0];
       rationaleByAgentId[activeId] = 'Continuidade natural com o especialista ativo na conversa';
       return {

@@ -1393,6 +1393,7 @@ const UnifiedConversationThread: React.FC<UnifiedThreadProps> = ({
         method: 'POST',
         body: JSON.stringify({
           message: promptText,
+          conversationId: conversation.id,
           agentId: requestedAgentId,
           activeAgentIds,
           history: historyPayload,

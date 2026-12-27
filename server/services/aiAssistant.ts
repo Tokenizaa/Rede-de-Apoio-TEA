@@ -620,7 +620,7 @@ export class AIAssistantService {
       previous: params.memorySummary,
       userMessage: cleanQuestion,
       turns: memoryTurns,
-      autoSummonMuted: Boolean(params.memorySummary?.autoSummonMuted),
+      autoSummonMuted: orchestration.intent.historySignals.userOptedOut,
       pendingSuggestedAgentId: orchestration.pendingSuggestedAgentId,
     });
 
@@ -637,7 +637,7 @@ export class AIAssistantService {
         agentId: agent.agentId,
         agentName: agent.agentName,
         reason: agent.reason,
-        status: 'limit_reached' as const,
+        status: (orchestration.intent.historySignals.userOptedOut ? 'skipped_opt_out' : 'limit_reached') as SummonEvent['status'],
         timestamp,
       })),
     ];

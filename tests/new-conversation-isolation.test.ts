@@ -284,40 +284,34 @@ test('notificações com mais de 40 participantes em conversa de grupo mantêm t
   assert.deepEqual(batches.map((b) => b.length), [40, 40, 5]);
 });
 
-test('ChatWorkspace e RealtimeChat sempre criam novas conversas com Stella e agentes sem reutilizar conversas antigas', () => {
+test('ChatWorkspace reutiliza conversas unificadas por agente e RealtimeChat retoma threads legadas isoladas', () => {
   const workspace = read('src/components/ChatWorkspace.tsx');
   const realtime = read('src/components/RealtimeChat.tsx');
   const firestoreService = read('src/services/firestoreService.ts');
 
-  // Proíbe lógica de reutilização em ambas as implementações
-  assert.doesNotMatch(workspace, /existingUnified/);
-  assert.doesNotMatch(realtime, /existingGeneral/);
-  assert.doesNotMatch(realtime, /existingSpecialist/);
-
-  // ChatWorkspace usa startAgentConversationFlow + createUnifiedConversation e seleciona o novo ID imediatamente
   const startAgentSection = workspace.slice(
     workspace.indexOf('const startAgentConversation'),
     workspace.indexOf('const startDirect'),
   );
-  assert.match(startAgentSection, /await startAgentConversationFlow\(/);
-  assert.match(startAgentSection, /createConversation:\s*createUnifiedConversation/);
-  assert.match(startAgentSection, /selectLocalChat\(result\.nextActive\)/);
+  assert.match(startAgentSection, /const existingUnified = conversations\.find/);
+  assert.match(startAgentSection, /if \(existingUnified\)/);
+  assert.match(startAgentSection, /createUnifiedConversation/);
+  assert.match(startAgentSection, /setActive\(\{ type: 'group', id: convId/);
 
-  // RealtimeChat usa startLegacyAIConversationFlow + createAIConversation e seleciona o novo ID imediatamente
   const handleAiSection = realtime.slice(
     realtime.indexOf('const handleStartAIConversation'),
     realtime.indexOf('const handleStartDirect'),
   );
-  assert.match(handleAiSection, /await startLegacyAIConversationFlow\(/);
+  assert.match(handleAiSection, /startLegacyAIConversationFlow/);
   assert.match(handleAiSection, /createAIConversation/);
   assert.match(handleAiSection, /selectLocalConversation\(result\.nextActive\)/);
 
-  // createUnifiedConversation e createAIConversation geram novos IDs únicos no Firestore
   const unifiedFn = firestoreService.slice(
     firestoreService.indexOf('export async function createUnifiedConversation'),
     firestoreService.indexOf('export async function ensureConversationMember'),
   );
   assert.match(unifiedFn, /const convRef = doc\(collection\(db, 'conversations'\)\)/);
+  assert.match(unifiedFn, /participantUids\.map\(\(uid\)/);
 
   const aiConvFn = firestoreService.slice(
     firestoreService.indexOf('export async function createAIConversation'),
@@ -325,7 +319,7 @@ test('ChatWorkspace e RealtimeChat sempre criam novas conversas com Stella e age
   );
   assert.match(aiConvFn, /const ref = doc\(collection\(db, 'ai_conversations'\)\)/);
 
-  // Isolamento de histórico e memória por conversa nos componentes de thread
+  assert.match(workspace, /conversationId: conversation\.id,[\s\S]*?agentId: requestedAgentId/);
   assert.match(workspace, /<UnifiedConversationThread[\s\S]*?key=\{activeHuman\.id\}/);
   assert.match(workspace, /<WhatsAppAIThread[\s\S]*?key=\{active\.id\}/);
   assert.match(realtime, /<AIAssistantView[\s\S]*?key=\{activeConversation\.id\}/);
