@@ -373,7 +373,7 @@ export function createApp() {
         answer: reply.answer,
         agentTurns: reply.agentTurns,
         respondingAgent: reply.respondingAgent,
-        citationIds: (reply.citations ?? []).map((citation) => citation.docId).filter(Boolean),
+        citationIds: (reply.citations ?? []).map((citation) => citation.docId).filter((id): id is string => typeof id === 'string'),
         citationLabels,
       });
       res.json({ ...reply, persistedAgentMessages });
