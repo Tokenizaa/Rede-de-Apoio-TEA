@@ -186,6 +186,13 @@ service cloud.firestore {
         && data.participantUids is list && data.participantUids.size() >= 1
         && ((data.type == 'group' && 'groupId' in data) ? data.participantUids.size() <= 500 : data.participantUids.size() <= 50)
         && data.participantUids[0] is string
+        && (data.type != 'direct' || (
+          data.participantUids.size() == 2
+          && isValidId(data.participantUids[0])
+          && isValidId(data.participantUids[1])
+          && data.participantUids[0] != data.participantUids[1]
+          && !('groupId' in data)
+        ))
         && (!('agentIds' in data) || (data.agentIds is list && data.agentIds.size() <= 12 && (data.agentIds.size() == 0 || data.agentIds[0] is string)))
         && (!('memorySummary' in data) || isValidMemorySummary(data.memorySummary))
         && (!('summonLog' in data) || isValidBoundedList(data.summonLog, 20))
@@ -640,14 +647,8 @@ service cloud.firestore {
             || request.auth.uid in getAfter(/databases/$(database)/documents/conversations/$(conversationId)).data.participantUids
             || getAfter(/databases/$(database)/documents/conversations/$(conversationId)).data.createdBy == request.auth.uid
           )
-          && (
-            uid in getAfter(/databases/$(database)/documents/conversations/$(conversationId)).data.participantUids
-            || getAfter(/databases/$(database)/documents/conversations/$(conversationId)).data.createdBy == request.auth.uid
-          )
-          && (
-            request.auth.uid in getAfter(/databases/$(database)/documents/conversations/$(conversationId)).data.participantUids
-            || getAfter(/databases/$(database)/documents/conversations/$(conversationId)).data.createdBy == request.auth.uid
-          );
+          && uid in getAfter(/databases/$(database)/documents/conversations/$(conversationId)).data.participantUids
+          && request.auth.uid in getAfter(/databases/$(database)/documents/conversations/$(conversationId)).data.participantUids;
         allow update: if isValidId(uid) && isVerified() && exists(/databases/$(database)/documents/conversations/$(conversationId)/members/$(request.auth.uid))
           && isValidConversationMember(incoming()) && incoming().uid == existing().uid && incoming().joinedAt == existing().joinedAt
           && (

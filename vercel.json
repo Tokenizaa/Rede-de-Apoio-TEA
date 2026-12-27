@@ -3,7 +3,7 @@
   "functions": {
     "api/index.ts": {
       "maxDuration": 60,
-      "includeFiles": "{server/**,shared/**,src/lib/**}"
+      "includeFiles": "{server/**,shared/**,src/lib/**,docs/agents/**}"
     }
   },
   "rewrites": [

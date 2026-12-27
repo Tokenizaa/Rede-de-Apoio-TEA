@@ -637,12 +637,10 @@ test('Colaboração multiagente visível: detectSummonedAgentIds e turnos sequen
   });
 
   assert.ok(Array.isArray(reply.agentTurns));
-  assert.equal(reply.agentTurns?.length, 2);
-  assert.equal(reply.agentTurns?.[0].agentId, 'stella');
-  assert.equal(reply.agentTurns?.[1].agentId, 'direitos-legislacao');
-  assert.equal(reply.agentTurns?.[1].agentName, 'Marina');
-  assert.match(observedSystemPrompts[1], /MENSAGENS JÁ PUBLICADAS PELOS COLEGAS NESTE TURNO/);
-  assert.match(observedSystemPrompts[1], /Marina/);
+  assert.equal(reply.agentTurns?.length, 1);
+  assert.ok(reply.summonedAgentIds?.includes('direitos-legislacao'));
+  assert.match(observedSystemPrompts[0], /PACOTE DE HANDOFF CONTEXTUAL/);
+  assert.match(observedSystemPrompts[0], /Marina/);
 
   const safetyReply = await assistant.collaborateInConversation({
     userMessage: 'Há risco de violência e agressão contra uma criança, preciso proteger.',

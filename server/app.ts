@@ -269,11 +269,16 @@ export function createApp() {
 
   // Group / unified conversation agent invocation with multi-agent visible collaboration
   app.post('/api/ai/group-chat', requireAuth, aiLimiter, async (req: AuthRequest, res) => {
-    const { message, agentId, activeAgentIds, history, collaborative, memorySummary } = req.body ?? {};
+    const { message, agentId, activeAgentIds, history, collaborative, memorySummary, conversationId } = req.body ?? {};
     if (typeof message !== 'string' || !message.trim() || message.length > 2400) {
       res.status(400).json({ error: 'A mensagem deve conter entre 1 e 2.400 caracteres.' });
       return;
     }
+
+    const safeConversationId =
+      typeof conversationId === 'string' && /^[a-zA-Z0-9_-]{1,128}$/.test(conversationId.trim())
+        ? conversationId.trim()
+        : undefined;
 
     const requestedAgentId = typeof agentId === 'string' && agentId.trim() ? agentId.trim() : 'stella';
     const isKnownAgent = requestedAgentId === 'auto'
@@ -303,6 +308,7 @@ export function createApp() {
       const reply = collaborative !== false
         ? await aiAssistantService.collaborateInConversation({
             userMessage: message,
+            conversationId: safeConversationId,
             history: safeHistory,
             requestedAgentId,
             activeAgentIds: safeActiveAgentIds,

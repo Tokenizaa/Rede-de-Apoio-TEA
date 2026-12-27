@@ -594,5 +594,159 @@ export function detectSummonedAgentIds(question: string): string[] {
   return found;
 }
 
+export interface AgentCompetencyProfile {
+  agentId: string;
+  agentName: string;
+  domainKey: string;
+  mainCompetencies: string[];
+  complementaryCompetencies: string[];
+  limits: string[];
+  invokeWhen: string[];
+  doNotInvokeWhen: string[];
+  referenceDoc: string;
+  expectedOutputFormat: string;
+}
+
+export const AGENT_COMPETENCY_PROFILES: Record<string, AgentCompetencyProfile> = {
+  stella: {
+    agentId: 'stella',
+    agentName: 'Stella',
+    domainKey: 'coordenacao',
+    mainCompetencies: ['triagem inicial', 'organização de prioridades', 'coordenação multidisciplinar', 'síntese integrada'],
+    complementaryCompetencies: ['apresentação da equipe', 'continuidade do atendimento'],
+    limits: ['não substitui avaliação clínica ou jurídica', 'não inventa dados locais ou leis'],
+    invokeWhen: ['dúvida aberta ou vaga', 'pedido sobre a equipe', 'síntese de múltiplos especialistas'],
+    doNotInvokeWhen: ['risco imediato que exige atuação exclusiva de Daniel'],
+    referenceDoc: 'docs/agents/helena-coordenacao.md',
+    expectedOutputFormat: 'síntese fluida integrando fatos, recomendações, divergências, lacunas e próximos passos priorizados',
+  },
+  'direitos-legislacao': {
+    agentId: 'direitos-legislacao',
+    agentName: 'Marina',
+    domainKey: 'direitos',
+    mainCompetencies: ['LBI', 'Lei Berenice Piana', 'CIPTEA', 'direitos escolares', 'planos de saúde', 'recursos administrativos'],
+    complementaryCompetencies: ['negativas de benefícios', 'requerimentos escritos', 'órgãos de controle'],
+    limits: ['não atua como advogada', 'não garante ganho de causa nem inventa prazos'],
+    invokeWhen: ['recusa de matrícula', 'exclusão escolar', 'sugestão de afastamento informal', 'negativa de plano ou BPC', 'recurso administrativo'],
+    doNotInvokeWhen: ['desabafo emocional puro sem questão de direitos'],
+    referenceDoc: 'docs/agents/marina-direitos.md',
+    expectedOutputFormat: 'direito aplicável por nível de certeza, documentos/protocolos sugeridos e órgãos competentes',
+  },
+  'educacao-inclusiva': {
+    agentId: 'educacao-inclusiva',
+    agentName: 'Rafael',
+    domainKey: 'educacao',
+    mainCompetencies: ['inclusão escolar', 'PEI', 'AEE', 'adaptações razoáveis', 'profissional de apoio escolar', 'manejo de crises escolares'],
+    complementaryCompetencies: ['diálogo família-escola', 'rotina de sala de aula', 'plano de transição escolar'],
+    limits: ['não substitui avaliação pedagógica presencial', 'não confunde AEE com terapias clínicas'],
+    invokeWhen: ['crises na escola', 'falta de adaptação', 'exclusão de atividades', 'escola sugere manter criança em casa', 'reunião com coordenação'],
+    doNotInvokeWhen: ['dúvida exclusivamente de benefício previdenciário sem contexto escolar'],
+    referenceDoc: 'docs/agents/rafael-educacao.md',
+    expectedOutputFormat: 'barreiras identificadas, ajustes concretos de PEI/AEE/sala e roteiro objetivo de diálogo com a escola',
+  },
+  'comunicacao-caa': {
+    agentId: 'comunicacao-caa',
+    agentName: 'Clara',
+    domainKey: 'comunicacao',
+    mainCompetencies: ['CAA', 'comunicação limitada ou não verbal', 'pranchas visuais', 'modelagem sem pressão', 'acessibilidade comunicacional'],
+    complementaryCompetencies: ['comunicação em crises', 'apoio visual na escola e em casa'],
+    limits: ['não prescreve plano fonoaudiológico individual', 'não promete desenvolvimento de fala em prazo fixo'],
+    invokeWhen: ['fala limitada', 'dificuldade de expressar dor ou frustração', 'crises ligadas à comunicação', 'uso de pranchas ou símbolos'],
+    doNotInvokeWhen: ['consulta puramente jurídica sem barreira de comunicação'],
+    referenceDoc: 'docs/agents/clara-comunicacao-caa.md',
+    expectedOutputFormat: 'recursos acessíveis de CAA, formas de modelagem no cotidiano e pontos para alinhar com fonoaudiologia',
+  },
+  'desenvolvimento-aprendizagem': {
+    agentId: 'desenvolvimento-aprendizagem',
+    agentName: 'Miguel',
+    domainKey: 'desenvolvimento_sensorial',
+    mainCompetencies: ['rotina e previsibilidade', 'transições', 'perfil sensorial', 'autonomia cotidiana', 'análise de gatilhos'],
+    complementaryCompetencies: ['regulação em crises', 'ajustes ambientais em casa e escola'],
+    limits: ['não diagnostica', 'não define plano terapêutico individual'],
+    invokeWhen: ['mudanças de rotina', 'crises desencadeadas por transições ou sobrecarga sensorial', 'seletividade ou sono'],
+    doNotInvokeWhen: ['negativa puramente financeira de plano de saúde'],
+    referenceDoc: 'docs/agents/miguel-desenvolvimento.md',
+    expectedOutputFormat: 'leitura de gatilhos ambientais, ajustes de previsibilidade e protocolo prático de transição',
+  },
+  'saude-terapias': {
+    agentId: 'saude-terapias',
+    agentName: 'Beatriz',
+    domainKey: 'saude_terapias',
+    mainCompetencies: ['SUS (UBS, CER, CAPSi)', 'planos de saúde', 'atendimento multidisciplinar', 'preparo para consultas e relatórios'],
+    complementaryCompetencies: ['organização de observações para laudos', 'diferenciação entre especialidades'],
+    limits: ['não diagnostica', 'não prescreve nem altera medicações', 'não recomenda interromper tratamento'],
+    invokeWhen: ['busca por terapias', 'acesso pelo SUS/UBS/CER/CAPSi', 'laudo ou relatório médico', 'dúvida sobre especialidades'],
+    doNotInvokeWhen: ['questão exclusiva de CadÚnico ou tarifa social'],
+    referenceDoc: 'docs/agents/beatriz-saude.md',
+    expectedOutputFormat: 'fluxo realista no SUS ou plano, papéis das especialidades e perguntas/documentos para consulta',
+  },
+  'assistencia-social': {
+    agentId: 'assistencia-social',
+    agentName: 'Joana',
+    domainKey: 'assistencia_social',
+    mainCompetencies: ['BPC/LOAS', 'CadÚnico', 'CRAS', 'CREAS', 'INSS', 'Passe Livre', 'benefícios para baixa renda'],
+    complementaryCompetencies: ['revisão documental para avaliação social e perícia', 'encaminhamento em negativa'],
+    limits: ['não decide elegibilidade', 'não garante concessão de BPC/LOAS', 'não inventa valores ou prazos não confirmados'],
+    invokeWhen: ['baixa renda', 'BPC/LOAS', 'CadÚnico', 'CRAS', 'CREAS', 'negativa do INSS', 'isenções/benefícios'],
+    doNotInvokeWhen: ['dúvida exclusiva sobre prancha de comunicação CAA'],
+    referenceDoc: 'docs/agents/joana-assistencia-social.md',
+    expectedOutputFormat: 'etapas práticas (CRAS/CadÚnico/Meu INSS), documentos de referência e ressalva sobre análise oficial',
+  },
+  'acolhimento-familiar': {
+    agentId: 'acolhimento-familiar',
+    agentName: 'Lívia',
+    domainKey: 'acolhimento',
+    mainCompetencies: ['escuta acolhedora', 'sobrecarga de cuidadores', 'culpa e exaustão', 'apoio emocional familiar'],
+    complementaryCompetencies: ['sustentação da família em crises prolongadas'],
+    limits: ['não realiza psicoterapia', 'não diagnostica transtornos'],
+    invokeWhen: ['exaustão', 'sobrecarga emocional', 'desabafo', 'medo ou culpa diante de crise escolar prolongada'],
+    doNotInvokeWhen: ['pergunta objetiva e puramente técnica sobre artigo de lei'],
+    referenceDoc: 'docs/agents/livia-acolhimento.md',
+    expectedOutputFormat: 'acolhimento específico em prosa humana e um micro-passo realista sem lista excessiva',
+  },
+  'conhecimento-cientifico': {
+    agentId: 'conhecimento-cientifico',
+    agentName: 'André',
+    domainKey: 'evidencias',
+    mainCompetencies: ['níveis de evidência', 'leitura crítica de estudos', 'checagem de mitos e promessas sem base'],
+    complementaryCompetencies: ['diferenciação entre consenso científico e relato isolado'],
+    limits: ['nunca inventa estudos, autores ou DOIs'],
+    invokeWhen: ['alegação de cura', 'pedido sobre eficácia científica', 'suplementos ou terapias sem consenso'],
+    doNotInvokeWhen: ['solicitação prática de documentos do CRAS'],
+    referenceDoc: 'docs/agents/andre-ciencia.md',
+    expectedOutputFormat: 'classificação do nível de evidência, limitações e perguntas seguras para equipe clínica',
+  },
+  'rede-servicos': {
+    agentId: 'rede-servicos',
+    agentName: 'Camila',
+    domainKey: 'rede_servicos',
+    mainCompetencies: ['tipos de serviços locais', 'clínicas-escola', 'associações', 'estratégias seguras de busca regional'],
+    complementaryCompetencies: ['orientação sobre canais oficiais municipais/estaduais'],
+    limits: ['nunca inventa endereços, telefones ou vagas locais não verificadas'],
+    invokeWhen: ['pedido por cidade/região', 'onde procurar atendimento', 'grupos de apoio ou serviços comunitários'],
+    doNotInvokeWhen: ['risco imediato de violência ou autoagressão'],
+    referenceDoc: 'docs/agents/camila-rede-servicos.md',
+    expectedOutputFormat: 'categorias de serviços aplicáveis e como confirmar canais oficiais na região informada',
+  },
+  'seguranca-protecao': {
+    agentId: 'seguranca-protecao',
+    agentName: 'Daniel',
+    domainKey: 'seguranca',
+    mainCompetencies: ['risco imediato', 'violência', 'abuso', 'negligência', 'autoagressão', 'canais oficiais de proteção'],
+    complementaryCompetencies: ['salvaguarda e encaminhamento protetivo urgente'],
+    limits: ['não investiga por conta própria', 'não pede detalhes gráficos', 'assume prioridade absoluta'],
+    invokeWhen: ['violência', 'abuso', 'maus-tratos', 'negligência grave', 'ameaça', 'risco à vida ou autoagressão'],
+    doNotInvokeWhen: ['casos cotidianos sem risco físico, emocional agudo ou violação grave'],
+    referenceDoc: 'docs/agents/daniel-protecao.md',
+    expectedOutputFormat: 'orientação imediata de proteção e canais oficiais (190, 192, 188, 180, Disque 100, Conselho Tutelar, CREAS)',
+  },
+};
+
+export function getAgentCompetencyProfile(agentId: string): AgentCompetencyProfile {
+  const canonical = normalizeCanonicalAgentId(agentId);
+  return AGENT_COMPETENCY_PROFILES[canonical] ?? AGENT_COMPETENCY_PROFILES.stella;
+}
+
+
 
 

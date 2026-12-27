@@ -258,7 +258,7 @@ export default function App() {
       query(
         collection(db, 'conversations'),
         where('participantUids', 'array-contains', uid),
-        limit(30),
+        limit(100),
       ),
       (snap) => {
         setConversations(

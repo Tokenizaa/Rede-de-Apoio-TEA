@@ -483,7 +483,71 @@ export function getLoadedAgentDocsSummary(): Array<{
   });
 }
 
+export interface ModularAgentDocs {
+  agents: string;
+  soul: string;
+  heartbeat: string;
+  tools: string;
+  skills: Record<string, string>;
+}
+
+let cachedModularStellaDocs: ModularAgentDocs | null = null;
+
+function readOptionalFile(filePath: string): string {
+  try {
+    if (!fs.existsSync(filePath)) return '';
+    return fs.readFileSync(filePath, 'utf-8').trim();
+  } catch {
+    return '';
+  }
+}
+
+export function loadModularStellaDocs(): ModularAgentDocs {
+  if (cachedModularStellaDocs) return cachedModularStellaDocs;
+  const baseDir = path.join(resolveDocsDirectory(), 'modular', 'stella');
+  const skillsDir = path.join(baseDir, 'SKILLS');
+  const skills: Record<string, string> = {};
+
+  if (fs.existsSync(skillsDir)) {
+    for (const entry of fs.readdirSync(skillsDir)) {
+      if (entry.endsWith('.md')) {
+        const key = entry.replace(/\.md$/, '');
+        const content = readOptionalFile(path.join(skillsDir, entry));
+        if (content) skills[key] = content;
+      }
+    }
+  }
+
+  cachedModularStellaDocs = {
+    agents: readOptionalFile(path.join(baseDir, 'AGENTS.md')),
+    soul: readOptionalFile(path.join(baseDir, 'SOUL.md')),
+    heartbeat: readOptionalFile(path.join(baseDir, 'HEARTBEAT.md')),
+    tools: readOptionalFile(path.join(baseDir, 'TOOLS.md')),
+    skills,
+  };
+  return cachedModularStellaDocs;
+}
+
+export function compileModularStellaSynthesisContext(options?: {
+  includeSchoolCrisisSkill?: boolean;
+}): string {
+  const docs = loadModularStellaDocs();
+  const blocks: string[] = [];
+  if (docs.agents) blocks.push(docs.agents);
+  if (docs.soul) blocks.push(docs.soul);
+  if (docs.heartbeat) blocks.push(docs.heartbeat);
+  if (docs.skills['sintese-multidisciplinar']) {
+    blocks.push(docs.skills['sintese-multidisciplinar']);
+  }
+  if (options?.includeSchoolCrisisSkill && docs.skills['plano-crise-escolar']) {
+    blocks.push(docs.skills['plano-crise-escolar']);
+  }
+  return blocks.join('\n\n');
+}
+
 export function clearAgentDocCacheForTesting(): void {
   parsedCache.clear();
   compiledCoreCache.clear();
+  cachedModularStellaDocs = null;
 }
+

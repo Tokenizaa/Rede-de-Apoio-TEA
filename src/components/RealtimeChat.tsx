@@ -59,6 +59,7 @@ import type {
   PublicProfile,
   SupportGroup,
 } from '../types/domain';
+import { startLegacyAIConversationFlow } from '../utils/chatSelection';
 import { AIAssistantView } from './AIAssistantView';
 import { ProtectedAttachment } from './ProtectedAttachment';
 
@@ -162,27 +163,45 @@ export const RealtimeChat: React.FC<RealtimeChatProps> = ({
   const [showReportModal, setShowReportModal] = useState(false);
   const [reportText, setReportText] = useState('');
 
+  const prevExternalIdRef = useRef<string | null>(activeConversationId);
+  const pendingLocalSelectionRef = useRef<string | null | undefined>(undefined);
+
+  const selectLocalConversation = (next: ActiveConversation) => {
+    const parentId = next && next.type !== 'ai' ? next.id : null;
+    pendingLocalSelectionRef.current = parentId;
+    prevExternalIdRef.current = parentId;
+    onSelectConversation(parentId);
+    setActiveConversation(next);
+  };
+
   // Sync with external activeConversationId (e.g., from SupportGroups)
   useEffect(() => {
-    if (activeConversationId) {
-      const conv = conversations.find((c) => c.id === activeConversationId);
-      if (conv) {
-        setActiveConversation({ type: conv.type === 'group' ? 'group' : 'human', id: conv.id });
+    if (pendingLocalSelectionRef.current !== undefined) {
+      if (activeConversationId === pendingLocalSelectionRef.current) {
+        prevExternalIdRef.current = activeConversationId;
+        pendingLocalSelectionRef.current = undefined;
       }
-    } else if (activeConversation?.type === 'human' || activeConversation?.type === 'group') {
-      // External cleared the conversation
-      setActiveConversation(null);
+      return;
     }
-  }, [activeConversationId, conversations]);
 
-  // Notify parent when human/group conversation changes
-  useEffect(() => {
-    if (activeConversation?.type === 'human' || activeConversation?.type === 'group') {
-      onSelectConversation(activeConversation.id);
-    } else if (activeConversation === null) {
-      onSelectConversation(null);
+    if (activeConversationId) {
+      if (activeConversationId !== prevExternalIdRef.current) {
+        const conv = conversations.find((c) => c.id === activeConversationId);
+        if (conv) {
+          prevExternalIdRef.current = activeConversationId;
+          setActiveConversation({ type: conv.type === 'group' ? 'group' : 'human', id: conv.id });
+        }
+      }
+    } else if (
+      prevExternalIdRef.current
+      && (activeConversation?.type === 'human' || activeConversation?.type === 'group')
+    ) {
+      prevExternalIdRef.current = null;
+      setActiveConversation(null);
+    } else {
+      prevExternalIdRef.current = null;
     }
-  }, [activeConversation, onSelectConversation]);
+  }, [activeConversationId, conversations, activeConversation]);
 
   const activeHumanConversation = useMemo(
     () => {
@@ -376,7 +395,7 @@ export const RealtimeChat: React.FC<RealtimeChatProps> = ({
 
   const openAIThread = (thread: AIConversation) => {
     const inferredAgent = inferSpecialistIdFromTitle(thread.title);
-    setActiveConversation({ type: 'ai', id: thread.id, agentId: inferredAgent });
+    selectLocalConversation({ type: 'ai', id: thread.id, agentId: inferredAgent });
     setSelectedAgentId(inferredAgent);
     setShowNewModal(false);
     setNewModalError(null);
@@ -386,37 +405,13 @@ export const RealtimeChat: React.FC<RealtimeChatProps> = ({
     setNewModalError(null);
     setCreatingChat(true);
     try {
-      // Empty string = general assistant (Helena)
-      if (!agentId) {
-        const existingGeneral = aiThreads.find(
-          (t) =>
-            inferSpecialistIdFromTitle(t.title) === ''
-            && t.title.trim().toLowerCase().includes('assistente geral'),
-        );
-        if (existingGeneral) {
-          openAIThread(existingGeneral);
-          return;
-        }
-        const threadId = await createAIConversation(profile.uid, 'Assistente geral');
-        setActiveConversation({ type: 'ai', id: threadId, agentId: '' });
-        setSelectedAgentId('');
-        setShowNewModal(false);
-        return;
-      }
-
-      // Specialist agent
-      const existingSpecialist = aiThreads.find(
-        (t) => inferSpecialistIdFromTitle(t.title) === agentId,
-      );
-      if (existingSpecialist) {
-        openAIThread(existingSpecialist);
-        return;
-      }
-
-      const title = buildSpecialistThreadTitle(agentId);
-      const threadId = await createAIConversation(profile.uid, title);
-      setActiveConversation({ type: 'ai', id: threadId, agentId });
-      setSelectedAgentId(agentId);
+      const result = await startLegacyAIConversationFlow({
+        agentId,
+        ownerUid: profile.uid,
+        createAIConversation,
+      });
+      selectLocalConversation(result.nextActive);
+      setSelectedAgentId(result.canonicalAgentId);
       setShowNewModal(false);
     } catch (error) {
       setNewModalError(
@@ -439,7 +434,7 @@ export const RealtimeChat: React.FC<RealtimeChatProps> = ({
         otherUid: target.uid,
         otherName: target.displayName,
       });
-      setActiveConversation({ type: 'human', id: convId });
+      selectLocalConversation({ type: 'human', id: convId });
       setShowNewModal(false);
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
@@ -463,7 +458,7 @@ export const RealtimeChat: React.FC<RealtimeChatProps> = ({
         myUid: profile.uid,
         myName: profile.displayName,
       });
-      setActiveConversation({ type: 'group', id: conversationId });
+      selectLocalConversation({ type: 'group', id: conversationId });
       setShowNewModal(false);
       setStatusFeedback(null);
     } catch (error) {
@@ -617,7 +612,7 @@ export const RealtimeChat: React.FC<RealtimeChatProps> = ({
     if (!activeAIThread) return;
     const idToDelete = activeAIThread.id;
     await deleteAIConversation(idToDelete);
-    setActiveConversation(null);
+    selectLocalConversation(null);
     setShowDetailsDrawer(false);
   };
 
@@ -925,7 +920,7 @@ export const RealtimeChat: React.FC<RealtimeChatProps> = ({
                     if (isAI && aiThread) {
                       openAIThread(aiThread);
                     } else if (conv) {
-                      setActiveConversation({ type: conv.type === 'group' ? 'group' : 'human', id: conv.id });
+                      selectLocalConversation({ type: conv.type === 'group' ? 'group' : 'human', id: conv.id });
                     }
                   }}
                   className={`w-full text-left px-3.5 py-3 transition-colors ${
@@ -987,6 +982,7 @@ export const RealtimeChat: React.FC<RealtimeChatProps> = ({
       >
         {activeConversation?.type === 'ai' ? (
           <AIAssistantView
+            key={activeConversation.id}
             profile={profile}
             embedded
             activeThreadId={activeConversation.id}
@@ -995,20 +991,22 @@ export const RealtimeChat: React.FC<RealtimeChatProps> = ({
             onAgentChange={setSelectedAgentId}
             onActiveThreadChange={(id) => {
               if (id) {
-                setActiveConversation((prev) => prev?.type === 'ai' ? { ...prev, id } : null);
+                selectLocalConversation(
+                  activeConversation?.type === 'ai' ? { ...activeConversation, id } : null,
+                );
               } else {
-                setActiveConversation(null);
+                selectLocalConversation(null);
               }
             }}
             onBackToList={() => {
-              setActiveConversation(null);
+              selectLocalConversation(null);
             }}
             onToggleDetails={() => setShowDetailsDrawer((v) => !v)}
             showDetailsToggle
             externalPrepTrigger={prepTrigger}
             onNavigate={(tab) => {
               if (tab === 'chat') {
-                setActiveConversation(null);
+                selectLocalConversation(null);
               } else {
                 onNavigate(tab);
               }
@@ -1046,7 +1044,7 @@ export const RealtimeChat: React.FC<RealtimeChatProps> = ({
               <div className="flex items-center gap-2.5 min-w-0">
                 <button
                   type="button"
-                  onClick={() => setActiveConversation(null)}
+                  onClick={() => selectLocalConversation(null)}
                   aria-label="Voltar para lista de conversas"
                   className="lg:hidden min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl border border-[#DDE5E1] dark:border-[#24332D] hover:bg-[#EFF3F1] dark:hover:bg-[#192420] shrink-0"
                 >
