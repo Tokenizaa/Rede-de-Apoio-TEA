@@ -336,12 +336,13 @@ export const WhatsAppAIThread: React.FC<Props> = ({
       const response = customPrep
         ? await authFetch('/api/ai/prep-consultation', {
             method: 'POST',
-            body: JSON.stringify(customPrep),
+            body: JSON.stringify({ ...customPrep, aiConversationId: threadId }),
           })
         : await authFetch('/api/ai/chat', {
             method: 'POST',
             body: JSON.stringify({
               message: clean,
+              aiConversationId: threadId,
               history,
               taskKind: 'general',
               collaborative: true,
@@ -369,34 +370,8 @@ export const WhatsAppAIThread: React.FC<Props> = ({
         return;
       }
       if (data.emergencyGuidance) setEmergency(data.emergencyGuidance);
-      const citations = Array.isArray(data.citations) ? data.citations : [];
-      const citationStrings = citations.map((c) => `${c.title} (${c.sourceName})`);
-      const citationIds = citations.map((c) => c.docId).filter(Boolean).slice(0, 8);
+      // The server has persisted the assistant turns; the snapshot listener renders them.
 
-      if (Array.isArray(data.agentTurns) && data.agentTurns.length > 0) {
-        for (let i = 0; i < data.agentTurns.length; i += 1) {
-          const turn = data.agentTurns[i];
-          const label = `${turn.agentName} · ${turn.specialty} · ${data.modelUsed || 'Nemotron'}`.slice(0, 120);
-          await appendAIMessage(threadId, {
-            role: 'assistant',
-            content: turn.content,
-            modelUsed: label,
-            fallbackUsed: Boolean(data.fallbackUsed),
-            citations: i === data.agentTurns.length - 1 ? citationStrings : undefined,
-            citationIds: i === data.agentTurns.length - 1 && citationIds.length > 0 ? citationIds : undefined,
-          });
-        }
-      } else {
-        const responder = data.respondingAgent?.name ? `${String(data.respondingAgent.name)} · ` : '';
-        await appendAIMessage(threadId, {
-          role: 'assistant',
-          content: data.answer,
-          modelUsed: `${responder}${data.modelUsed || 'Assistente'}`.slice(0, 120),
-          fallbackUsed: Boolean(data.fallbackUsed),
-          citations: citationStrings,
-          citationIds: citationIds.length > 0 ? citationIds : undefined,
-        });
-      }
 
       if (data.updatedMemorySummary || data.summonEvents?.length) {
         const newLogEntries = (data.summonEvents ?? []).map(
