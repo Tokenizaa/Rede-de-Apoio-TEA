@@ -388,7 +388,7 @@ export function createApp() {
   });
 
   app.post('/api/ai/prep-consultation', requireAuth, aiLimiter, async (req: AuthRequest, res) => {
-    const { specialty, observations } = req.body ?? {};
+    const { specialty, observations, conversationId } = req.body ?? {};
     if (typeof specialty !== 'string' || typeof observations !== 'string' || !observations.trim()) {
       res.status(400).json({ error: 'Informe a especialidade e suas observações.' });
       return;
@@ -398,6 +398,15 @@ export function createApp() {
         specialty,
         observations,
       });
+      if (typeof conversationId === 'string' && /^[a-zA-Z0-9_-]{1,128}$/.test(conversationId)) {
+        await assertConversationParticipant(conversationId, req.user!.uid);
+        await persistAgentReply({
+          conversationId,
+          actorUid: req.user!.uid,
+          answer: reply.answer,
+          respondingAgent: reply.respondingAgent,
+        });
+      }
       res.json(reply);
     } catch (err: unknown) {
       res.status(err instanceof AIUnavailableError ? 503 : 502).json({
