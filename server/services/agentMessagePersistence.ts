@@ -139,3 +139,61 @@ export async function persistAgentReply(input: AgentReplyPersistenceInput): Prom
   if (persisted.length > 0) await batch.commit();
   return persisted;
 }
+
+
+export async function assertPrivateAIConversationOwner(conversationId: string, uid: string): Promise<void> {
+  const conversation = await adminDb.collection('ai_conversations').doc(conversationId).get();
+  if (!conversation.exists || conversation.data()?.ownerUid !== uid) {
+    throw new Error('Você não tem acesso a esta conversa privada com a IA.');
+  }
+}
+
+export async function persistPrivateAIReply(input: {
+  conversationId: string;
+  ownerUid: string;
+  answer: string;
+  modelUsed?: string;
+  fallbackUsed?: boolean;
+  agentTurns?: AgentReplyTurn[];
+  citations?: string[];
+  citationIds?: string[];
+}): Promise<string[]> {
+  await assertPrivateAIConversationOwner(input.conversationId, input.ownerUid);
+  const conversationRef = adminDb.collection('ai_conversations').doc(input.conversationId);
+  const turns = (input.agentTurns ?? [])
+    .filter((turn) => typeof turn.content === 'string' && turn.content.trim())
+    .slice(0, 12);
+  const publishedTurns = turns.length > 0
+    ? turns
+    : [{ agentName: 'Assistente', specialty: '', content: input.answer }];
+  const batch = adminDb.batch();
+  const messageIds: string[] = [];
+
+  for (let index = 0; index < publishedTurns.length; index += 1) {
+    const turn = publishedTurns[index];
+    const messageRef = conversationRef.collection('messages').doc();
+    const modelLabel = [
+      turn.agentName,
+      turn.specialty,
+      input.modelUsed || 'Nemotron',
+    ].filter(Boolean).join(' · ').slice(0, 120);
+    batch.create(messageRef, {
+      role: 'assistant',
+      content: String(turn.content || input.answer).trim().slice(0, 8000),
+      modelUsed: modelLabel,
+      fallbackUsed: Boolean(input.fallbackUsed),
+      ...(index === publishedTurns.length - 1 && input.citations?.length
+        ? { citations: input.citations.slice(0, 8) }
+        : {}),
+      ...(index === publishedTurns.length - 1 && input.citationIds?.length
+        ? { citationIds: input.citationIds.slice(0, 8) }
+        : {}),
+      createdAt: FieldValue.serverTimestamp(),
+    });
+    messageIds.push(messageRef.id);
+  }
+
+  batch.update(conversationRef, { updatedAt: FieldValue.serverTimestamp() });
+  await batch.commit();
+  return messageIds;
+}
