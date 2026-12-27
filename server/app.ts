@@ -422,6 +422,14 @@ export function createApp() {
       res.status(400).json({ error: 'Informe a especialidade e suas observações.' });
       return;
     }
+    if (aiConversationId !== undefined && (typeof aiConversationId !== 'string' || !/^[a-zA-Z0-9_-]{1,128}$/.test(aiConversationId))) {
+      res.status(400).json({ error: 'Identificador da conversa privada inválido.' });
+      return;
+    }
+    if (conversationId !== undefined && aiConversationId !== undefined) {
+      res.status(400).json({ error: 'Informe apenas uma conversa de destino.' });
+      return;
+    }
     try {
       const reply = await aiAssistantService.prepareConsultationQuestions({
         specialty,
