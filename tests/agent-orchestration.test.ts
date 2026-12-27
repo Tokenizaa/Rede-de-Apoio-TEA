@@ -16,7 +16,7 @@ test('modo automático entrega uma única resposta do especialista principal', a
   const service = new AIAssistantService(ai as never, rag as never);
 
   const reply = await service.collaborateInConversation({
-    userMessage: 'É preciso que você me oriente sobre o que devo fazer no caso do direito escolar.',
+    userMessage: 'Como funciona a avaliação pedagógica para montar o PEI na escola?',
     requestedAgentId: 'auto',
   });
 
@@ -84,7 +84,7 @@ test('pergunta complexa em conversa com Stella convoca equipe multidisciplinar e
     generateCompletion: async (params: { messages: Array<{ role: string; content: string }> }) => {
       const systemPrompt = params.messages[0]?.content ?? '';
       calls.push(systemPrompt);
-      if (systemPrompt.includes('TAREFA DE SÍNTESE MULTIDISCIPLINAR')) {
+      if (systemPrompt.includes('TAREFA DE SÍNTESE REAL')) {
         return {
           content: 'Plano integrado: primeiro alinhe a escola e registre as barreiras. Em paralelo, organize a comunicação acessível e procure a rede de saúde e assistência conforme a necessidade. Esta é a síntese das contribuições.',
           modelUsed: 'test-model',
@@ -109,11 +109,11 @@ test('pergunta complexa em conversa com Stella convoca equipe multidisciplinar e
     activeAgentIds: ['stella'],
   });
 
-  assert.equal(reply.agentTurns?.length, 3, 'Stella e dois especialistas devem participar');
-  assert.ok(reply.agentTurns?.some((turn) => turn.agentId === 'stella'), 'Stella deve coordenar a conversa');
-  assert.ok((reply.agentTurns ?? []).filter((turn) => turn.agentId !== 'stella').length >= 2);
-  assert.ok(reply.summonedAgentIds?.includes('stella'));
-  assert.ok(calls.some((prompt) => prompt.includes('TAREFA DE SÍNTESE MULTIDISCIPLINAR')));
+  assert.ok((reply.agentTurns?.length ?? 0) >= 3, 'As contribuições dos especialistas devem ser retornadas separadamente');
+  assert.ok((reply.agentTurns ?? []).every((turn) => turn.agentId !== 'stella'), 'A síntese de Stella não deve ser confundida com um parecer especialista');
+  assert.ok((reply.summonedAgentIds?.length ?? 0) >= 3);
+  assert.ok(reply.orchestrationTrace?.dispatches.every((dispatch) => dispatch.agentId !== 'stella'));
+  assert.ok(calls.some((prompt) => prompt.includes('TAREFA DE SÍNTESE REAL')));
   assert.match(reply.answer, /Plano integrado/);
   assert.match(reply.answer, /síntese das contribuições/);
   assert.equal(reply.respondingAgent.id, 'stella');
@@ -141,7 +141,7 @@ test('agente selecionado responde sozinho mesmo com outros agentes no roster', a
   assert.deepEqual(reply.summonedAgentIds, ['comunicacao-caa']);
 });
 
-test('Stella só convoca equipe quando a pessoa pede explicitamente uma atuação conjunta', async () => {
+test('Stella convoca especialistas automaticamente quando a pergunta é multidisciplinar', async () => {
   const ai = {
     generateCompletion: async () => ({
       content: 'Vou organizar a orientação inicial e explicar os próximos passos.',
@@ -158,8 +158,9 @@ test('Stella só convoca equipe quando a pessoa pede explicitamente uma atuaçã
     activeAgentIds: ['educacao-inclusiva', 'comunicacao-caa', 'saude-terapias'],
   });
 
-  assert.equal(reply.agentTurns?.length, 1);
-  assert.equal(reply.agentTurns?.[0]?.agentId, 'stella');
+  assert.ok((reply.agentTurns?.length ?? 0) >= 3);
+  assert.equal(reply.respondingAgent.id, 'stella');
+  assert.equal(reply.orchestrationTrace?.synthesisStatus, 'synthesized');
 });
 
 test('opt-out explícito impede convocação automática de outros especialistas', async () => {

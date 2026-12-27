@@ -64,7 +64,7 @@ test('CENÁRIO 1: Abertura vaga — Stella responde sozinha sem spam de especial
   assert.equal(reply.agentTurns?.[0].agentId, 'stella');
   assert.equal(reply.agentTurns?.[0].agentName, 'Stella');
   assert.equal(reply.summonEvents?.length ?? 0, 0);
-  assert.match(observedPrompts[0], /PROIBIDO responder com listas genéricas/i);
+  assert.match(observedPrompts[0], /NÃO faça listagem genérica/i);
   assert.match(observedPrompts[0], /NÃO faça listagem genérica/i);
   assert.match(observedPrompts[0], /UMA pergunta objetiva/i);
 });

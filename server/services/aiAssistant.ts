@@ -626,7 +626,7 @@ export class AIAssistantService {
 
     const timestamp = new Date().toISOString();
     const summonEvents: SummonEvent[] = [
-      ...orchestration.trace.dispatches.map((dispatch) => ({
+      ...orchestration.trace.dispatches.filter((dispatch) => dispatch.agentId !== 'stella').map((dispatch) => ({
         agentId: dispatch.agentId,
         agentName: dispatch.agentName,
         reason: dispatch.rationale,

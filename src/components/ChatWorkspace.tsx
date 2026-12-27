@@ -1412,6 +1412,19 @@ const UnifiedConversationThread: React.FC<UnifiedThreadProps> = ({
         summonEvents?: Array<{ agentName: string; status: string; reason: string; timestamp: string }>;
         emergencyGuidance?: string;
         fallbackUsed?: boolean;
+        orchestrationTrace?: {
+          runId: string;
+          complexity: string;
+          mode: string;
+          requiredDomains: string[];
+          dispatches: Array<{ agentId: string; agentName: string; status: string; latencyMs: number; usedInSynthesis: boolean }>;
+          skippedAgents: Array<{ agentId: string; agentName: string; reason: string }>;
+          review: { missingDomains: string[]; divergences: string[]; boundaryWarnings: string[] };
+          synthesisStatus: string;
+          totalLatencyMs: number;
+          modelUsed: string;
+          fallbackUsed: boolean;
+        };
       }>(response);
 
       if (!response.ok) {
@@ -1499,10 +1512,30 @@ const UnifiedConversationThread: React.FC<UnifiedThreadProps> = ({
         });
       }
 
-      if (data.updatedMemorySummary || data.summonEvents?.length) {
+      if (data.updatedMemorySummary || data.summonEvents?.length || data.orchestrationTrace) {
         const newLogEntries = (data.summonEvents ?? []).map(
           (ev) => `${ev.agentName} (${ev.status}): ${ev.reason}`,
         );
+        if (data.orchestrationTrace) {
+          const trace = data.orchestrationTrace;
+          const completed = trace.dispatches.filter((item) => item.status === 'completed');
+          const failed = trace.dispatches.filter((item) => item.status === 'failed' || item.status === 'timeout');
+          newLogEntries.push(
+            `Execução ${trace.runId}: ${trace.mode}/${trace.complexity}; síntese=${trace.synthesisStatus}; ${trace.totalLatencyMs}ms; modelo=${trace.modelUsed}.`,
+          );
+          if (completed.length) {
+            newLogEntries.push(`Consultados: ${completed.map((item) => item.agentName).join(', ')}.`);
+          }
+          if (failed.length) {
+            newLogEntries.push(`Indisponíveis: ${failed.map((item) => `${item.agentName} (${item.status})`).join(', ')}.`);
+          }
+          if (trace.review.missingDomains.length) {
+            newLogEntries.push(`Domínios não cobertos: ${trace.review.missingDomains.join(', ')}.`);
+          }
+          if (trace.review.divergences.length) {
+            newLogEntries.push(`Divergências revisadas: ${trace.review.divergences.length}.`);
+          }
+        }
         await saveConversationMemory({
           conversationId: conversation.id,
           memorySummary: data.updatedMemorySummary,
