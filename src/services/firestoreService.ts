@@ -1669,14 +1669,11 @@ export async function sendChatMessage(params: {
                 type: 'message',
                 title: isMentioned
                   ? `${params.senderName} mencionou você`
-                  : params.agentId
-                    ? 'Nova resposta de um agente'
-                    : `Nova mensagem de ${params.senderName}`,
+                  : `Nova mensagem de ${params.senderName}`,
                 body: params.body.trim().slice(0, 300) || 'Você recebeu um anexo.',
                 read: false,
                 conversationId: params.conversationId,
                 messageId: msgRef.id,
-                agentId: params.agentId || undefined,
                 senderUid: params.senderUid,
                 senderName: params.senderName.slice(0, 80),
                 createdAt: serverTimestamp(),
