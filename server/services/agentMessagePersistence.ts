@@ -107,6 +107,7 @@ export async function persistAgentReply(input: AgentReplyPersistenceInput): Prom
     latestBodyForPreview = body.slice(0, 180);
 
     for (const recipientUid of participantUids.slice(0, 50)) {
+      if (recipientUid === input.actorUid) continue;
       const memberRef = conversationRef.collection('members').doc(recipientUid);
       const notificationRef = adminDb.collection('notifications').doc(`agent_${messageRef.id.slice(0, 36)}_${recipientUid.slice(0, 36)}`);
       const member = await memberRef.get();
