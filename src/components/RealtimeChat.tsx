@@ -249,6 +249,7 @@ export const RealtimeChat: React.FC<RealtimeChatProps> = ({
 
   // Real-time listener for user's AI & specialist threads
   useEffect(() => {
+    setAiThreads([]);
     const aiQuery = query(
       collection(db, 'ai_conversations'),
       where('ownerUid', '==', profile.uid),
@@ -260,6 +261,7 @@ export const RealtimeChat: React.FC<RealtimeChatProps> = ({
         setAiThreads(
           snap.docs
             .map((d) => ({ id: d.id, ...(d.data() as Omit<AIConversation, 'id'>) }))
+            .filter((t) => t.ownerUid === profile.uid)
             .sort((a, b) => toMillis(b.updatedAt) - toMillis(a.updatedAt)),
         );
       },

@@ -109,6 +109,8 @@ export const AIAssistantView: React.FC<AIAssistantViewProps> = ({
   // Only maintain local thread list listener in standalone (non-embedded) mode
   useEffect(() => {
     if (embedded) return;
+    setThreads([]);
+    setMessages([]);
     const q = query(
       collection(db, 'ai_conversations'),
       where('ownerUid', '==', profile.uid),
@@ -126,6 +128,7 @@ export const AIAssistantView: React.FC<AIAssistantViewProps> = ({
             id: d.id,
             ...(d.data() as Omit<AIConversation, 'id'>),
           }))
+          .filter((t) => t.ownerUid === profile.uid)
           .sort((a, b) => toMs(b.updatedAt) - toMs(a.updatedAt));
         setThreads(list);
         if (!activeThreadIdRef.current && list.length > 0) {

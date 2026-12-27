@@ -4,6 +4,7 @@ import {
   BookOpen,
   Calendar,
   Compass,
+  LogOut,
   MessageSquare,
   Moon,
   MoreHorizontal,
@@ -65,6 +66,7 @@ import type {
   SupportGroup,
   UserRole,
 } from './types/domain';
+import { showDeviceNotification } from './utils/mobileNotifications';
 
 const TAB_TITLES: Record<ActiveTab, string> = {
   community: 'Comunidade',
@@ -115,7 +117,42 @@ export default function App() {
   const notifInitRef = useRef(false);
   const seenNotifIdsRef = useRef<Set<string>>(new Set());
   const lastDigestKeyRef = useRef<string | null>(null);
+  const prevAuthUidRef = useRef<string | null>(null);
   const routeNotificationRef = useRef<(n: NotificationItem) => void>(() => undefined);
+
+  const resetUserSessionState = () => {
+    setPublicProfile(null);
+    setPrivateProfile(null);
+    setRole('caregiver');
+    setPosts([]);
+    setPostsLoading(true);
+    setSavedPostIds(new Set());
+    setLikedPostIds(new Set());
+    setGroups([]);
+    setConversations([]);
+    setActiveConversationId(null);
+    setChatThreadOpen(false);
+    setDirectoryUsers([]);
+    setDirectoryUsersError(null);
+    setBlockedUids(new Set());
+    setContents([]);
+    setSelectedLibraryContentId(null);
+    setFavoriteLibIds(new Set());
+    setProfessionals([]);
+    setEvents([]);
+    setNotifications([]);
+    setNotifDrawerOpen(false);
+    setMoreMenuOpen(false);
+    setActiveTab('chat');
+    notifInitRef.current = false;
+    seenNotifIdsRef.current.clear();
+    lastDigestKeyRef.current = null;
+  };
+
+  const handleSignOut = async () => {
+    resetUserSessionState();
+    await logOut();
+  };
 
   useEffect(() => {
     const root = document.documentElement;
@@ -127,15 +164,59 @@ export default function App() {
   useEffect(() => {
     testFirestoreConnection();
     const unsub = onAuthStateChanged(auth, (user) => {
+      const nextUid = user?.uid ?? null;
+      const prevUid = prevAuthUidRef.current;
+      if (nextUid !== prevUid) {
+        prevAuthUidRef.current = nextUid;
+        if (prevUid !== null) {
+          resetUserSessionState();
+        }
+      }
       setFirebaseUser(user);
       setAuthReady(true);
-      if (!user) {
-        setPublicProfile(null);
-        setPrivateProfile(null);
-        setRole('caregiver');
-      }
     });
     return unsub;
+  }, []);
+
+  // Deep-link handling when tapping a mobile/SW notification (open window or fresh launch)
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const params = new URLSearchParams(window.location.search);
+    const paramConvId = params.get('conversationId');
+    const paramContentId = params.get('contentId');
+    const paramTab = params.get('tab') as ActiveTab | null;
+    if (paramConvId || paramContentId || paramTab) {
+      if (paramConvId) {
+        setActiveConversationId(paramConvId);
+        setActiveTab('chat');
+        setChatThreadOpen(true);
+      } else if (paramContentId) {
+        setSelectedLibraryContentId(paramContentId);
+        setActiveTab('library');
+      } else if (paramTab && paramTab in TAB_TITLES) {
+        setActiveTab(paramTab);
+      }
+      params.delete('conversationId');
+      params.delete('contentId');
+      params.delete('tab');
+      const nextSearch = params.toString();
+      window.history.replaceState({}, '', `${window.location.pathname}${nextSearch ? `?${nextSearch}` : ''}${window.location.hash}`);
+    }
+
+    if (!('serviceWorker' in navigator)) return;
+    const handleSwMessage = (event: MessageEvent) => {
+      const payload = event.data as { type?: string; data?: Partial<NotificationItem> & { notificationId?: string } } | null;
+      if (!payload || payload.type !== 'NOTIFICATION_CLICK' || !payload.data) return;
+      const data = payload.data;
+      if (data.notificationId) {
+        void markNotificationRead(data.notificationId);
+      }
+      routeNotificationRef.current(data as NotificationItem);
+    };
+    navigator.serviceWorker.addEventListener('message', handleSwMessage);
+    return () => {
+      navigator.serviceWorker.removeEventListener('message', handleSwMessage);
+    };
   }, []);
 
   const isVerifiedUser = Boolean(firebaseUser && firebaseUser.emailVerified);
@@ -190,14 +271,15 @@ export default function App() {
     };
   }, [authReady, firebaseUser, isVerifiedUser]);
 
-  // Real-time Firestore listeners (strictly gated on authReady && isVerifiedUser && publicProfile)
+  // Real-time Firestore listeners (strictly gated on authReady && isVerifiedUser && matching publicProfile.uid)
   useEffect(() => {
-    if (!authReady || !isVerifiedUser || !firebaseUser || !publicProfile) return;
+    if (!authReady || !isVerifiedUser || !firebaseUser || !publicProfile || publicProfile.uid !== firebaseUser.uid) return;
     const uid = firebaseUser.uid;
-    // Reset the first-snapshot baseline whenever the authenticated account changes.
+    // Reset the first-snapshot baseline and user-scoped lists whenever the authenticated account changes.
     notifInitRef.current = false;
     seenNotifIdsRef.current.clear();
     setNotifications([]);
+    setConversations([]);
 
     const toEpochMs = (ts: unknown): number => {
       if (ts && typeof ts === 'object' && 'toMillis' in ts && typeof (ts as { toMillis: () => number }).toMillis === 'function') {
@@ -261,11 +343,11 @@ export default function App() {
         limit(100),
       ),
       (snap) => {
-        setConversations(
-          snap.docs
-            .map((d) => ({ id: d.id, ...(d.data() as Omit<Conversation, 'id'>) }))
-            .sort((a, b) => toEpochMs(b.lastMessageAt) - toEpochMs(a.lastMessageAt)),
-        );
+        const scoped = snap.docs
+          .map((d) => ({ id: d.id, ...(d.data() as Omit<Conversation, 'id'>) }))
+          .filter((c) => Array.isArray(c.participantUids) && c.participantUids.includes(uid))
+          .sort((a, b) => toEpochMs(b.lastMessageAt) - toEpochMs(a.lastMessageAt));
+        setConversations(scoped);
       },
       (err) => handleFirestoreError(err, OperationType.LIST, 'conversations'),
     );
@@ -334,6 +416,7 @@ export default function App() {
       (snap) => {
         const nextList = snap.docs
           .map((d) => ({ id: d.id, ...(d.data() as Omit<NotificationItem, 'id'>) }))
+          .filter((n) => n.recipientUid === uid)
           .sort((a, b) => toEpochMs(b.createdAt) - toEpochMs(a.createdAt));
 
         if (!notifInitRef.current) {
@@ -343,23 +426,25 @@ export default function App() {
           for (const item of nextList) {
             if (!seenNotifIdsRef.current.has(item.id)) {
               seenNotifIdsRef.current.add(item.id);
-              if (
-                !item.read
-                && typeof window !== 'undefined'
-                && 'Notification' in window
-                && Notification.permission === 'granted'
-              ) {
-                try {
-                  const browserNotif = new Notification(item.title, { body: item.body });
-                  browserNotif.onclick = () => {
-                    window.focus();
+              if (!item.read) {
+                void showDeviceNotification({
+                  title: item.title,
+                  body: item.body,
+                  tag: item.id,
+                  data: {
+                    notificationId: item.id,
+                    conversationId: item.conversationId,
+                    postId: item.postId,
+                    contentId: item.contentId,
+                    groupId: item.groupId,
+                    eventId: item.eventId,
+                    targetTab: item.targetTab,
+                  },
+                  onDesktopClick: () => {
                     void markNotificationRead(item.id);
                     routeNotificationRef.current(item);
-                    browserNotif.close();
-                  };
-                } catch {
-                  // non-fatal browser notification error
-                }
+                  },
+                });
               }
             }
           }
@@ -469,7 +554,7 @@ export default function App() {
     );
   }
 
-  if (!publicProfile || !privateProfile) {
+  if (!publicProfile || !privateProfile || publicProfile.uid !== firebaseUser.uid) {
     return null;
   }
 
@@ -732,11 +817,13 @@ export default function App() {
           {activeTab === 'community' && (
             <>
               <OnboardingBanner
+                key={`onb_${publicProfile.uid}`}
                 profile={publicProfile}
                 onNavigate={handleSelectTab}
                 onProfileUpdated={setPublicProfile}
               />
               <CommunityFeed
+                key={publicProfile.uid}
                 profile={publicProfile}
                 posts={posts}
                 savedPostIds={savedPostIds}
@@ -749,6 +836,7 @@ export default function App() {
 
           {activeTab === 'chat' && (
             <ChatWorkspace
+              key={publicProfile.uid}
               profile={publicProfile}
               onNavigate={handleSelectTab}
               onOpenContent={handleOpenContentItem}
@@ -768,6 +856,7 @@ export default function App() {
 
           {activeTab === 'groups' && (
             <SupportGroups
+              key={publicProfile.uid}
               profile={publicProfile}
               groups={groups}
               onOpenGroupChat={handleOpenGroupChat}
@@ -776,6 +865,7 @@ export default function App() {
 
           {activeTab === 'library' && (
             <KnowledgeLibrary
+              key={publicProfile.uid}
               profile={publicProfile}
               contents={contents}
               favoriteIds={favoriteLibIds}
@@ -785,23 +875,26 @@ export default function App() {
           )}
 
           {activeTab === 'professionals' && (
-            <ProfessionalsDirectory profile={publicProfile} professionals={professionals} />
+            <ProfessionalsDirectory key={publicProfile.uid} profile={publicProfile} professionals={professionals} />
           )}
 
-          {activeTab === 'events' && <EventsView profile={publicProfile} events={events} />}
+          {activeTab === 'events' && <EventsView key={publicProfile.uid} profile={publicProfile} events={events} />}
 
           {activeTab === 'profile' && (
             <ProfileAndLgpdView
+              key={publicProfile.uid}
               publicProfile={publicProfile}
               privateProfile={privateProfile}
               role={role}
               onPublicUpdated={setPublicProfile}
               onPrivateUpdated={setPrivateProfile}
+              onSignOut={handleSignOut}
             />
           )}
 
           {activeTab === 'admin' && (
             <AdminPanelView
+              key={publicProfile.uid}
               currentUid={publicProfile.uid}
               currentDisplayName={publicProfile.displayName}
               role={role}
@@ -929,16 +1022,26 @@ export default function App() {
               ))}
             </div>
 
-            <div className="pt-2 border-t border-[#DDE5E1] dark:border-[#24332D] flex items-center justify-between gap-2">
+            <div className="pt-2 border-t border-[#DDE5E1] dark:border-[#24332D] flex flex-wrap items-center justify-between gap-2">
               <PWAInstallButton />
-              <button
-                type="button"
-                onClick={() => setDarkMode((d) => !d)}
-                className="min-h-[40px] px-3 rounded-xl border border-[#DDE5E1] dark:border-[#24332D] text-xs font-medium inline-flex items-center gap-2"
-              >
-                {darkMode ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
-                {darkMode ? 'Claro' : 'Escuro'}
-              </button>
+              <div className="flex items-center gap-2 ml-auto">
+                <button
+                  type="button"
+                  onClick={() => setDarkMode((d) => !d)}
+                  className="min-h-[40px] px-3 rounded-xl border border-[#DDE5E1] dark:border-[#24332D] text-xs font-medium inline-flex items-center gap-2"
+                >
+                  {darkMode ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
+                  {darkMode ? 'Claro' : 'Escuro'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void handleSignOut()}
+                  className="min-h-[40px] px-3 rounded-xl border border-red-200 dark:border-red-900/60 text-red-700 dark:text-red-300 text-xs font-medium inline-flex items-center gap-1.5 hover:bg-red-50 dark:hover:bg-red-950/30"
+                >
+                  <LogOut className="w-4 h-4" />
+                  Sair
+                </button>
+              </div>
             </div>
           </div>
         </div>

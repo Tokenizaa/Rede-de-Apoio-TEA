@@ -201,6 +201,8 @@ export const ChatWorkspace: React.FC<Props> = ({
   const [mixedAgentIds, setMixedAgentIds] = useState<string[]>(['stella']);
 
   useEffect(() => {
+    setThreads([]);
+    setActive(null);
     const q = query(collection(db, 'ai_conversations'), where('ownerUid', '==', profile.uid), limit(50));
     return onSnapshot(
       q,
@@ -208,6 +210,7 @@ export const ChatWorkspace: React.FC<Props> = ({
         setThreads(
           snap.docs
             .map((d) => ({ id: d.id, ...d.data() } as AIConversation))
+            .filter((t) => t.ownerUid === profile.uid)
             .sort((a, b) => millis(b.updatedAt) - millis(a.updatedAt)),
         ),
       (err) => handleFirestoreError(err, OperationType.LIST, 'ai_conversations'),
@@ -216,11 +219,13 @@ export const ChatWorkspace: React.FC<Props> = ({
 
   useEffect(() => {
     if (!activeConversationId) return;
-    const conv = conversations.find((c) => c.id === activeConversationId);
+    const conv = conversations.find(
+      (c) => c.id === activeConversationId && Array.isArray(c.participantUids) && c.participantUids.includes(profile.uid),
+    );
     if (conv) {
       setActive({ type: conv.type === 'group' ? 'group' : 'human', id: conv.id, title: conv.title });
     }
-  }, [activeConversationId, conversations]);
+  }, [activeConversationId, conversations, profile.uid]);
 
   useEffect(() => {
     if (active?.type === 'human' || active?.type === 'group') {
@@ -232,10 +237,12 @@ export const ChatWorkspace: React.FC<Props> = ({
   }, [active, onSelectConversation, onThreadOpenChange]);
 
   const activeHuman = active && active.type !== 'ai'
-    ? conversations.find((c) => c.id === active.id) ?? null
+    ? conversations.find(
+        (c) => c.id === active.id && Array.isArray(c.participantUids) && c.participantUids.includes(profile.uid),
+      ) ?? null
     : null;
   const activeThread = active?.type === 'ai'
-    ? threads.find((t) => t.id === active.id) ?? null
+    ? threads.find((t) => t.id === active.id && t.ownerUid === profile.uid) ?? null
     : null;
   const legacyAgentId = active?.type === 'ai'
     ? active.agentId || inferSpecialistIdFromTitle(activeThread?.title)
@@ -244,6 +251,7 @@ export const ChatWorkspace: React.FC<Props> = ({
   const visibleConversations = useMemo(() => {
     const unified = conversations
       .filter((c) => {
+        if (!Array.isArray(c.participantUids) || !c.participantUids.includes(profile.uid)) return false;
         if (c.type === 'direct' && c.participantUids.length === 2) {
           const otherUid = c.participantUids.find((uid) => uid !== profile.uid);
           if (otherUid && blockedUids.has(otherUid)) return false;

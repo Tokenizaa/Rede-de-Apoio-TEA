@@ -635,9 +635,14 @@ service cloud.firestore {
       match /members/{uid} {
         allow get: if isValidId(uid) && isVerified() && (
           isOwner(uid)
-          || exists(/databases/$(database)/documents/conversations/$(conversationId)/members/$(request.auth.uid))
+          || (exists(/databases/$(database)/documents/conversations/$(conversationId)/members/$(request.auth.uid))
+              && exists(/databases/$(database)/documents/conversations/$(conversationId))
+              && request.auth.uid in get(/databases/$(database)/documents/conversations/$(conversationId)).data.participantUids)
         );
-        allow list: if isVerified() && exists(/databases/$(database)/documents/conversations/$(conversationId)/members/$(request.auth.uid));
+        allow list: if isVerified()
+          && exists(/databases/$(database)/documents/conversations/$(conversationId)/members/$(request.auth.uid))
+          && exists(/databases/$(database)/documents/conversations/$(conversationId))
+          && request.auth.uid in get(/databases/$(database)/documents/conversations/$(conversationId)).data.participantUids;
         allow create: if isValidId(uid) && isVerified() && existsAfter(/databases/$(database)/documents/conversations/$(conversationId))
           && isValidConversationMember(incoming()) && incoming().uid == uid && incoming().joinedAt == request.time
           && (
@@ -649,7 +654,10 @@ service cloud.firestore {
           )
           && uid in getAfter(/databases/$(database)/documents/conversations/$(conversationId)).data.participantUids
           && request.auth.uid in getAfter(/databases/$(database)/documents/conversations/$(conversationId)).data.participantUids;
-        allow update: if isValidId(uid) && isVerified() && exists(/databases/$(database)/documents/conversations/$(conversationId)/members/$(request.auth.uid))
+        allow update: if isValidId(uid) && isVerified()
+          && exists(/databases/$(database)/documents/conversations/$(conversationId)/members/$(request.auth.uid))
+          && exists(/databases/$(database)/documents/conversations/$(conversationId))
+          && request.auth.uid in get(/databases/$(database)/documents/conversations/$(conversationId)).data.participantUids
           && isValidConversationMember(incoming()) && incoming().uid == existing().uid && incoming().joinedAt == existing().joinedAt
           && (
             (isOwner(uid) && incoming().diff(existing()).affectedKeys().hasOnly(['unreadCount', 'muted']))
@@ -659,10 +667,18 @@ service cloud.firestore {
       }
 
       match /messages/{messageId} {
-        allow get: if isValidId(messageId) && isVerified() && exists(/databases/$(database)/documents/conversations/$(conversationId)/members/$(request.auth.uid));
-        allow list: if isVerified() && exists(/databases/$(database)/documents/conversations/$(conversationId)/members/$(request.auth.uid));
+        allow get: if isValidId(messageId) && isVerified()
+          && exists(/databases/$(database)/documents/conversations/$(conversationId)/members/$(request.auth.uid))
+          && exists(/databases/$(database)/documents/conversations/$(conversationId))
+          && request.auth.uid in get(/databases/$(database)/documents/conversations/$(conversationId)).data.participantUids;
+        allow list: if isVerified()
+          && exists(/databases/$(database)/documents/conversations/$(conversationId)/members/$(request.auth.uid))
+          && exists(/databases/$(database)/documents/conversations/$(conversationId))
+          && request.auth.uid in get(/databases/$(database)/documents/conversations/$(conversationId)).data.participantUids;
         allow create: if isValidId(messageId) && isVerified()
           && exists(/databases/$(database)/documents/conversations/$(conversationId)/members/$(request.auth.uid))
+          && exists(/databases/$(database)/documents/conversations/$(conversationId))
+          && request.auth.uid in get(/databases/$(database)/documents/conversations/$(conversationId)).data.participantUids
           && isValidChatMessage(incoming())
           && incoming().senderUid == request.auth.uid
           // Agent identity is server-owned. Client SDK writes can only represent the authenticated human.
@@ -670,6 +686,8 @@ service cloud.firestore {
           && incoming().createdAt == request.time;
         allow update: if isValidId(messageId) && isVerified()
           && exists(/databases/$(database)/documents/conversations/$(conversationId)/members/$(request.auth.uid))
+          && exists(/databases/$(database)/documents/conversations/$(conversationId))
+          && request.auth.uid in get(/databases/$(database)/documents/conversations/$(conversationId)).data.participantUids
           && isValidChatMessage(incoming())
           && incoming().senderUid == existing().senderUid
           && incoming().createdAt == existing().createdAt

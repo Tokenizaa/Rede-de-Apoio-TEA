@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Bell, Download, Lock, Plus, Shield, Trash2, User } from 'lucide-react';
+import { Bell, Download, Lock, LogOut, Plus, Shield, Trash2, User } from 'lucide-react';
 import { authFetch, logOut } from '../lib/firebase';
 import {
   addChildPrivateProfile,
@@ -10,6 +10,7 @@ import {
   updatePublicProfile,
 } from '../services/firestoreService';
 import type { ChildPrivateProfile, PrivateProfile, PublicProfile, UserRole } from '../types/domain';
+import { getNotificationSupportStatus, showDeviceNotification } from '../utils/mobileNotifications';
 
 interface ProfileAndLgpdViewProps {
   publicProfile: PublicProfile;
@@ -17,6 +18,7 @@ interface ProfileAndLgpdViewProps {
   role: UserRole;
   onPublicUpdated: (next: PublicProfile) => void;
   onPrivateUpdated: (next: PrivateProfile) => void;
+  onSignOut?: () => Promise<void> | void;
 }
 
 export const ProfileAndLgpdView: React.FC<ProfileAndLgpdViewProps> = ({
@@ -25,6 +27,7 @@ export const ProfileAndLgpdView: React.FC<ProfileAndLgpdViewProps> = ({
   role,
   onPublicUpdated,
   onPrivateUpdated,
+  onSignOut,
 }) => {
   const [displayName, setDisplayName] = useState(publicProfile.displayName);
   const [bio, setBio] = useState(publicProfile.bio ?? '');
@@ -37,9 +40,9 @@ export const ProfileAndLgpdView: React.FC<ProfileAndLgpdViewProps> = ({
   const [notifyMessages, setNotifyMessages] = useState(privateProfile.notifyMessages);
   const [notifyEvents, setNotifyEvents] = useState(privateProfile.notifyEvents);
   const [notifyEditorial, setNotifyEditorial] = useState(privateProfile.notifyEditorial !== false);
-  const [browserPermission, setBrowserPermission] = useState<string>(() =>
-    typeof window !== 'undefined' && 'Notification' in window ? Notification.permission : 'unsupported',
-  );
+  const [notifSupport, setNotifSupport] = useState(() => getNotificationSupportStatus());
+  const browserPermission = notifSupport.permission;
+  const [testingNotif, setTestingNotif] = useState(false);
 
   const [childrenList, setChildrenList] = useState<ChildPrivateProfile[]>([]);
   const [childNickname, setChildNickname] = useState('');
@@ -51,6 +54,7 @@ export const ProfileAndLgpdView: React.FC<ProfileAndLgpdViewProps> = ({
   const [statusMsg, setStatusMsg] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [savingProfile, setSavingProfile] = useState(false);
+  const [signingOut, setSigningOut] = useState(false);
   const [addingChild, setAddingChild] = useState(false);
   const [deletingChildId, setDeletingChildId] = useState<string | null>(null);
   const [exportingData, setExportingData] = useState(false);
@@ -181,12 +185,34 @@ export const ProfileAndLgpdView: React.FC<ProfileAndLgpdViewProps> = ({
     }
   };
 
+  const handleSignOutClick = async () => {
+    setSigningOut(true);
+    setStatusMsg(null);
+    try {
+      if (onSignOut) {
+        await onSignOut();
+      } else {
+        await logOut();
+      }
+    } catch (error) {
+      setStatusMsg({
+        type: 'error',
+        text: error instanceof Error ? error.message : 'Não foi possível encerrar a sessão agora.',
+      });
+      setSigningOut(false);
+    }
+  };
+
   const handleDeleteAccount = async () => {
     setDeletingAccount(true);
     setStatusMsg(null);
     try {
       await deleteAllMyUserData(publicProfile.uid);
-      await logOut();
+      if (onSignOut) {
+        await onSignOut();
+      } else {
+        await logOut();
+      }
     } catch (error) {
       setStatusMsg({
         type: 'error',
@@ -202,11 +228,22 @@ export const ProfileAndLgpdView: React.FC<ProfileAndLgpdViewProps> = ({
 
   return (
     <div className="space-y-6">
-      <div>
-        <h2 className="text-xl font-semibold">Meu espaço, preferências e privacidade</h2>
-        <p className="text-sm text-[#4A5A54] dark:text-[#A3B5AE]">
-          E-mail verificado: {privateProfile.email} · Todos os campos abaixo são opcionais.
-        </p>
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="min-w-0">
+          <h2 className="text-xl font-semibold">Meu espaço, preferências e privacidade</h2>
+          <p className="text-sm text-[#4A5A54] dark:text-[#A3B5AE]">
+            E-mail verificado: {privateProfile.email} · Todos os campos abaixo são opcionais.
+          </p>
+        </div>
+        <button
+          type="button"
+          disabled={signingOut}
+          onClick={() => void handleSignOutClick()}
+          className="min-h-[42px] px-4 py-2 rounded-xl border border-red-200 dark:border-red-900/60 bg-white dark:bg-[#141D1A] text-red-700 dark:text-red-300 hover:bg-red-50 dark:hover:bg-red-950/30 text-sm font-medium inline-flex items-center gap-2 shrink-0 disabled:opacity-60 transition-colors"
+        >
+          <LogOut className="w-4 h-4" />
+          <span>{signingOut ? 'Saindo...' : 'Sair da conta'}</span>
+        </button>
       </div>
 
       {statusMsg && (
@@ -347,38 +384,95 @@ export const ProfileAndLgpdView: React.FC<ProfileAndLgpdViewProps> = ({
             </label>
           </div>
 
-          <div className="p-3.5 rounded-xl bg-[#F6F8F7] dark:bg-[#0D1311] border border-[#DDE5E1] dark:border-[#24332D] space-y-2 text-xs">
+          <div className="p-3.5 rounded-xl bg-[#F6F8F7] dark:bg-[#0D1311] border border-[#DDE5E1] dark:border-[#24332D] space-y-2.5 text-xs">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="font-semibold inline-flex items-center gap-1.5">
                 <Bell className="w-3.5 h-3.5 text-[#1E6B5C] dark:text-[#4DB69F]" />
-                Alertas no navegador
+                Alertas neste dispositivo
               </span>
               <span className="text-[#4A5A54] dark:text-[#A3B5AE]">
                 {browserPermission === 'granted'
                   ? 'Permitidos'
                   : browserPermission === 'denied'
                     ? 'Bloqueados no navegador'
-                    : browserPermission === 'unsupported'
-                      ? 'Navegador sem suporte'
-                      : 'Aguardando permissão'}
+                    : notifSupport.iosNeedsInstall
+                      ? 'Instale na tela inicial (iOS)'
+                      : browserPermission === 'unsupported'
+                        ? 'Navegador sem suporte'
+                        : 'Aguardando permissão'}
               </span>
             </div>
+
+            {notifSupport.iosNeedsInstall && (
+              <p className="p-2.5 rounded-lg bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-900/60 text-amber-800 dark:text-amber-200">
+                No iPhone ou iPad, as notificações exigem adicionar o aplicativo à Tela de Início: toque em <strong>Compartilhar</strong> no Safari e depois em <strong>Adicionar à Tela de Início</strong>.
+              </p>
+            )}
+
             {browserPermission === 'default' && (
               <button
                 type="button"
                 onClick={async () => {
                   if (typeof window !== 'undefined' && 'Notification' in window) {
                     const result = await Notification.requestPermission();
-                    setBrowserPermission(result);
+                    setNotifSupport({ ...getNotificationSupportStatus(), permission: result });
+                    if (result === 'granted') {
+                      setStatusMsg({ type: 'success', text: 'Permissão concedida! Você já pode testar o alerta neste dispositivo.' });
+                    }
                   }
                 }}
-                className="min-h-[36px] px-3 py-1.5 rounded-lg bg-[#1E6B5C] text-white font-medium"
+                className="min-h-[38px] px-3.5 py-1.5 rounded-lg bg-[#1E6B5C] hover:bg-[#175549] text-white font-medium"
               >
-                Ativar avisos neste navegador
+                Ativar avisos neste dispositivo
               </button>
             )}
+
+            {browserPermission === 'granted' && (
+              <button
+                type="button"
+                disabled={testingNotif}
+                onClick={async () => {
+                  setTestingNotif(true);
+                  setStatusMsg(null);
+                  const res = await showDeviceNotification({
+                    title: 'Stella — Teste de notificação',
+                    body: 'Os alertas neste dispositivo estão ativos enquanto o app está aberto.',
+                    tag: 'stella-test-notification',
+                    data: { targetTab: 'profile' },
+                  });
+                  setTestingNotif(false);
+                  if (res.ok) {
+                    setStatusMsg({
+                      type: 'success',
+                      text:
+                        res.via === 'service-worker'
+                          ? 'Notificação de teste enviada via Service Worker do celular/navegador.'
+                          : 'Notificação de teste exibida pelo navegador.',
+                    });
+                  } else if ('reason' in res) {
+                    setStatusMsg({
+                      type: 'error',
+                      text:
+                        res.reason === 'ios-install-required'
+                          ? 'No iPhone/iPad, adicione o app à Tela de Início antes de ativar notificações.'
+                          : `Não foi possível exibir o alerta neste dispositivo (${res.message || res.reason}).`,
+                    });
+                  }
+                }}
+                className="min-h-[38px] px-3.5 py-1.5 rounded-lg border border-[#1E6B5C] text-[#1E6B5C] dark:text-[#4DB69F] dark:border-[#4DB69F] font-medium hover:bg-[#E7F3F0] dark:hover:bg-[#193029] disabled:opacity-60"
+              >
+                {testingNotif ? 'Enviando teste...' : 'Testar notificação neste dispositivo'}
+              </button>
+            )}
+
+            {browserPermission === 'denied' && (
+              <p className="text-amber-700 dark:text-amber-300">
+                As notificações estão bloqueadas. Para reativar no celular, abra as configurações do navegador ou do site e altere a permissão de <strong>Notificações</strong> para <strong>Permitir</strong>.
+              </p>
+            )}
+
             <p className="text-[#6B7B74] dark:text-[#84968F]">
-              Os avisos dentro do aplicativo e do navegador funcionam enquanto a plataforma está aberta. O recebimento de notificações push com o aplicativo fechado ainda não está habilitado nem validado nesta versão. Uma chave VAPID isolada não comprova a entrega; esse recurso depende de registro FCM, service worker e teste real de envio e recebimento.
+              Os avisos dentro do aplicativo e do navegador usam o Service Worker enquanto a plataforma está aberta (compatível com Android e iOS instalado). O recebimento de notificações push com o aplicativo fechado ainda não está habilitado nem validado nesta versão. Uma chave VAPID isolada não comprova a entrega; esse recurso depende de registro FCM, service worker e teste real de envio e recebimento.
             </p>
           </div>
 
@@ -519,10 +613,12 @@ export const ProfileAndLgpdView: React.FC<ProfileAndLgpdViewProps> = ({
               </button>
               <button
                 type="button"
-                onClick={() => logOut()}
-                className="min-h-[40px] px-4 py-2 rounded-xl border border-[#DDE5E1] dark:border-[#24332D] text-xs font-medium hover:bg-[#EFF3F1] dark:hover:bg-[#192420]"
+                disabled={signingOut}
+                onClick={() => void handleSignOutClick()}
+                className="min-h-[40px] px-4 py-2 rounded-xl border border-red-200 dark:border-red-900/60 text-red-700 dark:text-red-300 text-xs font-medium inline-flex items-center gap-1.5 hover:bg-red-50 dark:hover:bg-red-950/30 disabled:opacity-60"
               >
-                Encerrar sessão
+                <LogOut className="w-4 h-4" />
+                {signingOut ? 'Saindo...' : 'Encerrar sessão'}
               </button>
             </div>
 
