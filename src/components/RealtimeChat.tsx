@@ -548,7 +548,12 @@ export const RealtimeChat: React.FC<RealtimeChatProps> = ({
       try {
         const agentResponse = await authFetch('/api/ai/group-chat', {
           method: 'POST',
-          body: JSON.stringify({ message: bodyText, agentId: selectedAgentId }),
+          body: JSON.stringify({
+            message: bodyText,
+            conversationId: activeHumanConversation?.id,
+            agentId: selectedAgentId,
+            collaborative: true,
+          }),
         });
         const data = await readApiResponse<{ error?: string; answer?: string; citations?: Array<{ title?: string; sourceName?: string }>; respondingAgent?: { id?: string }; emergencyGuidance?: string; fallbackUsed?: boolean }>(agentResponse);
         if (!agentResponse.ok) {
@@ -556,23 +561,7 @@ export const RealtimeChat: React.FC<RealtimeChatProps> = ({
           return;
         }
 
-        const respondingAgentId = data.respondingAgent?.id || selectedAgentId;
-        const answerBody = String(data.answer || 'Não foi possível gerar uma resposta completa.');
-        const sourceLines = Array.isArray(data.citations)
-          ? data.citations.slice(0, 4).map((citation: { title?: string; sourceName?: string }) =>
-              citation.title ? `• ${citation.title}${citation.sourceName ? ` — ${citation.sourceName}` : ''}` : '',
-            ).filter(Boolean)
-          : [];
-        const messageBody = sourceLines.length > 0
-          ? `${answerBody}\n\nFontes consultadas:\n${sourceLines.join('\n')}`
-          : answerBody;
-        await sendChatMessage({
-          conversationId: activeHumanConversation?.id ?? '',
-          senderUid: profile.uid,
-          senderName: profile.displayName,
-          body: messageBody,
-          agentId: respondingAgentId,
-        });
+        // O backend já persistiu a resposta do agente na conversa.
         if (data.emergencyGuidance) setStatusFeedback(data.emergencyGuidance);
         else if (data.fallbackUsed) setStatusFeedback('O agente respondeu usando o modelo de contingência.');
       } catch (error) {
