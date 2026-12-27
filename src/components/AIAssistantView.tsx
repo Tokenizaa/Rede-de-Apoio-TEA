@@ -227,12 +227,13 @@ export const AIAssistantView: React.FC<AIAssistantViewProps> = ({
       const res = customEndpoint
         ? await authFetch('/api/ai/prep-consultation', {
             method: 'POST',
-            body: JSON.stringify(customEndpoint),
+            body: JSON.stringify({ ...customEndpoint, aiConversationId: threadId }),
           })
         : await authFetch('/api/ai/chat', {
             method: 'POST',
             body: JSON.stringify({
               message: clean,
+              aiConversationId: threadId,
               history: historyPayload,
               taskKind: deepAnalysis ? 'complex_analysis' : 'general',
               ...(effectiveAgentId ? { agentId: effectiveAgentId } : {}),
@@ -260,18 +261,8 @@ export const AIAssistantView: React.FC<AIAssistantViewProps> = ({
       const citations: RagCitationItem[] = Array.isArray(data.citations) ? data.citations : [];
       setLastCitations(citations);
 
-      const responderPrefix = data.respondingAgent?.name
-        ? `${String(data.respondingAgent.name)} · `
-        : '';
-      const storedModelLabel = `${responderPrefix}${String(data.modelUsed || 'Nemotron')}`.slice(0, 120);
+      // The server has persisted the assistant reply; the snapshot listener renders it.
 
-      await appendAIMessage(threadId, {
-        role: 'assistant',
-        content: data.answer,
-        modelUsed: storedModelLabel,
-        fallbackUsed: Boolean(data.fallbackUsed),
-        citations: citations.map((c) => `${c.title} (${c.sourceName})`),
-      });
 
       setPrompt('');
     } catch (err: unknown) {
