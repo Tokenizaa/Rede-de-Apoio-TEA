@@ -1582,7 +1582,7 @@ export async function promoteLegacyAIThreadToUnifiedConversation(params: {
       senderUid: params.myUid,
       senderName: params.myName,
       body: cleanBody,
-      ...(msg.role === 'assistant' ? { agentId: msg.agentId || params.agentIds[0] || 'stella' } : {}),
+      ...(msg.role === 'assistant' ? { body: `[Trecho de conversa anterior com a IA]\n${cleanBody}` } : {}),
       notifyParticipants: false,
     });
   }
@@ -1594,7 +1594,6 @@ export async function sendChatMessage(params: {
   senderUid: string;
   senderName: string;
   body: string;
-  agentId?: string;
   citationIds?: string[];
   replyToId?: string;
   replyToPreview?: string;
@@ -1611,7 +1610,6 @@ export async function sendChatMessage(params: {
         senderUid: params.senderUid,
         senderName: params.senderName,
         body: params.body.trim(),
-        agentId: params.agentId || undefined,
         citationIds: params.citationIds?.slice(0, 8),
         replyToId: params.replyToId || undefined,
         replyToPreview: params.replyToPreview ? params.replyToPreview.slice(0, 160) : undefined,
