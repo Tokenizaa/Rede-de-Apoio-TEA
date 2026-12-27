@@ -3,7 +3,7 @@ import dotenv from 'dotenv';
 import { requireAdmin, requireAuth, type AuthRequest } from './middleware/auth.ts';
 import { createRateLimiter } from './middleware/rateLimit.ts';
 import { aiAssistantService, sanitizeConversationMemorySummary } from './services/aiAssistant.ts';
-import { assertConversationParticipant, persistAgentReply } from './services/agentMessagePersistence.ts';
+import { assertConversationParticipant, assertPrivateAIConversationOwner, persistAgentReply, persistPrivateAIReply } from './services/agentMessagePersistence.ts';
 import { sanitizeText, screenContent } from './services/moderation.ts';
 import { aiProviderService } from './services/nvidia/AIProviderService.ts';
 import { AIUnavailableError, ProviderRequestError } from './services/nvidia/types.ts';
@@ -199,10 +199,27 @@ export function createApp() {
 
   // NVIDIA Nemotron Assistant endpoints
   app.post('/api/ai/chat', requireAuth, aiLimiter, async (req: AuthRequest, res) => {
-    const { message, history, taskKind, agentId, collaborative, activeAgentIds, memorySummary } = req.body ?? {};
+    const { message, history, taskKind, agentId, collaborative, activeAgentIds, memorySummary, aiConversationId } = req.body ?? {};
     if (typeof message !== 'string' || !message.trim()) {
       res.status(400).json({ error: 'Digite uma pergunta para o assistente.' });
       return;
+    }
+
+    const safeAIConversationId =
+      typeof aiConversationId === 'string' && /^[a-zA-Z0-9_-]{1,128}$/.test(aiConversationId.trim())
+        ? aiConversationId.trim()
+        : undefined;
+    if (aiConversationId !== undefined && !safeAIConversationId) {
+      res.status(400).json({ error: 'Identificador da conversa privada inválido.' });
+      return;
+    }
+    if (safeAIConversationId) {
+      try {
+        await assertPrivateAIConversationOwner(safeAIConversationId, req.user!.uid);
+      } catch (error) {
+        res.status(403).json({ error: error instanceof Error ? error.message : 'Acesso negado à conversa.' });
+        return;
+      }
     }
 
     const requestedAgentId = typeof agentId === 'string' && agentId.trim() ? agentId.trim() : undefined;
@@ -247,6 +264,18 @@ export function createApp() {
             taskKind: resolvedTaskKind,
             memorySummary: safeMemory,
           });
+      if (safeAIConversationId) {
+        await persistPrivateAIReply({
+          conversationId: safeAIConversationId,
+          ownerUid: req.user!.uid,
+          answer: reply.answer,
+          modelUsed: reply.modelUsed,
+          fallbackUsed: reply.fallbackUsed,
+          agentTurns: reply.agentTurns,
+          citations: (reply.citations ?? []).map((citation) => `${citation.title} (${citation.sourceName})`),
+          citationIds: (reply.citations ?? []).map((citation) => citation.docId).filter(Boolean),
+        });
+      }
       res.json(reply);
     } catch (err: unknown) {
       if (err instanceof AIUnavailableError) {
@@ -388,7 +417,7 @@ export function createApp() {
   });
 
   app.post('/api/ai/prep-consultation', requireAuth, aiLimiter, async (req: AuthRequest, res) => {
-    const { specialty, observations, conversationId } = req.body ?? {};
+    const { specialty, observations, conversationId, aiConversationId } = req.body ?? {};
     if (typeof specialty !== 'string' || typeof observations !== 'string' || !observations.trim()) {
       res.status(400).json({ error: 'Informe a especialidade e suas observações.' });
       return;
@@ -403,6 +432,13 @@ export function createApp() {
         await persistAgentReply({
           conversationId,
           actorUid: req.user!.uid,
+          answer: reply.answer,
+          respondingAgent: reply.respondingAgent,
+        });
+      } else if (typeof aiConversationId === 'string' && /^[a-zA-Z0-9_-]{1,128}$/.test(aiConversationId)) {
+        await persistPrivateAIReply({
+          conversationId: aiConversationId,
+          ownerUid: req.user!.uid,
           answer: reply.answer,
           respondingAgent: reply.respondingAgent,
         });
