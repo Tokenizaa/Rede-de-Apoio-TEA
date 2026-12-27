@@ -58,7 +58,6 @@ import {
   createOrOpenDirectConversation,
   createOrOpenGroupConversation,
   createReport,
-  createSelfAgentReplyNotification,
   createUnifiedConversation,
   ensureConversationMember,
   saveConversationMemory,
@@ -1439,12 +1438,6 @@ const UnifiedConversationThread: React.FC<UnifiedThreadProps> = ({
         setAgentToast(joinedAgents.map((ev) => `${ev.agentName} entrou para contribuir: ${ev.reason}.`).join(' '));
       }
 
-      const citations = Array.isArray(data.citations) ? data.citations : [];
-      const sourceLines = citations
-        .slice(0, 4)
-        .map((c) => (c.title ? `• ${c.title}${c.sourceName ? ` — ${c.sourceName}` : ''}` : ''))
-        .filter(Boolean);
-
       const turns = Array.isArray(data.agentTurns) && data.agentTurns.length > 0
         ? data.agentTurns
         : [
@@ -1456,48 +1449,8 @@ const UnifiedConversationThread: React.FC<UnifiedThreadProps> = ({
             },
           ];
 
-      // As contribuições internas comprovam quem foi consultado, mas a família deve
-      // receber a síntese final de Stella como resposta visível — não uma sequência de pareceres brutos.
-      const shouldPublishSynthesis =
-        turns.length > 1 && typeof data.answer === 'string' && data.answer.trim().length > 0;
-      const messagesToPublish = shouldPublishSynthesis
-        ? [{
-            agentId: data.respondingAgent?.id || 'stella',
-            agentName: data.respondingAgent?.name || 'Stella',
-            specialty: 'Coordenação multidisciplinar',
-            content: data.answer as string,
-          }]
-        : turns;
-
-      const citationIds = citations.map((c) => c.docId).filter(Boolean).slice(0, 8);
-      for (let i = 0; i < messagesToPublish.length; i += 1) {
-        const turn = messagesToPublish[i];
-        const canonicalId = turn.agentId === 'orientacao-geral' || turn.agentId === 'helena' ? 'stella' : turn.agentId;
-        const bodyWithSources =
-          i === messagesToPublish.length - 1 && sourceLines.length > 0
-            ? `${turn.content}\n\nFontes consultadas:\n${sourceLines.join('\n')}`
-            : turn.content;
-
-        const messageId = await sendChatMessage({
-          conversationId: conversation.id,
-          senderUid: profile.uid,
-          senderName: profile.displayName,
-          body: bodyWithSources,
-          agentId: canonicalId,
-          citationIds: i === messagesToPublish.length - 1 && citationIds.length > 0 ? citationIds : undefined,
-        });
-
-        if (!mountedRef.current || activeConvIdRef.current !== conversation.id) {
-          void createSelfAgentReplyNotification({
-            recipientUid: profile.uid,
-            conversationId: conversation.id,
-            messageId,
-            agentName: turn.agentName,
-            agentId: canonicalId,
-            body: turn.content,
-          });
-        }
-      }
+      // O backend já persistiu a resposta do agente com identidade confiável.
+      // A interface apenas atualiza a memória e acompanha as mensagens em tempo real.
 
       const newlyJoined = Array.from(
         new Set([
@@ -1764,7 +1717,11 @@ const UnifiedConversationThread: React.FC<UnifiedThreadProps> = ({
       });
       const res = await authFetch('/api/ai/prep-consultation', {
         method: 'POST',
-        body: JSON.stringify({ specialty: prepSpecialty, observations: userPrompt }),
+        body: JSON.stringify({
+          specialty: prepSpecialty,
+          observations: userPrompt,
+          conversationId: conversation.id,
+        }),
       });
       const data = await readApiResponse<{ answer?: string; error?: string; respondingAgent?: { id?: string } }>(res);
       if (res.ok && data.answer) {
@@ -1775,16 +1732,7 @@ const UnifiedConversationThread: React.FC<UnifiedThreadProps> = ({
             promoteToGroup: true,
           });
         }
-        await sendChatMessage({
-          conversationId: conversation.id,
-          senderUid: profile.uid,
-          senderName: profile.displayName,
-          body: data.answer,
-          agentId:
-            data.respondingAgent?.id === 'orientacao-geral' || data.respondingAgent?.id === 'helena'
-              ? 'stella'
-              : data.respondingAgent?.id || 'stella',
-        });
+        // A resposta já foi gravada pelo backend como mensagem autenticada do agente.
       } else {
         setNotice(data.error || 'Não foi possível gerar o roteiro agora.');
       }
