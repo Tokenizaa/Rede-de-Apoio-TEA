@@ -17,6 +17,12 @@ test('AuthScreen segue padrões de cadastro, LGPD e acessibilidade', () => {
   assert.match(auth, /id="auth-confirm-password"/);
   assert.match(auth, /As senhas não coincidem/);
 
+  // LGPD consent sits at the bottom of the fields, right above submit
+  const confirmIdx = auth.indexOf('id="auth-confirm-password"');
+  const lgpdIdx = auth.indexOf('id="auth-lgpd"');
+  const submitIdx = auth.indexOf('type="submit"');
+  assert.ok(confirmIdx > -1 && lgpdIdx > confirmIdx && submitIdx > lgpdIdx, 'checkbox LGPD deve ficar após confirmar senha e antes do botão submit');
+
   // Show/hide password toggles for both password inputs
   assert.match(auth, /showPassword/);
   assert.match(auth, /showConfirmPassword/);

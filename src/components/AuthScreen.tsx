@@ -355,68 +355,6 @@ export const AuthScreen: React.FC = () => {
             ))}
           </div>
 
-          {mode !== 'reset' && (
-            <div className="p-3 rounded-xl bg-[#F6F8F7] dark:bg-[#0D1311] border border-[#DDE5E1] dark:border-[#24332D] space-y-1.5">
-              <label
-                htmlFor="auth-lgpd"
-                className="flex items-start gap-2.5 text-xs text-[#4A5A54] dark:text-[#A3B5AE] cursor-pointer"
-              >
-                <input
-                  id="auth-lgpd"
-                  type="checkbox"
-                  checked={acceptedLgpd}
-                  aria-invalid={Boolean(fieldErrors.acceptedLgpd)}
-                  aria-describedby={fieldErrors.acceptedLgpd ? 'auth-lgpd-error' : undefined}
-                  onChange={(e) => {
-                    setAcceptedLgpd(e.target.checked);
-                    clearFieldError('acceptedLgpd');
-                    if (e.target.checked && errorMsg?.includes('LGPD')) {
-                      setErrorMsg(null);
-                    }
-                  }}
-                  className="mt-0.5 h-4 w-4 rounded border-[#DDE5E1] accent-[#1E6B5C] shrink-0"
-                />
-                <span className="leading-relaxed">
-                  Li e concordo com o tratamento dos meus dados conforme os{' '}
-                  <button
-                    type="button"
-                    onClick={() => setShowPrivacyModal(true)}
-                    className="underline text-[#1E6B5C] dark:text-[#4DB69F] font-medium"
-                  >
-                    Termos de Uso e Política de Privacidade (LGPD)
-                  </button>
-                  <span className="text-red-600 dark:text-red-400"> *</span>
-                </span>
-              </label>
-              {fieldErrors.acceptedLgpd && (
-                <p id="auth-lgpd-error" role="alert" className="text-[11px] text-red-700 dark:text-red-400 flex items-start gap-1 pl-6">
-                  <AlertCircle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
-                  <span>{fieldErrors.acceptedLgpd}</span>
-                </p>
-              )}
-            </div>
-          )}
-
-          {mode !== 'reset' && (
-            <>
-              <button
-                type="button"
-                onClick={handleGoogle}
-                disabled={loading}
-                className="w-full min-h-[48px] px-4 py-3 rounded-xl bg-white dark:bg-[#0D1311] border border-[#DDE5E1] dark:border-[#24332D] hover:bg-[#EFF3F1] dark:hover:bg-[#192420] text-[#14201C] dark:text-[#EDF2EF] text-sm font-semibold flex items-center justify-center gap-2.5 transition-colors disabled:opacity-60"
-              >
-                <GoogleMark />
-                <span>Continuar com Google</span>
-              </button>
-
-              <div className="flex items-center gap-3 text-xs text-[#6B7B74] dark:text-[#84968F]">
-                <div className="h-px flex-1 bg-[#DDE5E1] dark:bg-[#24332D]" />
-                <span>ou use e-mail e senha</span>
-                <div className="h-px flex-1 bg-[#DDE5E1] dark:bg-[#24332D]" />
-              </div>
-            </>
-          )}
-
           <form onSubmit={handleEmailSubmit} noValidate className="space-y-4">
             {mode === 'register' && (
               <div className="space-y-1">
@@ -637,6 +575,48 @@ export const AuthScreen: React.FC = () => {
               </div>
             )}
 
+            {mode !== 'reset' && (
+              <div className="p-3 rounded-xl bg-[#F6F8F7] dark:bg-[#0D1311] border border-[#DDE5E1] dark:border-[#24332D] space-y-1.5">
+                <label
+                  htmlFor="auth-lgpd"
+                  className="flex items-start gap-2.5 text-xs text-[#4A5A54] dark:text-[#A3B5AE] cursor-pointer"
+                >
+                  <input
+                    id="auth-lgpd"
+                    type="checkbox"
+                    checked={acceptedLgpd}
+                    aria-invalid={Boolean(fieldErrors.acceptedLgpd)}
+                    aria-describedby={fieldErrors.acceptedLgpd ? 'auth-lgpd-error' : undefined}
+                    onChange={(e) => {
+                      setAcceptedLgpd(e.target.checked);
+                      clearFieldError('acceptedLgpd');
+                      if (e.target.checked && errorMsg?.includes('LGPD')) {
+                        setErrorMsg(null);
+                      }
+                    }}
+                    className="mt-0.5 h-4 w-4 rounded border-[#DDE5E1] accent-[#1E6B5C] shrink-0"
+                  />
+                  <span className="leading-relaxed">
+                    Li e concordo com o tratamento dos meus dados conforme os{' '}
+                    <button
+                      type="button"
+                      onClick={() => setShowPrivacyModal(true)}
+                      className="underline text-[#1E6B5C] dark:text-[#4DB69F] font-medium"
+                    >
+                      Termos de Uso e Política de Privacidade (LGPD)
+                    </button>
+                    <span className="text-red-600 dark:text-red-400"> *</span>
+                  </span>
+                </label>
+                {fieldErrors.acceptedLgpd && (
+                  <p id="auth-lgpd-error" role="alert" className="text-[11px] text-red-700 dark:text-red-400 flex items-start gap-1 pl-6">
+                    <AlertCircle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                    <span>{fieldErrors.acceptedLgpd}</span>
+                  </p>
+                )}
+              </div>
+            )}
+
             {errorMsg && (
               <div
                 role="alert"
@@ -669,6 +649,26 @@ export const AuthScreen: React.FC = () => {
               {!loading && <ArrowRight className="w-4 h-4" />}
             </button>
           </form>
+
+          {mode !== 'reset' && (
+            <>
+              <div className="flex items-center gap-3 text-xs text-[#6B7B74] dark:text-[#84968F]">
+                <div className="h-px flex-1 bg-[#DDE5E1] dark:bg-[#24332D]" />
+                <span>ou</span>
+                <div className="h-px flex-1 bg-[#DDE5E1] dark:bg-[#24332D]" />
+              </div>
+
+              <button
+                type="button"
+                onClick={handleGoogle}
+                disabled={loading}
+                className="w-full min-h-[46px] px-4 py-2.5 rounded-xl bg-white dark:bg-[#0D1311] border border-[#DDE5E1] dark:border-[#24332D] hover:bg-[#EFF3F1] dark:hover:bg-[#192420] text-[#14201C] dark:text-[#EDF2EF] text-sm font-semibold flex items-center justify-center gap-2.5 transition-colors disabled:opacity-60"
+              >
+                <GoogleMark />
+                <span>Continuar com Google</span>
+              </button>
+            </>
+          )}
         </div>
       </div>
 
