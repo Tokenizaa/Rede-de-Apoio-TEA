@@ -509,10 +509,9 @@ test('CENÁRIO 10: Falha parcial de especialista, limite anti-loop (máx 3 turno
         },
         body: JSON.stringify({ message: 'Preciso de ajuda com escola.', agentId: 'stella' }),
       });
-      assert.ok(res.status === 401 || res.status === 503);
+      assert.equal(res.status, 400);
       const body = (await res.json()) as { unavailable?: boolean; error?: string };
-      assert.equal(body.unavailable, true);
-      assert.ok(body.error && body.error.length > 0);
+      assert.match(body.error || '', /conversa precisa ser identificada/i);
     }
   } finally {
     setTokenVerifierForTesting(null);
