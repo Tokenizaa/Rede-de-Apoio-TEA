@@ -81,6 +81,7 @@ export async function persistAgentReply(input: AgentReplyPersistenceInput): Prom
   const citationSuffix = (input.citationLabels ?? []).filter(Boolean).slice(0, 4);
   const batch = adminDb.batch();
   const persisted: Array<{ id: string; agentId: string; agentName: string }> = [];
+  let latestBodyForPreview = '';
 
   for (let index = 0; index < publishTurns.length; index += 1) {
     const turn = publishTurns[index];
@@ -103,15 +104,13 @@ export async function persistAgentReply(input: AgentReplyPersistenceInput): Prom
       createdAt: FieldValue.serverTimestamp(),
     });
     persisted.push({ id: messageRef.id, agentId, agentName });
+    latestBodyForPreview = body.slice(0, 180);
 
     for (const recipientUid of participantUids.slice(0, 50)) {
       const memberRef = conversationRef.collection('members').doc(recipientUid);
       const notificationRef = adminDb.collection('notifications').doc(`agent_${messageRef.id.slice(0, 36)}_${recipientUid.slice(0, 36)}`);
-      const member = recipientUid === input.actorUid
-        ? await memberRef.get()
-        : await memberRef.get();
-      if (!member.exists) continue;
-      const muted = member.data()?.muted === true;
+      const member = await memberRef.get();
+      if (!member.exists || member.data()?.muted === true) continue;
       batch.create(notificationRef, {
         recipientUid,
         type: 'message',
@@ -125,16 +124,14 @@ export async function persistAgentReply(input: AgentReplyPersistenceInput): Prom
         senderName: agentName,
         createdAt: FieldValue.serverTimestamp(),
       });
-      if (!muted) batch.update(memberRef, { unreadCount: FieldValue.increment(1) });
+      batch.update(memberRef, { unreadCount: FieldValue.increment(1) });
     }
   }
 
   const latest = persisted[persisted.length - 1];
   if (latest) {
-    const latestTurn = publishTurns[persisted.length - 1];
-    const latestBody = String(latestTurn?.content || input.answer).trim().slice(0, 180);
     batch.update(conversationRef, {
-      lastMessagePreview: latestBody,
+      lastMessagePreview: latestBodyForPreview,
       lastMessageAt: FieldValue.serverTimestamp(),
     });
   }
