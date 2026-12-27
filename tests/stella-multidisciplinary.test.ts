@@ -394,6 +394,42 @@ test('11. Revisor detecta divergências entre especialistas e síntese recebe al
   assert.ok(review.divergences.length >= 1, 'Deve detectar divergência sobre afastamento vs permanência');
 });
 
+
+test('Stella convocada diretamente coordena especialistas quando a pergunta cruza domínios', async () => {
+  const mock = makeInspectingAI();
+  const service = new AIAssistantService(mock.client as never, makeMockRag() as never);
+  const reply = await service.collaborateInConversation({
+    conversationId: 'group-stella-multidisciplinary',
+    requestedAgentId: 'stella',
+    activeAgentIds: ['stella', 'direitos-legislacao', 'educacao-inclusiva'],
+    userMessage: 'Stella, meu filho tem pouca comunicação verbal, crises por mudanças de rotina na escola, falta de adaptações e precisamos organizar direitos, CAA, saúde e assistência social. Faça um plano integrado com prioridades.',
+  });
+
+  const trace = reply.orchestrationTrace;
+  assert.ok(trace, 'A execução precisa devolver rastreabilidade do orquestrador ativo');
+  assert.equal(trace.mode, 'multidisciplinary');
+  assert.ok(trace.dispatches.filter((item) => item.status === 'completed').length >= 3);
+  assert.equal(reply.respondingAgent.id, 'stella');
+  assert.equal(trace.synthesisStatus, 'synthesized');
+  assert.ok(mock.calls.some((call) => call.label === 'stella-synthesis'));
+});
+
+test('Stella não convoca especialistas em uma pergunta simples só porque eles estão no grupo', async () => {
+  const mock = makeInspectingAI();
+  const service = new AIAssistantService(mock.client as never, makeMockRag() as never);
+  const reply = await service.collaborateInConversation({
+    conversationId: 'group-stella-silent',
+    requestedAgentId: 'stella',
+    activeAgentIds: ['stella', 'direitos-legislacao', 'educacao-inclusiva', 'comunicacao-caa'],
+    userMessage: 'Oi, tudo bem?',
+  });
+
+  assert.equal(reply.orchestrationTrace?.mode, 'single_stella');
+  assert.equal(reply.orchestrationTrace?.dispatches.length, 1);
+  assert.equal(reply.orchestrationTrace?.dispatches[0]?.agentId, 'stella');
+  assert.equal(mock.calls.length, 1);
+});
+
 test('12. Síntese não é simples concatenação: usa chamada dedicada e fallback determinístico deduplica', async () => {
   const duplicateText = 'Solicite por escrito o Plano Educacional Individualizado e guarde o protocolo da reunião com a coordenação.';
   const mock = makeInspectingAI({
