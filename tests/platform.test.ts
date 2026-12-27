@@ -532,7 +532,7 @@ test('Chat em grupo: agente de proteção tem prioridade sobre agente solicitado
 test('Chat em grupo: regras restringem respostas de agentes a salas de grupo e IDs conhecidos', () => {
   const rules = fs.readFileSync(path.resolve(process.cwd(), 'firestore.rules'), 'utf-8');
   assert.match(rules, /data\.agentId in \['helena', 'direitos-legislacao'[\s\S]*'stella'\]/);
-  assert.match(rules, /!\('agentId' in incoming\(\)\) \|\| get\([\s\S]*?\.data\.type == 'group'/);
+  assert.match(rules, /incoming\(\)\.senderUid == request\.auth\.uid[\s\S]*?!\('agentId' in incoming\(\)\)/);
 });
 
 test('Agentes especialistas: todos os IDs (Stella, legado Helena, orientacao-geral e 10 especialistas) preservam identidade explícita', async () => {
