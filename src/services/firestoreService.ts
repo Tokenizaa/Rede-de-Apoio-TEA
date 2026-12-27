@@ -2102,6 +2102,9 @@ export async function appendAIMessage(
   convId: string,
   msg: Omit<AIMessage, 'id' | 'createdAt'>,
 ): Promise<void> {
+  if (msg.role !== 'user') {
+    throw new Error('Respostas do assistente são gravadas exclusivamente pelo backend.');
+  }
   try {
     await setDoc(
       doc(collection(db, 'ai_conversations', convId, 'messages')),
