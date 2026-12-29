@@ -337,7 +337,14 @@ export function createApp(deps: CreateAppDeps = {}) {
         return;
       }
       if (err instanceof ProviderRequestError) {
-        res.status(err.statusCode >= 400 && err.statusCode < 500 ? err.statusCode : 502).json({
+        console.error('[ai/group-chat] Falha do provedor de IA:', {
+          statusCode: err.statusCode,
+          model: err.model,
+          message: err.message,
+        });
+        // O erro veio do servidor/provedor, não da requisição do navegador.
+        // Não propagar HTTP 400/401/403 do upstream como erro de entrada do cliente.
+        res.status(err.statusCode === 503 || err.statusCode === 504 ? 503 : 502).json({
           error: err.message,
           unavailable: true,
         });
