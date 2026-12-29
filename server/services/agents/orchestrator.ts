@@ -133,7 +133,7 @@ export interface OrchestratorConfig {
 const DEFAULT_MAX_SPECIALISTS = 5;
 const DEFAULT_MAX_CONCURRENCY = 4;
 const DEFAULT_SPECIALIST_TIMEOUT_MS = 40_000;
-const DEFAULT_SYNTHESIS_TIMEOUT_MS = 40_000;
+const DEFAULT_SYNTHESIS_TIMEOUT_MS = 20_000;
 
 function normalizeText(value: string): string {
   return value
