@@ -106,7 +106,7 @@ export interface OrchestrationExecutionRecord {
   skippedAgents: Array<{ agentId: string; agentName: string; reason: string }>;
   dispatches: SpecialistDispatchRecord[];
   review: CollaborationReview;
-  synthesisStatus: 'single_turn' | 'synthesized' | 'fallback_deterministic' | 'failed';
+  synthesisStatus: 'single_turn' | 'synthesized' | 'fallback_deterministic' | 'fallback_stella' | 'failed';
   usedInSynthesisAgents: string[];
   partialFailures: Array<{ agentId: string; agentName: string; status: 'failed' | 'timeout'; reason: string }>;
   totalLatencyMs: number;
@@ -1335,13 +1335,133 @@ export async function runMultidisciplinaryOrchestration(params: {
   const contributions = [...dispatched.contributions];
   const records = [...dispatched.records];
 
-  // If ALL agents failed, rethrow original error (preserving AIUnavailableError / ProviderRequestError)
+  // Recovery path: if every specialist fails, Stella still answers in the same group turn.
+  // Keep this short so specialist dispatch + recovery stays within the serverless budget.
   if (contributions.length === 0) {
-    if (dispatched.firstError !== undefined) {
-      throw dispatched.firstError;
+    const fallbackStartedAt = Date.now();
+    const stella = getAgentByCanonicalId('stella');
+    const fallbackTimeoutMs = Math.min(
+      params.config?.synthesisTimeoutMs ?? DEFAULT_SYNTHESIS_TIMEOUT_MS,
+      12_000,
+    );
+    const fallbackSystem = `${buildSpecialistPrompt({
+      agent: stella,
+      question: params.minimizedQuestion,
+      intent,
+      rationale: 'Recuperação automática: todos os especialistas selecionados falharam ou excederam o tempo limite.',
+      sourcesBlock: params.sourcesBlock,
+      memoryBlock: params.memoryBlock,
+      historyText: params.history.slice(-4).map((m) => m.content).join(' '),
+      isMultidisciplinary: false,
+      isTeamOverview: intent.historySignals.isTeamOverview,
+      userOptedOut: intent.historySignals.userOptedOut,
+      pendingSuggestedAgentId,
+    })}
+
+MODO DE RECUPERAÇÃO DO GRUPO:
+Você é Stella e deve responder diretamente à mensagem original, sem depender de contribuições que não chegaram.
+Não diga que consultou especialistas, não invente pareceres e não exponha falhas técnicas internas.
+Entregue a melhor orientação inicial possível, com limites e incertezas explícitos. Se faltar informação essencial, faça no máximo uma pergunta objetiva.
+A resposta será publicada nesta mesma conversa em grupo como resposta da Stella.`;
+    try {
+      const completion = await withTimeout(
+        params.aiService.generateCompletion({
+          messages: [
+            { role: 'system', content: fallbackSystem },
+            ...params.history,
+            { role: 'user', content: params.minimizedQuestion },
+          ],
+          taskKind: params.taskKind ?? 'general',
+          temperature: 0.25,
+          maxTokens: 1200,
+        }),
+        fallbackTimeoutMs,
+        'Stella (recuperação do grupo)',
+      );
+      const answer = stripSpeakerPrefix(completion.content);
+      if (!answer.trim()) {
+        throw new Error('Stella retornou uma resposta vazia durante a recuperação do grupo.');
+      }
+
+      const stellaRecord: SpecialistDispatchRecord = {
+        agentId: 'stella',
+        agentName: 'Stella',
+        specialty: 'Coordenação e orientação geral',
+        selected: true,
+        rationale: 'Resposta de recuperação após falha de todos os especialistas.',
+        started: true,
+        completed: true,
+        status: 'completed',
+        latencyMs: Date.now() - fallbackStartedAt,
+        fallbackUsed: completion.fallbackUsed,
+        modelUsed: completion.modelUsed,
+        contributionSummary: answer.slice(0, 160),
+        usedInSynthesis: true,
+      };
+      records.push(stellaRecord);
+      const partialFailures = records
+        .filter((record) => record.agentId !== 'stella' && (record.status === 'failed' || record.status === 'timeout'))
+        .map((record) => ({
+          agentId: record.agentId,
+          agentName: record.agentName,
+          status: record.status as 'failed' | 'timeout',
+          reason: record.error || (record.status === 'timeout' ? 'Tempo limite excedido' : 'Falha temporária'),
+        }));
+      const recoveryTrace: OrchestrationExecutionRecord = {
+        runId,
+        conversationId: params.conversationId,
+        timestamp: new Date().toISOString(),
+        questionFingerprint: fingerprintQuestion(params.question),
+        complexity: intent.complexity,
+        mode: plan.mode,
+        requiredDomains: intent.requiredDomains,
+        regionalContext: intent.regionalContext,
+        selectedAgents: records.map((record) => ({
+          agentId: record.agentId,
+          agentName: record.agentName,
+          rationale: record.rationale,
+        })),
+        skippedAgents: plan.skippedAgents,
+        dispatches: records,
+        review: {
+          coveredDomains: [],
+          missingDomains: intent.requiredDomains,
+          divergences: [],
+          boundaryWarnings: [],
+          repetitionDetected: false,
+          needsFollowUp: false,
+          followUpExecuted: false,
+        },
+        synthesisStatus: 'fallback_stella',
+        usedInSynthesisAgents: ['stella'],
+        partialFailures,
+        totalLatencyMs: Date.now() - startedAt,
+        modelUsed: completion.modelUsed,
+        fallbackUsed: true,
+      };
+
+      return {
+        answer,
+        respondingAgent: {
+          id: 'stella',
+          name: 'Stella',
+          specialty: 'Coordenação e orientação geral',
+        },
+        consultedContributions: [],
+        trace: recoveryTrace,
+        intent,
+        plan,
+        pendingSuggestedAgentId,
+      };
+    } catch (fallbackError) {
+      console.error('[ai/group-chat] Stella recovery failed after all specialists failed:', fallbackError);
+      if (dispatched.firstError !== undefined) {
+        throw dispatched.firstError;
+      }
+      throw fallbackError instanceof Error
+        ? fallbackError
+        : new Error(records.find((record) => record.error)?.error || 'Todos os agentes falharam ao responder.');
     }
-    const firstError = records.find((r) => r.error)?.error || 'Todos os agentes falharam ao responder.';
-    throw new Error(firstError);
   }
 
   // Stage 4: Collaboration Reviewer
