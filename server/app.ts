@@ -466,8 +466,9 @@ export function createApp(deps: CreateAppDeps = {}) {
         });
         return;
       }
-      res.status(400).json({
-        error: err instanceof Error ? err.message : 'Não foi possível chamar o agente neste momento.',
+      console.error('[ai/group-chat] Falha inesperada ao executar a Stella:', err);
+      res.status(500).json({
+        error: 'Falha interna ao consultar a Stella. Tente novamente em instantes.',
       });
     }
   });
