@@ -184,3 +184,40 @@ test('opt-out explícito impede convocação automática de outros especialistas
   assert.equal(reply.agentTurns?.length, 1);
   assert.equal(reply.updatedMemorySummary?.autoSummonMuted, true);
 });
+
+
+test('Stella assume a resposta no grupo quando todos os especialistas falham', async () => {
+  const calls: string[] = [];
+  const ai = {
+    generateCompletion: async (params: { messages: Array<{ role: string; content: string }> }) => {
+      const systemPrompt = params.messages[0]?.content ?? '';
+      calls.push(systemPrompt);
+      if (systemPrompt.includes('MODO DE RECUPERAÇÃO DO GRUPO')) {
+        return {
+          content: 'Vamos organizar a situação por prioridades. Primeiro, registre o que aconteceu e reúna os documentos disponíveis. Depois, podemos definir o encaminhamento mais adequado.',
+          modelUsed: 'test-model',
+          fallbackUsed: false,
+        };
+      }
+      throw new Error('Especialista indisponível para este teste.');
+    },
+  };
+  const rag = { search: async () => ({ hasSufficientContext: false, citations: [] }) };
+  const service = new AIAssistantService(ai as never, rag as never);
+
+  const reply = await service.collaborateInConversation({
+    userMessage: 'Preciso de um plano integrado envolvendo escola, comunicação, saúde e assistência social para organizar os próximos passos.',
+    requestedAgentId: 'auto',
+    activeAgentIds: ['stella'],
+  });
+
+  assert.ok(calls.length >= 2, 'O fluxo deve tentar especialistas e depois acionar Stella');
+  assert.ok(calls.some((prompt) => prompt.includes('MODO DE RECUPERAÇÃO DO GRUPO')));
+  assert.equal(reply.respondingAgent.id, 'stella');
+  assert.equal(reply.agentTurns?.length, 1);
+  assert.equal(reply.agentTurns?.[0]?.agentId, 'stella');
+  assert.match(reply.answer, /organizar a situação por prioridades/);
+  assert.equal(reply.orchestrationTrace?.synthesisStatus, 'fallback_stella');
+  assert.equal(reply.orchestrationTrace?.fallbackUsed, true);
+  assert.ok(reply.orchestrationTrace?.partialFailures.length);
+});
