@@ -462,7 +462,7 @@ export function createApp(deps: CreateAppDeps = {}) {
       if (err instanceof ProviderRequestError) {
         console.error('[ai/group-chat] Falha do provedor de IA:', {
           statusCode: err.statusCode,
-          model: err.model,
+          model: err.modelId,
           message: err.message,
         });
         // O erro veio do servidor/provedor, não da requisição do navegador.
